@@ -52,6 +52,30 @@ guard test in `linkedom.test.ts` a 15 s cap.
 
 1. Author: look at the desktop window, confirm it renders.
 2. M2 2.8 — signing/notarization (author Apple Developer ID).
-3. Perf ladder rung 2 (ADR-0019/0022) — unchanged roadmap.
-4. Commit the session's changes after author approval (conservative git
-   profile; nothing committed or pushed).
+3. Perf ladder rung 3 (ADR-0019 item 3) — Shiki lazy grammars.
+4. Push the session's commits (author action; committed locally with approval).
+
+## Addendum — rung 2 recorded (later the same day)
+
+With the author's go-ahead, the session's changes were committed locally
+(three commits), then perf ladder rung 2 was completed and recorded:
+
+- The rung-2 implementation from commit `280b1b2` was verified intact, but
+  its invariant test was weakened: it compared the chunked path against
+  `renderToSafeHtml`, which the same commit had made chunked internally.
+- Strengthening the test exposed three real divergence classes: raw-HTML
+  straddles (examples 148/152/155), DOMPurify's context-dependent re-escaping
+  of tagfiltered `<script>`/`<style>` text (170/172/176), and comment-only
+  blocks (183/308/309). Per-block sanitisation was NOT byte-equivalent to
+  whole-string sanitisation — and for tagfiltered text the per-block output
+  is the GitHub-faithful one.
+- Fix: `groupStraddlingBlocks` in `safe.ts` (~40 lines) — a raw-tag-stack
+  scan groups straddling spans, and contentless blocks never close or start
+  a group. Shipping invariant, proven across all ~674 corpus examples:
+  `sanitiseBlocks` output is either the untouched unsafe render or the
+  whole-string sanitisation, never a third thing.
+- Verification: renderer 126/126, E2E 5/5, typecheck green, bundle gate
+  0.96 MB / 2 MB.
+- Arbitration (local build, slower machine): 20 KB → 107 ms adjusted;
+  M1a 260 ms (FAIL); M1b 6 230 ms (FAIL, ~4.4× better than rung 1's 27.4 s).
+  Rung 3 (Shiki lazy grammars) is next. Full record: [ADR-0023](../adr/0023-chunked-sanitisation-rung-2.md).

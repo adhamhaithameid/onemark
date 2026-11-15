@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Last updated | 2026-11-15 |
-| Phase | **v0.1.0 shipped + hardened; M2 tasks 2.1–2.7 done; desktop shell launched (2026-11-15, author visual confirmation pending)** — GitHub milestone PRs merged (#1 rung 2, #2 rung 1/hardening, #3 FolderStorage, #4 corpus determinism CI, #6 watch wiring). Remaining: author confirmation of the desktop window, M2 2.8 signing (author Apple Developer ID), perf rungs 2+ |
+| Phase | **v0.1.0 shipped + hardened; M2 tasks 2.1–2.7 done; desktop shell launched; perf rung 2 recorded (2026-11-15)** — GitHub milestone PRs merged (#1 rung 2, #2 rung 1/hardening, #3 FolderStorage, #4 corpus determinism CI, #6 watch wiring). Remaining: author confirmation of the desktop window, M2 2.8 signing (author Apple Developer ID), perf rungs 3+ ([ADR-0023](docs/adr/0023-chunked-sanitisation-rung-2.md)) |
 | Live | https://adhamhaithameid.github.io/onemark/ (site) · [/app/](https://adhamhaithameid.github.io/onemark/app/) (the app) |
 | Repo | https://github.com/adhamhaithameid/onemark — pushed, `v0.1.0` + `v0.1.0-alpha` tagged, milestone PRs #1–#6 merged |
 
@@ -29,7 +29,7 @@ site, launch prep. The remaining work is a *roadmap*, not tickets: perf rungs
 | M5 GitHub parity | **100.00% of 49 gated docs** (74-doc corpus, 25 named known-gaps) |
 | XSS corpus | **93/93 blocked** in WebKit/Chromium/Firefox + fail-closed guard tests |
 | Bundle (M6) | **0.95 MB / 2 MB** (worker carries the renderer) — gated in CI *and* deploy |
-| Real-workload perf | **20 KB → 87 ms adjusted**; M1b 27.4 s after rung 1 (ADR-0019 ladder) |
+| Real-workload perf | **20 KB → 107 ms adjusted** (local build, slower machine); M1b 27.4 s → **6.2 s** after rung 2 ([ADR-0023](docs/adr/0023-chunked-sanitisation-rung-2.md)); M1a/M1b budgets still FAIL — rung 3 (Shiki lazy grammars) next |
 | E2E | **5 flows green** in real Chromium, blocking CI job |
 | Coverage floors | engine 85% · renderer 93% · storage 94% lines |
 | Tests | 17 rust · 372+ TS across eight packages |
@@ -57,6 +57,14 @@ site, launch prep. The remaining work is a *roadmap*, not tickets: perf rungs
   in the worker behind `renderUnsafe`/`renderHtml` seams; main thread only
   sanitises + hydrates math. M1b wall time 32.5 → 27.4 s; M1c achieved for
   render (not just parse).
+- **Perf ladder rung 2 recorded (ADR-0023, 2026-11-15)**: the chunked
+  sanitisation from `280b1b2` turned out to carry three real fidelity
+  divergences hidden by a weakened invariant test (raw-HTML straddles,
+  DOMPurify's context-dependent re-escaping of tagfiltered text, comment-only
+  blocks). Fixed with `groupStraddlingBlocks` (~40 lines); the invariant is
+  now "unsafe render or whole-string sanitisation, never a third thing",
+  proven across all ~674 corpus examples. M1b 27.4 s → 6.2 s adjusted on a
+  slower machine; M1a 260 ms; budgets still fail — rung 3 next.
 
 ## The two author actions that unlock the next steps
 
@@ -76,9 +84,10 @@ site, launch prep. The remaining work is a *roadmap*, not tickets: perf rungs
    its webview loaded the app; the author must look at the window and confirm
    it renders. Run: Vite on `:5173` + `cargo tauri dev` (needs
    `PATH="$HOME/.cargo/bin:$PATH"` on this machine).
-2. **Perf ladder rung 2 (ADR-0019/0022)** — chunked/blockwise sanitisation to
-   attack the DOMPurify super-linearity; re-arbitrate with
-   `scripts/perf-arbitrate.mjs` after each rung and append numbers.
+2. **Perf ladder rung 3 (ADR-0019 item 3)** — Shiki lazy per-language
+   grammars + off-thread highlight pass; re-arbitrate with
+   `scripts/perf-arbitrate.mjs` after the rung and record in a successor
+   ADR. Rung 2 is done and recorded ([ADR-0023](docs/adr/0023-chunked-sanitisation-rung-2.md)).
 3. **M2 2.8** — signing/notarization (author Apple Developer ID).
 3. **Dogfood** — use the deployed app daily; file fidelity reports against the
    new issue template. Soft-launch when it feels solid.

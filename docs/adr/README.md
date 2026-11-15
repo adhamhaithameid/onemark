@@ -25,5 +25,12 @@ One file per decision. Each records **what was rejected and why** — that is th
 | [0014](0014-sanitiser-v2-profile-free-allowlist.md) | Sanitiser hardening: profile-free allowlist, URL policy on raw HTML, forced safe path | Accepted · supersedes 0013 |
 | [0015](0015-present-layer-verified-by-assertions.md) | Present-layer fidelity verified by structural/style/screenshot assertions, never by eye | Accepted |
 | [0016](0016-perf-budgets-arbitrated-in-browser.md) | M1a/M1b perf budgets arbitrated in a browser; Node stays a recorded floor | Accepted |
+| [0017](0017-design-tokens-single-source.md) | Design tokens: one JSON source generates CSS + TS | Accepted |
+| [0018](0018-opt-in-sync-adapters.md) | Opt-in sync to storage you already own; serverless adapters | Accepted |
+| [0019](0019-browser-perf-arbitration-results.md) | Browser perf arbitration results; the honest ladder forward | Accepted |
+| [0020](0020-tauri-v2-spike-gonogo.md) | Tauri v2 spike — GO, compile verified | Accepted |
+| [0021](0021-privacy-first-aggregate-analytics.md) | Privacy-first aggregate-only analytics | Accepted |
+| [0022](0022-sanitiser-needs-complete-dom.md) | Sanitiser fails closed on any DOM that cannot sanitise | Accepted |
+| [0023](0023-chunked-sanitisation-rung-2.md) | Perf rung 2: chunked sanitisation with raw-HTML straddle grouping | Accepted |
 
 [Template](0000-template.md)

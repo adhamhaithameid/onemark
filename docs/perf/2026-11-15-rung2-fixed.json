@@ -1,0 +1,52 @@
+{
+  "url": "http://localhost:4173/",
+  "generatedAt": "2026-11-15T17:21:52.004Z",
+  "debounceMs": 150,
+  "tiers": {
+    "real-workload": {
+      "bytes": 20480,
+      "budgetMs": 100,
+      "informational": true,
+      "samples": [
+        248,
+        251,
+        257,
+        258,
+        307
+      ],
+      "medianMs": 257,
+      "adjustedMs": 107,
+      "pass": false
+    },
+    "M1a": {
+      "bytes": 102400,
+      "budgetMs": 100,
+      "informational": false,
+      "samples": [
+        405,
+        405,
+        410,
+        412,
+        492
+      ],
+      "medianMs": 410,
+      "adjustedMs": 260,
+      "pass": false
+    },
+    "M1b": {
+      "bytes": 1048576,
+      "budgetMs": 500,
+      "informational": false,
+      "samples": [
+        6255,
+        6377,
+        6380,
+        6520,
+        6590
+      ],
+      "medianMs": 6380,
+      "adjustedMs": 6230,
+      "pass": false
+    }
+  }
+}
