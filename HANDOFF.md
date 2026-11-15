@@ -4,8 +4,8 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-09-21 |
-| Phase | **v0.1.0 shipped + hardened; M2 tasks 2.1–2.7 done** — GitHub milestone PRs merged (#1 rung 2, #2 rung 1/hardening, #3 FolderStorage, #4 corpus determinism CI, #6 watch wiring). Remaining: M2 2.8 signing (author Apple Developer ID), first interactive desktop run, perf rungs 3+ |
+| Last updated | 2026-11-15 |
+| Phase | **v0.1.0 shipped + hardened; M2 tasks 2.1–2.7 done; desktop shell launched (2026-11-15, author visual confirmation pending)** — GitHub milestone PRs merged (#1 rung 2, #2 rung 1/hardening, #3 FolderStorage, #4 corpus determinism CI, #6 watch wiring). Remaining: author confirmation of the desktop window, M2 2.8 signing (author Apple Developer ID), perf rungs 2+ |
 | Live | https://adhamhaithameid.github.io/onemark/ (site) · [/app/](https://adhamhaithameid.github.io/onemark/app/) (the app) |
 | Repo | https://github.com/adhamhaithameid/onemark — pushed, `v0.1.0` + `v0.1.0-alpha` tagged, milestone PRs #1–#6 merged |
 
@@ -72,11 +72,14 @@ site, launch prep. The remaining work is a *roadmap*, not tickets: perf rungs
 
 ## Next actions (roadmap, not tickets)
 
-1. **Perf ladder rung 2 (ADR-0019/0022)** — chunked/blockwise sanitisation to
+1. **Confirm the desktop window (2026-11-15 run)** — the shell launched and
+   its webview loaded the app; the author must look at the window and confirm
+   it renders. Run: Vite on `:5173` + `cargo tauri dev` (needs
+   `PATH="$HOME/.cargo/bin:$PATH"` on this machine).
+2. **Perf ladder rung 2 (ADR-0019/0022)** — chunked/blockwise sanitisation to
    attack the DOMPurify super-linearity; re-arbitrate with
    `scripts/perf-arbitrate.mjs` after each rung and append numbers.
-2. **M2** — after `sudo xcodebuild -license accept`: finish the spike, then
-   tasks 2.3–2.8 (FolderStorage, bookmarks, menus, signing).
+3. **M2 2.8** — signing/notarization (author Apple Developer ID).
 3. **Dogfood** — use the deployed app daily; file fidelity reports against the
    new issue template. Soft-launch when it feels solid.
 4. **Author validations pending** — prototype gallery
@@ -103,3 +106,4 @@ site, launch prep. The remaining work is a *roadmap*, not tickets: perf rungs
 | 2026-08-21 | Security audit | 4 defects, corpus 49→93. [Log](docs/session-logs/2026-08-21-security-audit.md) |
 | 2026-08-22 | Plan completion + M1a/M1b/M1c | Render layer, gates, editor. [Logs](docs/session-logs/) |
 | 2026-09-20 | **Campaign** | Backup/corpus/M5/design/deploy/sync/analytics/spike/marketing — see [log](docs/session-logs/2026-09-20-campaign.md) |
+| 2026-11-15 | Repo repair + desktop first run | `.git` restored from origin, beads DB recreated, deps + WASM rebuilt, baseline green (367 tests), renderer timeout caps fixed, shell launched — see [log](docs/session-logs/2026-11-15-repo-repair-desktop-run.md) | |
