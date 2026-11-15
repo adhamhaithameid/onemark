@@ -24,6 +24,8 @@ let highlighter: SyntaxHighlighter;
 beforeAll(async () => {
   engine = await loadNodeEngine();
   highlighter = await createSyntaxHighlighter();
+  // Rung 3: grammars load lazily — the tests below pre-load the ones they use.
+  await highlighter.ensureLanguages(['rust', 'typescript']);
 });
 
 const RUST_SNIPPET = 'pub const MAX_DEPTH: usize = 400;\nfn f() -> bool { true }\n';
@@ -64,5 +66,16 @@ describe('bundled syntax highlighting (task 1.5)', () => {
     const ast = await engine.parse('```ts\nconst s: string = "hi";\n```\n', GFM_OPTIONS);
     const html = renderToSafeHtml(ast, { highlighter });
     expect(html).not.toMatch(/https?:\/\//);
+  });
+
+  it('returns null for a bundled language until ensureLanguages loads it (rung 3)', async () => {
+    const src = '```go\nx := 1\n```\n';
+    const ast = await engine.parse(src, GFM_OPTIONS);
+    // Unloaded: the fence degrades to plain escaped code, identical to no highlighter.
+    expect(renderToSafeHtml(ast, { highlighter })).toBe(renderToSafeHtml(ast));
+    await highlighter.ensureLanguages(['go']);
+    const highlighted = renderToSafeHtml(ast, { highlighter });
+    expect(highlighted).toContain('<pre><code class="language-go">');
+    expect(highlighted).toMatch(/<span class="tk-light-[0-9a-z]+">/);
   });
 });
