@@ -29,7 +29,7 @@ site, launch prep. The remaining work is a *roadmap*, not tickets: perf rungs
 | M5 GitHub parity | **100.00% of 49 gated docs** (74-doc corpus, 25 named known-gaps) |
 | XSS corpus | **93/93 blocked** in WebKit/Chromium/Firefox + fail-closed guard tests |
 | Bundle (M6) | **0.95 MB / 2 MB** (worker carries the renderer) — gated in CI *and* deploy |
-| Real-workload perf | **20 KB → 107 ms adjusted** (local build, slower machine); M1b 27.4 s → **6.2 s** after rung 2 ([ADR-0023](docs/adr/0023-chunked-sanitisation-rung-2.md)); M1a/M1b budgets still FAIL — rung 3 (Shiki lazy grammars) next |
+| Real-workload perf | Budgets still **FAIL** (M1a 260–315 ms, M1b 6.2–8.4 s adjusted; single runs, noisy machine — re-arbitrate before claiming). Rungs 2+3 done: chunked sanitisation ([ADR-0023](docs/adr/0023-chunked-sanitisation-rung-2.md)) + lazy Shiki grammars ([ADR-0024](docs/adr/0024-shiki-lazy-grammars-rung-3.md)); bundle 0.94 MB / 2 MB |
 | E2E | **5 flows green** in real Chromium, blocking CI job |
 | Coverage floors | engine 85% · renderer 93% · storage 94% lines |
 | Tests | 17 rust · 372+ TS across eight packages |
@@ -65,6 +65,13 @@ site, launch prep. The remaining work is a *roadmap*, not tickets: perf rungs
   now "unsafe render or whole-string sanitisation, never a third thing",
   proven across all ~674 corpus examples. M1b 27.4 s → 6.2 s adjusted on a
   slower machine; M1a 260 ms; budgets still fail — rung 3 next.
+- **Perf ladder rung 3 (ADR-0024, 2026-11-15)**: Shiki grammars now load
+  lazily per language (`ensureLanguages` + AST walk in the worker); the
+  highlighter initialises on the first render, so parse-only worker
+  requests never touch Shiki. Renderer 127/127 (new lazy-contract test),
+  E2E 5/5, bundle 0.94 MB. Arbitration numbers recorded with a variance
+  caveat — the machine carried heavy unrelated load and identical builds
+  differed 3× between runs; quiet-machine re-arbitration is filed.
 
 ## The two author actions that unlock the next steps
 
@@ -84,10 +91,13 @@ site, launch prep. The remaining work is a *roadmap*, not tickets: perf rungs
    its webview loaded the app; the author must look at the window and confirm
    it renders. Run: Vite on `:5173` + `cargo tauri dev` (needs
    `PATH="$HOME/.cargo/bin:$PATH"` on this machine).
-2. **Perf ladder rung 3 (ADR-0019 item 3)** — Shiki lazy per-language
-   grammars + off-thread highlight pass; re-arbitrate with
-   `scripts/perf-arbitrate.mjs` after the rung and record in a successor
-   ADR. Rung 2 is done and recorded ([ADR-0023](docs/adr/0023-chunked-sanitisation-rung-2.md)).
+2. **Perf ladder: re-arbitrate, then rung 4** — 2026-11-15's arbitration
+   numbers are directional only (heavy unrelated load on the machine; two
+   identical-build runs differed 3×). Re-run `scripts/perf-arbitrate.mjs`
+   on a quiet machine for gate-grade numbers for rungs 2+3
+   ([ADR-0024](docs/adr/0024-shiki-lazy-grammars-rung-3.md)), then attack
+   ladder item 4 (preview virtualisation above ~200 KB) or streaming
+   sanitisation.
 3. **M2 2.8** — signing/notarization (author Apple Developer ID).
 3. **Dogfood** — use the deployed app daily; file fidelity reports against the
    new issue template. Soft-launch when it feels solid.

@@ -79,3 +79,22 @@ With the author's go-ahead, the session's changes were committed locally
 - Arbitration (local build, slower machine): 20 KB → 107 ms adjusted;
   M1a 260 ms (FAIL); M1b 6 230 ms (FAIL, ~4.4× better than rung 1's 27.4 s).
   Rung 3 (Shiki lazy grammars) is next. Full record: [ADR-0023](../adr/0023-chunked-sanitisation-rung-2.md).
+
+## Addendum 2 — rung 3 (later the same day)
+
+- Shiki grammars load lazily per language: `createHighlighterCore` with zero
+  grammars, per-language bundled chunks via `ensureLanguages`, worker
+  initialises the highlighter on the first render request (parse-only
+  messages never touch Shiki), and a pre-render AST walk pre-loads exactly
+  the document's fence languages. Engine stays oniguruma; tokens stay
+  byte-identical; `highlight`'s sync null-contract unchanged.
+- Deps: `@shikijs/langs` + `@shikijs/themes` pinned 4.4.3 (shiki's own
+  versions) added to `@onemark/renderer` for the per-language subpaths.
+- Gates: renderer 127/127 (new lazy-contract test), E2E 5/5, typecheck
+  green, bundle 0.94 MB / 2 MB (was 0.96).
+- Arbitration honesty: two identical-build runs differed ~3× (M1a 315 ms vs
+  2 470 ms; M1b 8.4 s vs 23 s, one 38 s sample) — the machine carried heavy
+  unrelated load (video player at 63% CPU). All 2026-11-15 numbers,
+  including rung 2's, are directional; quiet-machine re-arbitration filed.
+  The harness's reload-per-run also structurally moves lazy-init cost into
+  its measured window. Full record: [ADR-0024](../adr/0024-shiki-lazy-grammars-rung-3.md).

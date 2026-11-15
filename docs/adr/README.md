@@ -32,5 +32,6 @@ One file per decision. Each records **what was rejected and why** — that is th
 | [0021](0021-privacy-first-aggregate-analytics.md) | Privacy-first aggregate-only analytics | Accepted |
 | [0022](0022-sanitiser-needs-complete-dom.md) | Sanitiser fails closed on any DOM that cannot sanitise | Accepted |
 | [0023](0023-chunked-sanitisation-rung-2.md) | Perf rung 2: chunked sanitisation with raw-HTML straddle grouping | Accepted |
+| [0024](0024-shiki-lazy-grammars-rung-3.md) | Perf rung 3: lazy per-language Shiki grammars | Accepted |
 
 [Template](0000-template.md)

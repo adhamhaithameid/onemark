@@ -78,6 +78,13 @@ from the rung 1 baseline, measured on hardware that tests ~30% slower.
 M1a and M1b still fail their budgets; the super-linear term is broken but
 the linear term is not yet small enough.
 
+**Measurement caveat (added later the same day):** these are single runs
+against unknown background load. Two runs of the *identical* rung-3 build
+minutes apart differed by more than this table's rung-over-rung deltas (see
+[ADR-0024](0024-shiki-lazy-grammars-rung-3.md)). Treat every 2026-11-15
+number here as directional; a quiet-machine re-arbitration is follow-up
+work.
+
 ## Decision
 
 1. Rung 2 is **accepted with grouping**. `sanitiseBlocks` is the only
