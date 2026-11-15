@@ -91,6 +91,7 @@ function violations(html: string): string[] {
 }
 
 describe('NFR-2 — the XSS corpus is fully blocked', () => {
+  // 93 full renders in one test: the 5 s default times out on loaded machines.
   it('every vector renders to something inert', async () => {
     const surviving: { name: string; problems: string[]; html: string }[] = [];
 
@@ -112,7 +113,7 @@ describe('NFR-2 — the XSS corpus is fully blocked', () => {
     }
 
     expect(surviving.map((s) => s.name)).toEqual([]);
-  });
+  }, 30_000);
 
   it('the violation detector actually detects, so a green run means something', () => {
     // A sanitiser test that cannot fail is worthless. Prove the detector bites.
@@ -128,6 +129,7 @@ describe('NFR-2 — the XSS corpus is fully blocked', () => {
 });
 
 describe('the sanitiser is load-bearing, not decorative', () => {
+  // 93 parses, renders and DOM walks in one test — same timeout need as NFR-2.
   it('the same corpus DOES get through the unsanitised path', async () => {
     // Without this, a sanitiser that silently became a no-op would still show a
     // green suite — the parser alone neutralises some vectors, and that
@@ -145,7 +147,7 @@ describe('the sanitiser is load-bearing, not decorative', () => {
     console.log(`\n${survivedUnsanitised}/${vectors.length} vectors are live without sanitisation`);
     // The exact count is not the point; that it is substantial is.
     expect(survivedUnsanitised).toBeGreaterThan(20);
-  });
+  }, 30_000);
 });
 
 describe('the sanitiser does not destroy the document', () => {

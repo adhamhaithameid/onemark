@@ -55,6 +55,7 @@ describe('fail-closed sanitisation on partial DOMs (ADR-0022)', () => {
     );
   });
 
+  // jsdom bootstrapping alone can pass 5 s on a loaded machine.
   it('a complete DOM (jsdom) still sanitises correctly — the guard has no false positives', async () => {
     const { JSDOM } = await import('jsdom');
     const ast = await engine.parse(HOSTILE, GFM_OPTIONS);
@@ -63,5 +64,5 @@ describe('fail-closed sanitisation on partial DOMs (ADR-0022)', () => {
     expect(html).not.toContain('<script');
     expect(html).toContain('safe link');
     expect(html).toContain('user-content-title');
-  });
+  }, 15_000);
 });
