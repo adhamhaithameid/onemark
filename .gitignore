@@ -56,3 +56,6 @@ pnpm-debug.log*
 apps/marketing/app/tokens.css
 
 *.tsbuildinfo
+
+# Beads / Dolt files (added by bd init)
+*.gate.lock*
