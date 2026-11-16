@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Live view spike</title>
+    <style>
+      body { font: 16px/1.6 system-ui, sans-serif; margin: 0; padding: 16px; max-width: 760px; }
+      .bar { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; font-size: 13px; }
+      #ed .cm-editor { border: 1px solid #d1d9e0; border-radius: 6px; padding: 8px; }
+      .ol-frontmatter { color: #59636e; font-family: ui-monospace, monospace; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <strong>Live view spike (onemark-76u.1)</strong>
+      <label>Reveal: <select id="scope"><option value="element">element (Obsidian-like)</option><option value="block">block (Typora-like)</option></select></label>
+      <button id="raw" type="button">Show raw source</button>
+    </div>
+    <div id="ed"></div>
+    <script type="module" src="./demo.ts"></script>
+  </body>
+</html>
