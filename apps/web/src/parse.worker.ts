@@ -23,22 +23,13 @@
  */
 
 import { loadWebEngine, GFM_OPTIONS } from '@onemark/engine';
-import type { MarkdownNode } from '@onemark/engine';
-import { renderToUnsafeBlocks, createSyntaxHighlighter, type SyntaxHighlighter } from '@onemark/renderer';
+import { renderToUnsafeBlocks, createSyntaxHighlighter, collectFenceLanguages, type SyntaxHighlighter } from '@onemark/renderer';
 
 const engine = await loadWebEngine();
 
 let highlighterPromise: Promise<SyntaxHighlighter> | null = null;
 const getHighlighter = (): Promise<SyntaxHighlighter> =>
   (highlighterPromise ??= createSyntaxHighlighter());
-
-/** Every fence language the document uses, so grammars load once, up front. */
-function collectLanguages(node: MarkdownNode, into: Set<string>): void {
-  const attrs = node.attrs as Record<string, unknown> | undefined;
-  const lang = attrs?.['lang'];
-  if (node.type === 'code_block' && typeof lang === 'string' && lang) into.add(lang);
-  for (const child of node.children ?? []) collectLanguages(child, into);
-}
 
 self.onmessage = async (
   event: MessageEvent<{ id: number; source: string; render?: { theme: 'light' | 'dark' } }>,
@@ -53,9 +44,7 @@ self.onmessage = async (
     const highlighter = await getHighlighter();
     // Highlighting is an enhancement: an unloaded or failed grammar degrades
     // that fence to plain escaped code, never to a failed render.
-    const languages = new Set<string>();
-    collectLanguages(ast, languages);
-    await highlighter.ensureLanguages(languages).catch(() => {});
+    await highlighter.ensureLanguages(collectFenceLanguages(ast)).catch(() => {});
     const blocks = renderToUnsafeBlocks(ast, {
       // The exact forced options renderToSafeHtml applies before sanitising —
       // the main thread's sanitiser expects this shape.

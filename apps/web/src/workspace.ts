@@ -20,6 +20,7 @@ import {
   sanitiseBlocks,
   hydrateMathInHtml,
   hydrateMermaid,
+  collectFenceLanguages,
   type SyntaxHighlighter,
 } from '@onemark/renderer';
 import type { DocumentRef, StorageProvider } from '@onemark/storage';
@@ -84,6 +85,13 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       previewPane.innerHTML = hydrateMathInHtml(sanitiseBlocks(blocks));
     } else {
       const ast: MarkdownNode = await engine.parse(source, GFM_OPTIONS);
+      if (highlighter) {
+        // Rung 3 loads grammars lazily; the inline path pre-loads the
+        // document's fence languages exactly as the worker path does. A
+        // failed load degrades that fence to plain escaped code — an
+        // enhancement, never a failed render.
+        await highlighter.ensureLanguages(collectFenceLanguages(ast)).catch(() => {});
+      }
       previewPane.innerHTML = renderToSafeHtml(ast, highlighter ? { highlighter, theme } : {});
     }
     await hydrateMermaid(previewPane);
