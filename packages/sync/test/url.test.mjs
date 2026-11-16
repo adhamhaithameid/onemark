@@ -42,6 +42,17 @@ describe('assertSafeRemoteUrl — refuses everything dangerous', () => {
     ['http://[fe80::1]/', 'host'],
     ['http://[fd00::1]/', 'host'],
     ['http://[ff02::1]/', 'host'],
+    // IPv4-embedded IPv6 — a private tail behind an IPv6 door
+    ['http://[::ffff:127.0.0.1]/', 'host'],
+    ['http://[::ffff:169.254.169.254]/', 'host'],
+    ['http://[::127.0.0.1]/', 'host'],
+    ['http://[64:ff9b::7f00:1]/', 'host'],
+    // reserved DNS suffixes — loopback and internal namespaces
+    ['http://foo.localhost/', 'host'],
+    ['http://foo.local/', 'host'],
+    ['http://foo.internal/', 'host'],
+    ['http://Foo.LocalHost/', 'host'],
+    ['http://foo.local./', 'host'],
     // reserved names
     ['http://metadata.google.internal/computeMetadata/v1/', 'host'],
     ['http://metadata/', 'host'],
@@ -74,5 +85,9 @@ describe('assertSafeRemoteUrl — edge acceptances', () => {
 
   it('strips a trailing root dot from FQDNs', () => {
     expect(assertSafeRemoteUrl('https://dav.example.com./').hostname).toBe('dav.example.com');
+  });
+
+  it('accepts IPv4-embedded IPv6 with a public embedded address (same IPv4 guard)', () => {
+    expect(assertSafeRemoteUrl('http://[::ffff:8.8.8.8]/').hostname).toBe('[::ffff:808:808]');
   });
 });
