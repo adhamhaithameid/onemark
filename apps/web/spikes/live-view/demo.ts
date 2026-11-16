@@ -1,6 +1,7 @@
+import { defaultKeymap } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { Compartment, EditorState } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorView, keymap } from '@codemirror/view';
 
 import { liveView, liveViewTheme, type RevealScope } from './liveView.js';
 
@@ -28,7 +29,9 @@ const live = new Compartment();
 const view = new EditorView({
   parent: document.getElementById('ed')!,
   doc: DOC,
-  extensions: [markdown({ base: markdownLanguage }), EditorView.lineWrapping, liveViewTheme, live.of(liveView('element'))],
+  // keymap matches the real editor (apps/web/src/workspace.ts): without it,
+  // arrow keys bypass the CodeMirror commands that consult atomicRanges.
+  extensions: [markdown({ base: markdownLanguage }), EditorView.lineWrapping, keymap.of(defaultKeymap), liveViewTheme, live.of(liveView('element'))],
 });
 (window as unknown as { view: EditorView }).view = view;
 
