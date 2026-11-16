@@ -47,6 +47,8 @@ pnpm-debug.log*
 .claude/
 .mimosa/
 .zcode/
+.superpowers/
+.worktrees/
 
 # Beads / Dolt files (added by bd init)
 .dolt/
