@@ -17,6 +17,7 @@ Read in order. Each document assumes the previous one.
 | Path | Contents |
 |---|---|
 | [`adr/`](adr/) | Architecture Decision Records — one per decision, **with rejected alternatives** |
+| [`security/`](security/threat-model.md) | Threat model: attack surface, abuse paths, mitigations mapped to beads |
 | [`session-logs/`](session-logs/) | Dated working-session records |
 | [`../HANDOFF.md`](../HANDOFF.md) | Current state, next action, open questions — **read first after a break** |
 

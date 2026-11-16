@@ -82,3 +82,13 @@ New beads: `hmz.6` mode matrix, `4mr.9` mode architecture, `4mr.10` mode switche
 - A benchmark bug was found and fixed during the spike: `syntaxTree(state)` returns an old tree until the state updates. The first run timed a partial tree (0.0 ms decorations).
 - Tooling notes: `pnpm exec` hung on this machine, so scripts call `tsx` and `vitest` directly. The preview tool cannot run files in `~/Desktop` (macOS "Operation not permitted"), so the demo server ran through the shell.
 - New beads: `76u.10` atomic ranges and IME, `76u.11` Lezer extensions, `76u.12` CI agreement gate, `76u.13` decision on widgets for tables and checkboxes.
+
+## 2026-11-16: ADR-0027 accepted, commits, threat model
+
+- ADR-0027 accepted by the author. Docs committed as `51190f7`, spike as `3d348d9`. Beads `hmz.1`, `hmz.2`, `76u.1` closed. Nothing pushed.
+- Threat model written: [`docs/security/threat-model.md`](../security/threat-model.md), bead `onemark-5bw.1`. 10 threats: 2 high (TM-001 web has no CSP, TM-006 symlink scope untested), 7 medium, 1 low.
+- **Verified by running code:** the sync URL guard (`packages/sync/src/url.mjs`) accepts `[::ffff:127.0.0.1]`, `[::ffff:169.254.169.254]`, `[::127.0.0.1]`, `[64:ff9b::7f00:1]` and `foo.localhost`. Sync is not wired into the app yet, so no live exposure today.
+- **Verified by reading:** no `referrerpolicy` on images, no link click handler, no CSP in `apps/web/index.html`, no audit or fuzz in CI, no `permissions:` block in `ci.yml`, no dependabot or renovate.
+- **Not verified:** Tauri fs scope behaviour with symlinks, `remote` IPC behaviour on external navigation, dependency advisories. No fuzzing run.
+- New beads: `5bw.5` sync URL guard (P1 bug), `5bw.6` link click policy (P1), `5bw.7` remote image policy (P2), `5bw.8` web CSP (P1), `g61.8` path validation and symlink test (P1), `xhu.6` hostile-folder fixtures (P2).
+- Open author questions: Q-A (trusted sources), Q-B (sync timing), Q-C (remote images default). Doc states the assumptions used.
