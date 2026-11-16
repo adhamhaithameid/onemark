@@ -97,7 +97,7 @@ The authority for this matrix is [ADR-0025](adr/0025-two-app-modes-viewer-and-no
 Corrections from the appendix work (2026-11-16, ticket `onemark-hmz.6`):
 
 - The first-draft table that lived here moved to the appendix. This section now points to it.
-- "Formatting toolbar — Split view only" was wrong. The shipped toolbar has save and theme buttons only (`apps/web/index.html`). The GFM formatting toolbar is Notes-only (§5).
+- "Formatting toolbar — Split view only" was wrong. The shipped toolbar has save, theme, and open-folder buttons only (`apps/web/index.html`). The GFM formatting toolbar is Notes-only (§5).
 - "Open a file or folder" split into two rows. A file-open launch always starts Viewer (launch rule, decided 2026-11-15).
 - "Favourites, recents, pinned" split into "Favourites and pinned" and "Recents".
 - "Quick open, command palette" split into two rows.

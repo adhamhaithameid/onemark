@@ -88,7 +88,7 @@ This appendix is the authority for the per-feature matrix. PRD v2, section 7, po
 | Outline panel | No | No. Not committed. The rendered TOC stays. |
 | Edit the document | Yes, in Source and Split | Yes, in Source, Split, and Live |
 | Undo, redo, IME, touch | Yes | Yes. IME and touch in Live are not verified (ADR-0027). |
-| Formatting toolbar, GFM syntax only | No. The app toolbar has save and theme. | Yes |
+| Formatting toolbar, GFM syntax only | No. The app toolbar has save, theme, and open-folder buttons only. | Yes |
 | Manual save in place | Yes | Yes |
 | Autosave and crash recovery | No | Yes. Temp file, then rename. Recovers to 1 s before a kill. |
 | Reload on external file change | No | Yes. A clean tab reloads. A dirty tab asks. |
@@ -106,7 +106,7 @@ This appendix is the authority for the per-feature matrix. PRD v2, section 7, po
 
 1. **Export rendered HTML.** PRD v0.1 §6.1 grants it to the web Viewer. This table grants Notes the same action, because it works on the open document through the shared core. Confirm or strike.
 2. **OPFS import store on web.** v0.1 stores imported documents on web and restores them across sessions (PRD v0.1, OQ-5). This table reads stored document copies as content, not as app metadata. So the metadata rule does not remove the store. Confirm this reading.
-3. **Formatting toolbar.** PRD v2 §7 draft said "Split view only" for Viewer. The shipped toolbar has save and theme buttons only (`apps/web/index.html`). This table corrects the row: the GFM formatting toolbar is Notes-only (PRD v2 §5).
+3. **Formatting toolbar.** PRD v2 §7 draft said "Split view only" for Viewer. The shipped toolbar has save, theme, and open-folder buttons only (`apps/web/index.html`). This table corrects the row: the GFM formatting toolbar is Notes-only (PRD v2 §5).
 
 ---
 *Tracked by beads `onemark-hmz.1` (this ADR), `onemark-hmz.6` (mode matrix), `onemark-4mr.9` (mode architecture), `onemark-4mr.10` (mode switcher), `onemark-xhu.5` (Viewer guard).*
