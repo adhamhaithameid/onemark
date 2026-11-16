@@ -10,6 +10,7 @@ Read in order. Each document assumes the previous one.
 | 03 | [Technical Spec](03-Technical-Spec.md) | How is it built? What are the interfaces? |
 | 04 | [Build Plan](04-Build-Plan.md) | In what order, and what does "done" mean per milestone? |
 | 05 | [Learning Roadmap](05-Learning-Roadmap.md) | What do I need to learn, and when? |
+| 07 | [PRD v2: two modes](07-PRD-v2-two-modes.md) | What changes for Viewer and Notes mode? Amends the PRD. |
 
 ## Supporting material
 
@@ -25,7 +26,7 @@ Read in order. Each document assumes the previous one.
 
 **Wondering "why did I choose X?"** → [`adr/`](adr/). Every ADR lists what was rejected and why. Do not relitigate a decision without reading its ADR first.
 
-**Wondering "should I build feature X?"** → [PRD §5.1](02-PRD.md). If X is not required by the done-line sentence, X is v2. This rule has no exceptions.
+**Wondering "should I build feature X?"** → [PRD §5.1](02-PRD.md). If X is not required by the done-line sentence, X is v2. This rule has no exceptions. Since 2026-11-15 the rule applies to Viewer mode. Notes mode follows [PRD v2](07-PRD-v2-two-modes.md).
 
 **Changing a decision** → write a *new* ADR that supersedes the old one. Never edit a decided ADR. The record of having been wrong is the valuable part.
 
@@ -39,3 +40,7 @@ Read in order. Each document assumes the previous one.
 | 04-Build-Plan | Draft | 2026-08-16 |
 | 05-Learning-Roadmap | Draft | 2026-08-16 |
 | ADR 0001–0011 | Accepted | 2026-08-16 |
+| 07-PRD-v2-two-modes | Draft | 2026-11-15 |
+| ADR 0025 | Accepted | 2026-11-15 |
+| ADR 0026 | Accepted | 2026-11-15 |
+| ADR 0027 | Accepted | 2026-11-16 |
