@@ -1,0 +1,972 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OneMark — Shell direction A · Ledger (DRAFT)</title>
+<style>
+/* ═══ Tokens — derived from design/prototypes/tokens-a.json (variant of packages/design-tokens/tokens.json, ADR-0017) ═══ */
+:root {
+  color-scheme: light;
+  --om-color-primary-50: #fdf5f3; --om-color-primary-100: #fbe8e2; --om-color-primary-200: #f6cfc4; --om-color-primary-300: #efa892; --om-color-primary-400: #e57c5f; --om-color-primary-500: #c8412d; --om-color-primary-600: #b03622; --om-color-primary-700: #8f2b1b; --om-color-primary-800: #6f2216; --om-color-primary-900: #551c14; --om-color-primary-950: #33100b;
+  --om-color-gray-0: #ffffff; --om-color-gray-50: #f6f8fa; --om-color-gray-100: #eaeef2; --om-color-gray-200: #d8dee4; --om-color-gray-300: #b1bac4; --om-color-gray-400: #8c959f; --om-color-gray-500: #6e7781; --om-color-gray-600: #57606a; --om-color-gray-700: #424a53; --om-color-gray-800: #32383f; --om-color-gray-900: #24292f; --om-color-gray-1000: #000000;
+  --om-space-0: 0px; --om-space-1: 4px; --om-space-2: 8px; --om-space-3: 12px; --om-space-4: 16px; --om-space-5: 20px; --om-space-6: 24px; --om-space-8: 32px; --om-space-10: 40px; --om-space-12: 48px;
+  --om-radius-sm: 6px; --om-radius-md: 10px; --om-radius-lg: 14px; --om-radius-full: 9999px;
+  --om-border-width-thin: 1px; --om-border-width-thick: 2px;
+  --om-control-sm: 28px; --om-control-md: 32px; --om-control-lg: 44px;
+  --om-focus-ring-width: 2px; --om-focus-ring-offset: 2px;
+  --om-opacity-disabled: 0.55;
+  --om-duration-instant: 100ms; --om-duration-fast: 150ms; --om-duration-base: 250ms; --om-duration-slow: 400ms;
+  --om-ease-standard: cubic-bezier(0.2, 0, 0, 1); --om-ease-decelerate: cubic-bezier(0, 0, 0.2, 1);
+  --om-transition-colors: color 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), fill 150ms cubic-bezier(0.2, 0, 0, 1), stroke 150ms cubic-bezier(0.2, 0, 0, 1);
+  --om-transition-opacity: opacity 150ms cubic-bezier(0.2, 0, 0, 1);
+  --om-transition-shadow: box-shadow 250ms cubic-bezier(0.2, 0, 0, 1);
+  --om-font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --om-font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --om-font-size-xs: 12px; --om-font-size-sm: 13px; --om-font-size-base: 14px; --om-font-size-md: 16px; --om-font-size-lg: 20px; --om-font-size-xl: 24px; --om-font-size-2xl: 32px;
+  --om-line-height-xs: 16px; --om-line-height-sm: 20px; --om-line-height-base: 20px; --om-line-height-md: 24px; --om-line-height-lg: 28px; --om-line-height-xl: 32px; --om-line-height-2xl: 40px;
+  --om-letter-spacing-tight: -0.02em; --om-letter-spacing-normal: 0em; --om-letter-spacing-wide: 0.08em;
+  --om-weight-regular: 400; --om-weight-medium: 500; --om-weight-semibold: 600; --om-weight-bold: 700;
+  --om-z-sticky: 200;
+  --om-success-bg: #e9f7ee; --om-success-border: #4ac26b; --om-success-text: #1a7f37;
+  --om-warning-bg: #fff8c5; --om-warning-border: #d4a72c; --om-warning-text: #9a6700;
+  --om-danger-bg: #ffebe9; --om-danger-border: #ff8182; --om-danger-text: #cf222e;
+  --om-info-bg: #ddf4ff; --om-info-border: #54aeff; --om-info-text: #0969da;
+  --om-important-bg: #faf5ff; --om-important-border: #c297ff; --om-important-text: #8250df;
+  --om-bg: #ffffff; --om-surface: #f6f8fa; --om-surface-raised: #ffffff;
+  --om-border: #d0d7de; --om-border-strong: #afb8c1;
+  --om-text: #1f2328; --om-text-muted: #59636e; --om-text-subtle: #656d76;
+  --om-primary: #c8412d; --om-primary-hover: #b03622; --om-primary-active: #8f2b1b;
+  --om-on-primary: #ffffff; --om-focus-ring: #c8412d;
+  --om-shadow-sm: 0 1px 2px rgba(31, 35, 40, 0.06);
+  --om-shadow-md: 0 1px 2px rgba(31, 35, 40, 0.06), 0 4px 12px rgba(31, 35, 40, 0.1);
+  --om-backdrop: rgba(31, 35, 40, 0.5);
+  --om-syntax-keyword: #cf222e; --om-syntax-string: #0a3069; --om-syntax-comment: #6e7781; --om-syntax-number: #0550ae;
+  --om-syntax-function: #8250df; --om-syntax-tag: #116329; --om-syntax-attr: #953800; --om-syntax-punctuation: #24292f;
+  /* shell surfaces — direction A (new keys proposed in tokens-a.json) */
+  --om-sidebar: #f6f8fa; --om-sidebar-hover: #eaeef2; --om-sidebar-selected: #eaeef2; --om-sidebar-selected-text: #1f2328;
+  --om-tab-strip: #ffffff; --om-tab-active: #ffffff; --om-toolbar: #ffffff; --om-editor-canvas: #ffffff;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --om-success-bg: #12311f; --om-success-border: #2ea043; --om-success-text: #4ec96a;
+  --om-warning-bg: #2a2008; --om-warning-border: #bb8009; --om-warning-text: #d29922;
+  --om-danger-bg: #321419; --om-danger-border: #e5534b; --om-danger-text: #f85149;
+  --om-info-bg: #12233c; --om-info-border: #316dca; --om-info-text: #4493f8;
+  --om-important-bg: #201b33; --om-important-border: #8957e5; --om-important-text: #ab7df8;
+  --om-bg: #0d1117; --om-surface: #161b22; --om-surface-raised: #1f2630;
+  --om-border: #30363d; --om-border-strong: #444c56;
+  --om-text: #e6edf3; --om-text-muted: #9198a1; --om-text-subtle: #7d8590;
+  --om-primary: #e57c5f; --om-primary-hover: #f08a6b; --om-primary-active: #d96a4c;
+  --om-on-primary: #0d1117; --om-focus-ring: #e57c5f;
+  --om-shadow-sm: 0 1px 2px rgba(1, 4, 9, 0.35);
+  --om-shadow-md: 0 1px 2px rgba(1, 4, 9, 0.35), 0 4px 12px rgba(1, 4, 9, 0.45);
+  --om-backdrop: rgba(1, 4, 9, 0.7);
+  --om-syntax-keyword: #ff7b72; --om-syntax-string: #a5d6ff; --om-syntax-comment: #8b949e; --om-syntax-number: #79c0ff;
+  --om-syntax-function: #d2a8ff; --om-syntax-tag: #7ee787; --om-syntax-attr: #ffa657; --om-syntax-punctuation: #e6edf3;
+  --om-sidebar: #10151c; --om-sidebar-hover: #1d2530; --om-sidebar-selected: #1a222c; --om-sidebar-selected-text: #e6edf3;
+  --om-tab-strip: #0d1117; --om-tab-active: #0d1117; --om-toolbar: #0d1117; --om-editor-canvas: #0d1117;
+}
+
+/* ═══ Base ═══ */
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--om-bg);
+  color: var(--om-text);
+  font: var(--om-weight-regular) var(--om-font-size-base)/var(--om-line-height-base) var(--om-font-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  transition: var(--om-transition-colors);
+}
+a { color: inherit; text-decoration: none; }
+code, pre, kbd { font-family: var(--om-font-mono); }
+button { font: inherit; color: inherit; background: none; border: none; padding: 0; cursor: pointer; }
+:focus-visible { outline: var(--om-focus-ring-width) solid var(--om-focus-ring); outline-offset: var(--om-focus-ring-offset); border-radius: var(--om-radius-sm); }
+svg.ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ═══ Prototype chrome ═══ */
+.proto-banner {
+  position: sticky; top: 0; z-index: var(--om-z-sticky);
+  display: flex; align-items: center; gap: var(--om-space-2);
+  padding: var(--om-space-2) var(--om-space-5);
+  background: var(--om-surface);
+  border-bottom: var(--om-border-width-thin) solid var(--om-border);
+  font-size: var(--om-font-size-xs); line-height: var(--om-line-height-xs);
+  color: var(--om-text-muted);
+}
+.proto-banner strong { color: var(--om-primary); font-weight: var(--om-weight-semibold); }
+.proto-banner .spacer { flex: 1; }
+.theme-toggle {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--om-control-md); height: var(--om-control-md);
+  border: var(--om-border-width-thin) solid var(--om-border);
+  border-radius: var(--om-radius-md);
+  background: var(--om-bg); color: var(--om-text-muted);
+  transition: var(--om-transition-colors);
+}
+.theme-toggle:hover { color: var(--om-text); border-color: var(--om-border-strong); }
+.theme-toggle .sun { display: none; }
+[data-theme="dark"] .theme-toggle .sun { display: block; }
+[data-theme="dark"] .theme-toggle .moon { display: none; }
+.page { max-width: 1240px; margin: 0 auto; padding: var(--om-space-6) var(--om-space-5) var(--om-space-12); }
+.direction-head { margin: 0 0 var(--om-space-8); }
+.direction-head h1 {
+  margin: 0 0 var(--om-space-2);
+  font-size: var(--om-font-size-2xl); line-height: var(--om-line-height-2xl);
+  font-weight: var(--om-weight-semibold); letter-spacing: var(--om-letter-spacing-tight);
+}
+.direction-head .thesis { margin: 0 0 var(--om-space-1); font-size: var(--om-font-size-md); line-height: var(--om-line-height-md); max-width: 72ch; }
+.direction-head .scene { margin: 0; font-size: var(--om-font-size-sm); line-height: var(--om-line-height-sm); color: var(--om-text-muted); max-width: 72ch; }
+.direction-head .scene .tag {
+  display: inline-block; margin-right: var(--om-space-2);
+  padding: 1px var(--om-space-2); border: var(--om-border-width-thin) solid var(--om-border);
+  border-radius: var(--om-radius-full); font-size: var(--om-font-size-xs); color: var(--om-text-muted);
+}
+section { margin: 0 0 var(--om-space-10); }
+.section-title { margin: 0 0 var(--om-space-1); font-size: var(--om-font-size-lg); line-height: var(--om-line-height-lg); font-weight: var(--om-weight-semibold); }
+.section-note { margin: 0 0 var(--om-space-4); font-size: var(--om-font-size-sm); line-height: var(--om-line-height-sm); color: var(--om-text-muted); max-width: 76ch; }
+.frame-scroller { overflow-x: auto; padding-bottom: var(--om-space-2); }
+.spec-label {
+  font-family: var(--om-font-mono); font-size: var(--om-font-size-xs); line-height: var(--om-line-height-xs);
+  color: var(--om-text-subtle);
+}
+
+/* ═══ Desktop shell ═══ */
+.app-frame {
+  min-width: 1080px;
+  display: grid; grid-template-columns: 264px 1fr;
+  height: 640px;
+  background: var(--om-editor-canvas);
+  border: var(--om-border-width-thin) solid var(--om-border);
+  border-radius: var(--om-radius-lg);
+  overflow: hidden;
+  box-shadow: var(--om-shadow-md);
+}
+.sidebar {
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--om-sidebar);
+  border-right: var(--om-border-width-thin) solid var(--om-border);
+}
+.ws-head {
+  display: flex; align-items: center; gap: var(--om-space-2);
+  padding: var(--om-space-3) var(--om-space-3) var(--om-space-2);
+}
+.ws-head .ws-name { flex: 1; font-size: var(--om-font-size-sm); font-weight: var(--om-weight-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--om-control-sm); height: var(--om-control-sm);
+  border-radius: var(--om-radius-sm); color: var(--om-text-muted);
+  transition: var(--om-transition-colors);
+}
+.icon-btn:hover { background: var(--om-sidebar-hover); color: var(--om-text); }
+.ws-search { padding: 0 var(--om-space-3) var(--om-space-2); }
+.search-box {
+  display: flex; align-items: center; gap: var(--om-space-2);
+  height: var(--om-control-sm); padding: 0 var(--om-space-2);
+  background: var(--om-bg);
+  border: var(--om-border-width-thin) solid var(--om-border);
+  border-radius: var(--om-radius-md);
+  color: var(--om-text-subtle); font-size: var(--om-font-size-sm);
+}
+.search-box kbd {
+  margin-left: auto; padding: 0 var(--om-space-1);
+  border: var(--om-border-width-thin) solid var(--om-border); border-bottom-width: var(--om-border-width-thick);
+  border-radius: var(--om-radius-sm); font-size: var(--om-font-size-xs); line-height: var(--om-line-height-xs); color: var(--om-text-subtle);
+}
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--om-space-2) var(--om-space-3); }
+.side-label {
+  padding: var(--om-space-3) var(--om-space-2) var(--om-space-1);
+  font-size: var(--om-font-size-xs); font-weight: var(--om-weight-semibold);
+  color: var(--om-text-subtle);
+}
+.row {
+  display: flex; align-items: center; gap: var(--om-space-2);
+  height: var(--om-control-sm); padding: 0 var(--om-space-2);
+  border-radius: var(--om-radius-sm);
+  color: var(--om-text); font-size: var(--om-font-size-sm);
+  white-space: nowrap; cursor: pointer;
+  transition: var(--om-transition-colors);
+}
+.row .ic { color: var(--om-text-subtle); }
+.row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.row .count { font-family: var(--om-font-mono); font-size: var(--om-font-size-xs); color: var(--om-text-subtle); }
+.row:hover { background: var(--om-sidebar-hover); }
+.row.is-selected { background: var(--om-sidebar-selected); color: var(--om-sidebar-selected-text); font-weight: var(--om-weight-medium); }
+.row.is-selected .ic { color: var(--om-primary); }
+.tree-indent-1 { padding-left: var(--om-space-6); }
+.tree-indent-2 { padding-left: var(--om-space-8); }
+
+/* Tab strip */
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.tabstrip {
+  display: flex; align-items: stretch;
+  background: var(--om-tab-strip);
+  border-bottom: var(--om-border-width-thin) solid var(--om-border);
+  padding: 0 var(--om-space-2);
+}
+.tab {
+  position: relative;
+  display: flex; align-items: center; gap: var(--om-space-2);
+  max-width: 200px; padding: 0 var(--om-space-3);
+  height: 38px;
+  border-right: var(--om-border-width-thin) solid var(--om-border);
+  color: var(--om-text-muted); font-size: var(--om-font-size-sm);
+  white-space: nowrap; cursor: pointer;
+  transition: var(--om-transition-colors);
+}
+.tab .t-name { overflow: hidden; text-overflow: ellipsis; }
+.tab:hover { background: var(--om-surface); color: var(--om-text); }
+.tab .close { display: inline-flex; border-radius: var(--om-radius-sm); color: var(--om-text-subtle); opacity: 0; transition: var(--om-transition-opacity); padding: 2px; }
+.tab:hover .close, .tab:focus-within .close { opacity: 1; }
+.tab .close:hover { color: var(--om-text); }
+.tab.is-active { background: var(--om-tab-active); color: var(--om-text); font-weight: var(--om-weight-medium); }
+.tab.is-active::before {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: var(--om-border-width-thick);
+  background: var(--om-primary);
+}
+.tab.is-dirty .close { display: none; }
+.tab.is-dirty::after {
+  content: ""; width: 6px; height: 6px; border-radius: var(--om-radius-full);
+  background: var(--om-primary); flex: none;
+}
+.tabstrip-fade {
+  position: relative; flex: 1; min-width: 40px;
+}
+.tabstrip-fade::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 32px;
+  background: linear-gradient(to right, var(--om-tab-strip), transparent);
+  pointer-events: none;
+}
+.tabstrip-overflow { display: flex; align-items: center; gap: var(--om-space-1); padding: 0 var(--om-space-2); }
+.tab-new {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--om-control-sm); height: var(--om-control-sm); margin: auto var(--om-space-1);
+  align-self: center; border-radius: var(--om-radius-sm); color: var(--om-text-muted);
+  transition: var(--om-transition-colors);
+}
+.tab-new:hover { background: var(--om-surface); color: var(--om-text); }
+
+/* Toolbar */
+.toolbar {
+  display: flex; align-items: center; gap: var(--om-space-2);
+  padding: var(--om-space-2) var(--om-space-3);
+  background: var(--om-toolbar);
+  border-bottom: var(--om-border-width-thin) solid var(--om-border);
+}
+.mode-seg {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 2px; background: var(--om-surface);
+  border: var(--om-border-width-thin) solid var(--om-border);
+  border-radius: var(--om-radius-md);
+}
+.mode-seg button {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 26px; padding: 0 var(--om-space-2);
+  border-radius: calc(var(--om-radius-md) - 2px);
+  color: var(--om-text-muted); font-size: var(--om-font-size-sm);
+  transition: var(--om-transition-colors);
+}
+.mode-seg button:hover { color: var(--om-text); }
+.mode-seg button[aria-pressed="true"] {
+  background: var(--om-surface-raised); color: var(--om-text);
+  font-weight: var(--om-weight-medium);
+  border: var(--om-border-width-thin) solid var(--om-border);
+  box-shadow: var(--om-shadow-sm);
+}
+.mode-seg button[aria-pressed="true"] .ic { color: var(--om-primary); }
+.tool-sep { width: var(--om-border-width-thin); height: var(--om-control-sm); background: var(--om-border); }
+.tool-group { display: flex; align-items: center; gap: var(--om-space-1); }
+.tool-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--om-control-sm); height: var(--om-control-sm);
+  border-radius: var(--om-radius-sm); color: var(--om-text-muted);
+  transition: var(--om-transition-colors);
+}
+.tool-btn:hover { background: var(--om-surface); color: var(--om-text); }
+.tool-spacer { flex: 1; }
+
+/* Editor + panes */
+.editor { position: relative; flex: 1; min-height: 0; background: var(--om-editor-canvas); overflow: hidden; }
+.pane { display: none; height: 100%; overflow-y: auto; }
+.pane.active { display: block; animation: pane-in var(--om-duration-base) var(--om-ease-decelerate); }
+@keyframes pane-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.pane-split { display: none; height: 100%; grid-template-columns: minmax(280px, 42%) 1fr; }
+.pane-split.active { display: grid; }
+.pane-split .split-src { border-right: var(--om-border-width-thin) solid var(--om-border); background: var(--om-surface); overflow-y: auto; }
+.pane-split .split-read { overflow-y: auto; }
+.doc-col { max-width: 46rem; margin: 0 auto; padding: var(--om-space-8) var(--om-space-6) var(--om-space-10); }
+
+/* Source view */
+.srctext { margin: 0; padding: var(--om-space-6); font-size: var(--om-font-size-sm); line-height: var(--om-line-height-lg); color: var(--om-text); white-space: pre; tab-size: 2; }
+.srctext .cm { color: var(--om-syntax-comment); }
+.srctext .kw { color: var(--om-syntax-keyword); }
+.srctext .st { color: var(--om-syntax-string); }
+.srctext .fu { color: var(--om-syntax-function); }
+
+/* Markdown rendering — Read view: GitHub-exact family, sans, 16/24 */
+.md { font-size: var(--om-font-size-md); line-height: var(--om-line-height-md); }
+.md h1, .md h2, .md h3 { font-weight: var(--om-weight-semibold); letter-spacing: var(--om-letter-spacing-tight); }
+.md h1 { margin: var(--om-space-8) 0 var(--om-space-4); padding-bottom: var(--om-space-2); border-bottom: var(--om-border-width-thin) solid var(--om-border); font-size: var(--om-font-size-2xl); line-height: var(--om-line-height-2xl); }
+.md h1:first-child { margin-top: 0; }
+.md h2 { margin: var(--om-space-8) 0 var(--om-space-4); padding-bottom: var(--om-space-2); border-bottom: var(--om-border-width-thin) solid var(--om-border); font-size: var(--om-font-size-xl); line-height: var(--om-line-height-xl); }
+.md h3 { margin: var(--om-space-6) 0 var(--om-space-3); font-size: var(--om-font-size-lg); line-height: var(--om-line-height-lg); }
+.md p { margin: var(--om-space-4) 0; }
+.md ul, .md ol { margin: var(--om-space-4) 0; padding-left: var(--om-space-6); }
+.md li { margin: var(--om-space-1) 0; }
+.md li::marker { color: var(--om-text-subtle); }
+.md a { color: var(--om-primary); }
+.md a:hover { text-decoration: underline; }
+.md strong { font-weight: var(--om-weight-semibold); }
+.md code {
+  padding: 0.2em 0.4em; border-radius: var(--om-radius-sm);
+  background: var(--om-surface); font-size: 85%;
+}
+.md hr { margin: var(--om-space-8) 0; border: none; border-top: var(--om-border-width-thin) solid var(--om-border); }
+
+/* Task list */
+.task { display: flex; align-items: baseline; gap: var(--om-space-2); }
+.task input[type="checkbox"] {
+  width: 14px; height: 14px; margin: 0 0 1px; flex: none;
+  accent-color: var(--om-primary);
+}
+.task-list ul, .task-list { list-style: none; padding-left: 0; }
+ul.task-list { padding-left: var(--om-space-1); }
+
+/* Quote bar */
+.md blockquote {
+  margin: var(--om-space-4) 0; padding: var(--om-space-1) var(--om-space-4);
+  border-left: 3px solid var(--om-border-strong);
+  color: var(--om-text-muted);
+}
+.md blockquote p { margin: var(--om-space-2) 0; }
+.md blockquote .q-src { font-size: var(--om-font-size-sm); color: var(--om-text-subtle); }
+
+/* Alerts (GFM) */
+.alert {
+  display: flex; gap: var(--om-space-2);
+  margin: var(--om-space-4) 0; padding: var(--om-space-2) var(--om-space-3);
+  border: var(--om-border-width-thin) solid var(--om-border);
+  border-left: 3px solid var(--om-border-strong);
+  border-radius: var(--om-radius-sm);
+  font-size: var(--om-font-size-sm); line-height: var(--om-line-height-md);
+}
+.alert .ic { margin-top: 3px; }
+.alert p { margin: 0; }
+.alert .alert-title { font-weight: var(--om-weight-semibold); margin-right: var(--om-space-1); }
+.alert.note    { background: var(--om-info-bg); border-color: var(--om-info-border); border-left-color: var(--om-info-border); color: var(--om-info-text); }
+.alert.tip     { background: var(--om-success-bg); border-color: var(--om-success-border); border-left-color: var(--om-success-border); color: var(--om-success-text); }
+.alert.important { background: var(--om-important-bg); border-color: var(--om-important-border); border-left-color: var(--om-important-border); color: var(--om-important-text); }
+.alert.warning { background: var(--om-warning-bg); border-color: var(--om-warning-border); border-left-color: var(--om-warning-border); color: var(--om-warning-text); }
+.alert.caution { background: var(--om-danger-bg); border-color: var(--om-danger-border); border-left-color: var(--om-danger-border); color: var(--om-danger-text); }
+
+/* Code block */
+.codeblock {
+  margin: var(--om-space-4) 0; padding: var(--om-space-3) var(--om-space-4);
+  background: var(--om-surface);
+  border: var(--om-border-width-thin) solid var(--om-border);
+  border-radius: var(--om-radius-sm);
+  font-size: var(--om-font-size-sm); line-height: var(--om-line-height-md);
+  overflow-x: auto;
+}
+.codeblock .kw { color: var(--om-syntax-keyword); }
+.codeblock .st { color: var(--om-syntax-string); }
+.codeblock .cm { color: var(--om-syntax-comment); }
+.codeblock .nu { color: var(--om-syntax-number); }
+.codeblock .fu { color: var(--om-syntax-function); }
+
+/* Table */
+.md table { margin: var(--om-space-4) 0; border-collapse: collapse; font-size: var(--om-font-size-sm); width: 100%; }
+.md th, .md td { padding: var(--om-space-2) var(--om-space-3); border: var(--om-border-width-thin) solid var(--om-border); text-align: left; }
+.md th { background: var(--om-surface); font-weight: var(--om-weight-semibold); }
+
+/* Status bar */
+.statusbar {
+  display: flex; align-items: center; gap: var(--om-space-4);
+  padding: 0 var(--om-space-3);
+  height: var(--om-control-sm);
+  background: var(--om-toolbar);
+  border-top: var(--om-border-width-thin) solid var(--om-border);
+  font-size: var(--om-font-size-xs); color: var(--om-text-muted);
+}
+.statusbar .save-dot { width: 6px; height: 6px; border-radius: var(--om-radius-full); background: var(--om-success-border); }
+.statusbar .path { flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.statusbar .mono { font-family: var(--om-font-mono); font-size: var(--om-font-size-xs); }
+
+/* ═══ State strips ═══ */
+.states-grid { display: flex; flex-wrap: wrap; gap: var(--om-space-6); }
+.state-box { border: var(--om-border-width-thin) solid var(--om-border); border-radius: var(--om-radius-md); padding: var(--om-space-4); background: var(--om-bg); }
+.state-box .spec-label { display: block; margin-top: var(--om-space-2); }
+.state-surface { width: 232px; background: var(--om-sidebar); border-radius: var(--om-radius-sm); padding: var(--om-space-2); }
+.row.force-hover { background: var(--om-sidebar-hover); }
+.tabstrip-demo { display: flex; align-items: stretch; width: 460px; max-width: 100%; background: var(--om-tab-strip); border: var(--om-border-width-thin) solid var(--om-border); border-bottom: none; border-radius: var(--om-radius-sm) var(--om-radius-sm) 0 0; padding: 0 var(--om-space-2); overflow: hidden; }
+.mode-note { margin-top: var(--om-space-3); font-size: var(--om-font-size-sm); color: var(--om-text-muted); max-width: 76ch; }
+.mode-note .badge {
+  display: inline-block; padding: 0 var(--om-space-2); margin-right: var(--om-space-1);
+  border: var(--om-border-width-thin) solid var(--om-border); border-radius: var(--om-radius-full);
+  font-size: var(--om-font-size-xs); color: var(--om-primary); font-weight: var(--om-weight-medium);
+}
+
+/* ═══ Live specimen ═══ */
+.specimen {
+  max-width: 52rem;
+  background: var(--om-editor-canvas);
+  border: var(--om-border-width-thin) solid var(--om-border);
+  border-radius: var(--om-radius-lg);
+  padding: var(--om-space-2);
+}
+.specimen .doc-col { max-width: none; padding: var(--om-space-6) var(--om-space-8) var(--om-space-8); }
+
+/* ═══ Mobile ═══ */
+.mobile-row { display: flex; flex-wrap: wrap; gap: var(--om-space-8); align-items: flex-start; }
+.device { border: var(--om-border-width-thin) solid var(--om-border); border-radius: var(--om-radius-lg); background: var(--om-editor-canvas); overflow: hidden; box-shadow: var(--om-shadow-md); }
+.device-label { margin-bottom: var(--om-space-2); }
+.phone { width: 390px; max-width: 100%; height: 620px; display: flex; flex-direction: column; }
+.phone-topbar {
+  display: flex; align-items: center; gap: var(--om-space-2);
+  height: calc(var(--om-control-lg) + var(--om-space-2)); padding: 0 var(--om-space-2);
+  background: var(--om-toolbar); border-bottom: var(--om-border-width-thin) solid var(--om-border);
+}
+.phone-topbar .t { flex: 1; min-width: 0; font-size: var(--om-font-size-base); font-weight: var(--om-weight-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mode-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: var(--om-control-md); padding: 0 var(--om-space-3);
+  border: var(--om-border-width-thin) solid var(--om-border); border-radius: var(--om-radius-full);
+  background: var(--om-surface); font-size: var(--om-font-size-sm); color: var(--om-text-muted);
+}
+.mode-chip .ic { color: var(--om-primary); }
+.phone-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--om-space-4) var(--om-space-4) var(--om-space-6); }
+.phone-body .md { font-size: var(--om-font-size-md); line-height: var(--om-line-height-md); }
+.phone-body .md h1 { font-size: var(--om-font-size-xl); line-height: var(--om-line-height-xl); }
+.phone-fmt {
+  display: flex; align-items: center; justify-content: space-around;
+  height: calc(var(--om-control-lg) + var(--om-space-2));
+  background: var(--om-toolbar); border-top: var(--om-border-width-thin) solid var(--om-border);
+}
+.phone-fmt .tool-btn { width: var(--om-control-lg); height: var(--om-control-lg); border-radius: var(--om-radius-md); }
+/* Touch targets: top bar, dock, and tablet toolbar controls sit on 44px (--om-control-lg). */
+.phone-topbar .tool-btn { width: var(--om-control-lg); height: var(--om-control-lg); }
+.phone .mode-chip { height: var(--om-control-lg); }
+.tablet .mode-seg button { height: var(--om-control-lg); }
+.tablet .tool-btn { width: var(--om-control-lg); height: var(--om-control-lg); }
+.tablet { width: 834px; max-width: 100%; height: 620px; display: grid; grid-template-columns: 220px 1fr; }
+.tablet .sidebar { border-right: var(--om-border-width-thin) solid var(--om-border); }
+.tablet-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.tablet .editor { flex: 1; }
+
+/* ═══ Delta table ═══ */
+.delta-table { width: 100%; border-collapse: collapse; font-size: var(--om-font-size-sm); }
+.delta-table th, .delta-table td { padding: var(--om-space-2) var(--om-space-3); border: var(--om-border-width-thin) solid var(--om-border); text-align: left; vertical-align: top; }
+.delta-table th { background: var(--om-surface); font-weight: var(--om-weight-semibold); }
+.delta-table td.mono { font-family: var(--om-font-mono); font-size: var(--om-font-size-xs); white-space: nowrap; }
+.delta-table td .why { color: var(--om-text-muted); }
+
+/* ═══ Footer ═══ */
+.proto-footer {
+  margin-top: var(--om-space-10); padding-top: var(--om-space-5);
+  border-top: var(--om-border-width-thin) solid var(--om-border);
+  display: flex; flex-wrap: wrap; gap: var(--om-space-2) var(--om-space-5);
+  font-size: var(--om-font-size-xs); line-height: var(--om-line-height-xs); color: var(--om-text-subtle);
+}
+.proto-footer .draft { color: var(--om-primary); font-weight: var(--om-weight-semibold); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  html { scroll-behavior: auto; }
+}
+</style>
+</head>
+<body>
+<!--
+OneMark shell direction A — "Ledger" · DRAFT — pending author pick · 2026-11-16 · onemark-hmz.4
+THESIS: chrome recedes to hairlines and neutral fills; the document owns the color. This is the
+incumbent token world extended, not replaced — the smallest delta of the round.
+OWN-WORLD: GitHub-family neutrals, vermilion reserved for selection, active-tab indicator, links,
+and dirty dots. Flat surfaces, 1px rules, radius 6/10/14, system sans + mono, dense 28px rows.
+STORY: a developer at a desk in daylight reads references and writes notes in one calm, dense
+shell. Tabs and the library feel like tools; the Live view feels like the document itself.
+FIRST VIEWPORT: app frame at 1080px+ — sidebar (favourites, recents, tree) | tab strip with active
+indicator and dirty dot | toolbar with Read/Source/Split/Live segmented control | Live document.
+ROUND: the author picks a direction after this round; acceptance is the pick, then a token
+package update. Not production CSS; static artifact only.
+-->
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-chevron-r" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
+    <symbol id="i-chevron-d" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+    <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 1.5h5l3 3v10H4z"/><path d="M9 1.5v3h3"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3L8 5h4.5A1.5 1.5 0 0 1 14 6.5v6A1.5 1.5 0 0 1 12.5 14h-9A1.5 1.5 0 0 1 2 12.5z"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3L8 5h4.5A1.5 1.5 0 0 1 14 6.5v1H2z"/><path d="M2 7.5h12l-1.2 5a1.5 1.5 0 0 1-1.46 1H4.66a1.5 1.5 0 0 1-1.46-1z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 16 16"><path d="M8 1.8l1.9 3.8 4.2.6-3 3 .7 4.2L8 11.4l-3.8 2 .7-4.2-3-3 4.2-.6z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></symbol>
+    <symbol id="i-more" viewBox="0 0 16 16"><path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.5"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M6 2.5v11"/></symbol>
+    <symbol id="i-book" viewBox="0 0 16 16"><path d="M8 4a2 2 0 0 0-2-2H3v10.5h3.5A1.5 1.5 0 0 1 8 14a1.5 1.5 0 0 1 1.5-1.5H13V2H9.5a2 2 0 0 0-1.5 2z"/><path d="M8 4v10"/></symbol>
+    <symbol id="i-code" viewBox="0 0 16 16"><path d="M5.5 4L2 8l3.5 4M10.5 4L14 8l-3.5 4"/></symbol>
+    <symbol id="i-columns" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M8 2.5v11"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 16 16"><path d="M2.5 13.5l.8-3L11 2.8a1.41 1.41 0 0 1 2 2l-7.7 7.7z"/><path d="M10 4l2 2"/></symbol>
+    <symbol id="i-heading" viewBox="0 0 16 16"><path d="M4 3v10M10.5 3v10M4 8h6.5"/></symbol>
+    <symbol id="i-bold" viewBox="0 0 16 16"><path d="M5 3h3.5a2.5 2.5 0 0 1 0 5H5zM5 8h4a2.5 2.5 0 0 1 0 5H5z"/></symbol>
+    <symbol id="i-italic" viewBox="0 0 16 16"><path d="M6.5 3h5M4.5 13h5M9.5 3l-3 10"/></symbol>
+    <symbol id="i-strike" viewBox="0 0 16 16"><path d="M5.5 4.7C5.7 3.7 6.7 3 8 3c1.5 0 2.7.8 2.9 2M13 8H3M5.3 10.3c.3 1.6 1.5 2.7 3.2 2.7 1.7 0 2.9-.9 2.9-2.2"/></symbol>
+    <symbol id="i-list" viewBox="0 0 16 16"><path d="M5.5 4H14M5.5 8H14M5.5 12H14M2.5 4h.01M2.5 8h.01M2.5 12h.01" stroke-width="1.8"/></symbol>
+    <symbol id="i-task" viewBox="0 0 16 16"><path d="M2.5 4.5L4 6l2-2.5M8 5h6M2.5 10.5L4 12l2-2.5M8 11h6"/></symbol>
+    <symbol id="i-quote" viewBox="0 0 16 16"><path d="M6.5 4.5c-1.7.7-2.8 2.2-2.8 4 0 1.2.8 2.1 1.9 2.1s1.9-.8 1.9-1.9c0-1-.7-1.8-1.7-1.9.3-1 1-1.8 1.9-2.3zM12.9 4.5c-1.7.7-2.8 2.2-2.8 4 0 1.2.8 2.1 1.9 2.1s1.9-.8 1.9-1.9c0-1-.7-1.8-1.7-1.9.3-1 1-1.8 1.9-2.3z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.5 9.5l3-3"/><path d="M7.5 4.5l1-1a2.47 2.47 0 0 1 3.5 3.5l-1 1"/><path d="M8.5 11.5l-1 1a2.47 2.47 0 0 1-3.5-3.5l1-1"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 16 16"><path d="M13.5 9.7A5.6 5.6 0 0 1 6.3 2.5 5.6 5.6 0 1 0 13.5 9.7z"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 16 16"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/></symbol>
+    <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5M8 5h.01" stroke-width="1.8"/></symbol>
+    <symbol id="i-alert-stop" viewBox="0 0 16 16"><path d="M5.6 2.5h4.8l3.1 3.1v4.8l-3.1 3.1H5.6l-3.1-3.1V5.6z"/><path d="M8 5.5v3M8 10.9h.01" stroke-width="1.8"/></symbol>
+    <symbol id="i-alert-tri" viewBox="0 0 16 16"><path d="M8 2.5L14.5 13.5h-13z"/><path d="M8 6.5v3M8 11.4h.01" stroke-width="1.8"/></symbol>
+  </defs>
+</svg>
+
+<div class="proto-banner">
+  <span class="dot" style="width:6px;height:6px;border-radius:9999px;background:var(--om-primary);flex:none"></span>
+  <span><strong>DRAFT</strong> — pending author pick · 2026-11-16 · onemark-hmz.4</span>
+  <span class="spacer"></span>
+  <span>Tokens: tokens-a.json · ADR-0017</span>
+  <button class="theme-toggle" data-toggle-theme aria-label="Switch theme">
+    <svg class="ic moon"><use href="#i-moon"/></svg>
+    <svg class="ic sun"><use href="#i-sun"/></svg>
+  </button>
+</div>
+
+<main class="page">
+  <header class="direction-head">
+    <h1>A — Ledger</h1>
+    <p class="thesis">Chrome recedes to hairlines and neutral fills; the document owns the color. The incumbent token world, extended: the smallest delta of the round.</p>
+    <p class="scene"><span class="tag">Scene</span>A developer at a desk in daylight reads references and writes notes in one calm, dense shell. Light theme is the default scene; dark ships via <code>data-theme</code>.</p>
+  </header>
+
+  <section id="shell">
+    <h2 class="section-title">Desktop shell (Notes mode, Live view)</h2>
+    <p class="section-note">Sidebar (favourites, recents, folder tree), tab strip (active indicator, dirty dot, overflow), formatting toolbar, and the Live document. Click Read / Source / Split / Live to switch views. The switch is the page's one authored motion.</p>
+    <div class="frame-scroller">
+      <div class="app-frame">
+        <aside class="sidebar">
+          <div class="ws-head">
+            <svg class="ic" style="color:var(--om-primary)"><use href="#i-folder"/></svg>
+            <span class="ws-name">OneMark Docs</span>
+            <button class="icon-btn" aria-label="New note"><svg class="ic"><use href="#i-plus"/></svg></button>
+            <button class="icon-btn" aria-label="Workspace actions"><svg class="ic"><use href="#i-more"/></svg></button>
+          </div>
+          <div class="ws-search">
+            <div class="search-box">
+              <svg class="ic"><use href="#i-search"/></svg>
+              <span>Quick open</span>
+              <kbd>⌘P</kbd>
+            </div>
+          </div>
+          <div class="side-scroll">
+            <div class="side-label">Favourites</div>
+            <div class="row"><svg class="ic"><use href="#i-star"/></svg><span class="name">README.md</span></div>
+            <div class="row"><svg class="ic"><use href="#i-star"/></svg><span class="name">07-PRD-v2-two-modes.md</span></div>
+            <div class="side-label">Recents</div>
+            <div class="row"><svg class="ic"><use href="#i-clock"/></svg><span class="name">bear-teardown.md</span></div>
+            <div class="row"><svg class="ic"><use href="#i-clock"/></svg><span class="name">0017-design-tokens.md</span></div>
+            <div class="side-label">Folders</div>
+            <div class="row"><svg class="ic"><use href="#i-chevron-d"/></svg><svg class="ic"><use href="#i-folder-open"/></svg><span class="name">adr</span><span class="count">12</span></div>
+            <div class="row tree-indent-1 is-selected"><svg class="ic"><use href="#i-file"/></svg><span class="name">0025-two-app-modes.md</span></div>
+            <div class="row tree-indent-1"><svg class="ic"><use href="#i-file"/></svg><span class="name">0027-live-view.md</span></div>
+            <div class="row tree-indent-1"><svg class="ic"><use href="#i-file"/></svg><span class="name">0017-design-tokens.md</span></div>
+            <div class="row"><svg class="ic"><use href="#i-chevron-r"/></svg><svg class="ic"><use href="#i-folder"/></svg><span class="name">notes</span><span class="count">34</span></div>
+            <div class="row"><svg class="ic"><use href="#i-chevron-r"/></svg><svg class="ic"><use href="#i-folder"/></svg><span class="name">research</span><span class="count">6</span></div>
+            <div class="row"><svg class="ic"><use href="#i-file"/></svg><span class="name">CHANGELOG.md</span></div>
+          </div>
+        </aside>
+        <div class="main">
+          <div class="tabstrip">
+            <div class="tab"><span class="t-name">README.md</span><button class="close" aria-label="Close tab"><svg class="ic"><use href="#i-x"/></svg></button></div>
+            <div class="tab is-active"><span class="t-name">0025-two-app-modes.md</span><button class="close" aria-label="Close tab"><svg class="ic"><use href="#i-x"/></svg></button></div>
+            <div class="tab is-dirty"><span class="t-name">07-PRD-v2-two-modes.md</span></div>
+            <div class="tab"><span class="t-name">bear-teardown.md</span><button class="close" aria-label="Close tab"><svg class="ic"><use href="#i-x"/></svg></button></div>
+            <div class="tabstrip-fade"></div>
+            <div class="tabstrip-overflow">
+              <button class="icon-btn" aria-label="Previous tabs"><svg class="ic"><use href="#i-chevron-r" transform="rotate(180 8 8)"/></svg></button>
+              <button class="icon-btn" aria-label="Next tabs"><svg class="ic"><use href="#i-chevron-r"/></svg></button>
+              <button class="tab-new" aria-label="New tab"><svg class="ic"><use href="#i-plus"/></svg></button>
+            </div>
+          </div>
+          <div class="toolbar">
+            <div class="mode-seg" role="group" aria-label="Editor view">
+              <button data-mode="read" aria-pressed="false"><svg class="ic"><use href="#i-book"/></svg>Read</button>
+              <button data-mode="source" aria-pressed="false"><svg class="ic"><use href="#i-code"/></svg>Source</button>
+              <button data-mode="split" aria-pressed="false"><svg class="ic"><use href="#i-columns"/></svg>Split</button>
+              <button data-mode="live" aria-pressed="true"><svg class="ic"><use href="#i-pen"/></svg>Live</button>
+            </div>
+            <div class="tool-sep"></div>
+            <div class="tool-group">
+              <button class="tool-btn" aria-label="Heading"><svg class="ic"><use href="#i-heading"/></svg></button>
+              <button class="tool-btn" aria-label="Bold"><svg class="ic"><use href="#i-bold"/></svg></button>
+              <button class="tool-btn" aria-label="Italic"><svg class="ic"><use href="#i-italic"/></svg></button>
+              <button class="tool-btn" aria-label="Strikethrough"><svg class="ic"><use href="#i-strike"/></svg></button>
+              <button class="tool-btn" aria-label="List"><svg class="ic"><use href="#i-list"/></svg></button>
+              <button class="tool-btn" aria-label="Task list"><svg class="ic"><use href="#i-task"/></svg></button>
+              <button class="tool-btn" aria-label="Quote"><svg class="ic"><use href="#i-quote"/></svg></button>
+              <button class="tool-btn" aria-label="Code"><svg class="ic"><use href="#i-code"/></svg></button>
+              <button class="tool-btn" aria-label="Link"><svg class="ic"><use href="#i-link"/></svg></button>
+            </div>
+            <div class="tool-spacer"></div>
+            <div class="tool-group">
+              <button class="tool-btn" aria-label="Toggle sidebar"><svg class="ic"><use href="#i-panel"/></svg></button>
+              <button class="tool-btn" aria-label="Search in document"><svg class="ic"><use href="#i-search"/></svg></button>
+            </div>
+          </div>
+          <div class="editor">
+            <div class="pane" data-pane="read">
+              <div class="doc-col md">
+                <h1>Drafting the v2 shell</h1>
+                <p>Two modes share one core. The Viewer keeps its GitHub-exact render; Notes adds a library, tabs, and a writing surface that reads like a document. See <a href="#">ADR-0025</a> for the mode split.</p>
+                <h2>Views, not modes</h2>
+                <p>Read, <strong>Source</strong>, and <em>Split</em> exist in both modes. Live joins in Notes only. ~~One merged UI~~ was rejected: it risks the Viewer budget. Launch rules live in <code>docs/07-PRD-v2-two-modes.md</code>.</p>
+                <h3>Open questions</h3>
+                <ul class="task-list">
+                  <li class="task"><input type="checkbox" checked> Keep the Read view GitHub-exact</li>
+                  <li class="task"><input type="checkbox" checked> Prove Lezer agreement on the corpus</li>
+                  <li class="task"><input type="checkbox"> Pick the Live reveal default</li>
+                  <li class="task"><input type="checkbox"> Decide the mobile toolbar layout</li>
+                </ul>
+                <blockquote>
+                  <p>A mode switch keeps the open document, the cursor, and the scroll position.</p>
+                  <p class="q-src">— ADR-0025</p>
+                </blockquote>
+                <pre class="codeblock"><span class="kw">const</span> view = modes.notes.defaultView; <span class="cm">// "live"</span>
+<span class="fu">dispatch</span>(decorations.<span class="fu">reveal</span>(cursor));  <span class="cm">// Lezer ranges</span></pre>
+                <div class="alert note"><svg class="ic"><use href="#i-info"/></svg><p><span class="alert-title">Note</span> Live decorations never change the document text.</p></div>
+                <table>
+                  <tr><th>View</th><th>Markers</th><th>Available in</th></tr>
+                  <tr><td>Read</td><td>Rendered by comrak</td><td>Both modes</td></tr>
+                  <tr><td>Source</td><td>Raw text</td><td>Both modes</td></tr>
+                  <tr><td>Live</td><td>Hidden by Lezer decorations</td><td>Notes only</td></tr>
+                </table>
+              </div>
+            </div>
+            <div class="pane" data-pane="source">
+              <pre class="srctext"><span class="cm"># Drafting the v2 shell</span>
+
+Two modes share one core. The Viewer keeps its
+GitHub-exact render; Notes adds a library, tabs,
+and a writing surface.
+
+<span class="cm">## Views, not modes</span>
+
+Read, **Source**, and *Split* exist in both modes.
+Live joins in Notes only. ~~One merged UI~~ was
+rejected: it risks the Viewer budget.
+
+- [x] Keep the Read view GitHub-exact
+- [x] Prove Lezer agreement on the corpus
+- [ ] Pick the Live reveal default
+- [ ] Decide the mobile toolbar layout
+
+<span class="kw">const</span> view = modes.notes.defaultView;
+<span class="fu">dispatch</span>(decorations.<span class="fu">reveal</span>(cursor));</pre>
+            </div>
+            <div class="pane pane-split" data-pane="split">
+              <div class="split-src"><pre class="srctext"><span class="cm"># Drafting the v2 shell</span>
+
+Two modes share one core. The Viewer keeps
+its GitHub-exact render; Notes adds a
+library, tabs, and a writing surface.
+
+<span class="cm">## Views, not modes</span>
+
+Read, **Source**, and *Split* exist in both
+modes. Live joins in Notes only.
+
+- [x] Keep the Read view GitHub-exact
+- [ ] Pick the Live reveal default
+
+&gt; A mode switch keeps the open document,
+&gt; the cursor, and the scroll position.</pre></div>
+              <div class="split-read"><div class="doc-col md" style="padding-top:var(--om-space-5)">
+                <h1 style="font-size:var(--om-font-size-xl)">Drafting the v2 shell</h1>
+                <p>Two modes share one core. The Viewer keeps its GitHub-exact render; Notes adds a library, tabs, and a writing surface.</p>
+                <h2 style="font-size:var(--om-font-size-lg)">Views, not modes</h2>
+                <p>Read, <strong>Source</strong>, and <em>Split</em> exist in both modes. Live joins in Notes only.</p>
+                <ul class="task-list">
+                  <li class="task"><input type="checkbox" checked> Keep the Read view GitHub-exact</li>
+                  <li class="task"><input type="checkbox"> Pick the Live reveal default</li>
+                </ul>
+                <blockquote><p>A mode switch keeps the open document, the cursor, and the scroll position.</p></blockquote>
+              </div></div>
+            </div>
+            <div class="pane active" data-pane="live">
+              <div class="doc-col md">
+                <h1>Drafting the v2 shell</h1>
+                <p>Two modes share one core. The Viewer keeps its GitHub-exact render; Notes adds a library, tabs, and a writing surface that reads like a document. See <a href="#">ADR-0025</a> for the mode split.</p>
+                <h2>Views, not modes</h2>
+                <p>Read, <strong>Source</strong>, and <em>Split</em> exist in both modes. Live joins in Notes only. ~~One merged UI~~ was rejected: it risks the Viewer budget. Launch rules live in <code>docs/07-PRD-v2-two-modes.md</code>.</p>
+                <h3>Open questions</h3>
+                <ul class="task-list">
+                  <li class="task"><input type="checkbox" checked> Keep the Read view GitHub-exact</li>
+                  <li class="task"><input type="checkbox" checked> Prove Lezer agreement on the corpus</li>
+                  <li class="task"><input type="checkbox"> Pick the Live reveal default</li>
+                  <li class="task"><input type="checkbox"> Decide the mobile toolbar layout</li>
+                </ul>
+                <ol>
+                  <li>Pick a folder as the workspace.</li>
+                  <li>Open files into tabs.</li>
+                  <li>Write in Live; the file stays plain markdown.</li>
+                </ol>
+                <blockquote>
+                  <p>A mode switch keeps the open document, the cursor, and the scroll position.</p>
+                  <p class="q-src">— ADR-0025</p>
+                </blockquote>
+                <pre class="codeblock"><span class="kw">const</span> view = modes.notes.defaultView; <span class="cm">// "live"</span>
+editor.<span class="fu">dispatch</span>(decorations.<span class="fu">reveal</span>(cursor));  <span class="cm">// Lezer ranges, UTF-16 offsets</span></pre>
+                <div class="alert note"><svg class="ic"><use href="#i-info"/></svg><p><span class="alert-title">Note</span> Live decorations never change the document text.</p></div>
+                <div class="alert tip"><svg class="ic"><use href="#i-star"/></svg><p><span class="alert-title">Tip</span> Press ⌘P for quick open in a 10,000-file workspace.</p></div>
+                <div class="alert important"><svg class="ic"><use href="#i-alert-stop"/></svg><p><span class="alert-title">Important</span> The Viewer fidelity gates must stay green.</p></div>
+                <div class="alert warning"><svg class="ic"><use href="#i-alert-tri"/></svg><p><span class="alert-title">Warning</span> A dirty tab asks before it reloads from disk.</p></div>
+                <div class="alert caution"><svg class="ic"><use href="#i-alert-stop"/></svg><p><span class="alert-title">Caution</span> Autosave renames a temp file. Never write in place.</p></div>
+                <table>
+                  <tr><th>View</th><th>Markers</th><th>Available in</th></tr>
+                  <tr><td>Read</td><td>Rendered by comrak</td><td>Both modes</td></tr>
+                  <tr><td>Source</td><td>Raw text</td><td>Both modes</td></tr>
+                  <tr><td>Split</td><td>Both, side by side</td><td>Both modes</td></tr>
+                  <tr><td>Live</td><td>Hidden by Lezer decorations</td><td>Notes only</td></tr>
+                </table>
+                <hr>
+                <p style="color:var(--om-text-muted);font-size:var(--om-font-size-sm)">Cursor reveals: markers under the caret show as raw markdown; everything else stays decorated. One mechanism, two settings (element or block, ADR-0027 Q1).</p>
+              </div>
+            </div>
+          </div>
+          <div class="statusbar">
+            <span style="display:inline-flex;align-items:center;gap:6px"><span class="save-dot"></span>Saved · just now</span>
+            <span class="path">OneMark Docs / adr / 0025-two-app-modes.md</span>
+            <span class="mono">1,204 words · LN 42, COL 8</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="sidebar-states">
+    <h2 class="section-title">Sidebar row states</h2>
+    <p class="section-note">Default, hover, folder open, selected, and selected with hover. Hover moves; selection stays. Selection uses the neutral fill of the sidebar ramp; the accent appears on the file glyph only.</p>
+    <div class="states-grid">
+      <div class="state-box"><div class="state-surface"><div class="row"><svg class="ic"><use href="#i-file"/></svg><span class="name">0017-design-tokens.md</span></div></div><span class="spec-label">default</span></div>
+      <div class="state-box"><div class="state-surface"><div class="row force-hover"><svg class="ic"><use href="#i-file"/></svg><span class="name">0017-design-tokens.md</span></div></div><span class="spec-label">hover</span></div>
+      <div class="state-box"><div class="state-surface"><div class="row"><svg class="ic"><use href="#i-chevron-d"/></svg><svg class="ic"><use href="#i-folder-open"/></svg><span class="name">adr</span><span class="count">12</span></div></div><span class="spec-label">folder · open</span></div>
+      <div class="state-box"><div class="state-surface"><div class="row is-selected"><svg class="ic"><use href="#i-file"/></svg><span class="name">0025-two-app-modes.md</span></div></div><span class="spec-label">selected</span></div>
+      <div class="state-box"><div class="state-surface"><div class="row is-selected force-hover"><svg class="ic"><use href="#i-file"/></svg><span class="name">0025-two-app-modes.md</span></div></div><span class="spec-label">selected + hover</span></div>
+    </div>
+  </section>
+
+  <section id="tab-states">
+    <h2 class="section-title">Tab strip states</h2>
+    <p class="section-note">Default, hover, active, dirty, and overflow. The active tab carries a 2px vermilion indicator on top; a dirty tab swaps its close button for a dot. Hover shows the close affordance.</p>
+    <div class="states-grid">
+      <div class="state-box"><div class="tabstrip-demo"><div class="tab"><span class="t-name">CHANGELOG.md</span><button class="close" aria-label="Close tab"><svg class="ic"><use href="#i-x"/></svg></button></div></div><span class="spec-label">default</span></div>
+      <div class="state-box"><div class="tabstrip-demo"><div class="tab force-hover" style="background:var(--om-surface);color:var(--om-text)"><span class="t-name">CHANGELOG.md</span><button class="close" aria-label="Close tab" style="opacity:1"><svg class="ic"><use href="#i-x"/></svg></button></div></div><span class="spec-label">hover</span></div>
+      <div class="state-box"><div class="tabstrip-demo"><div class="tab is-active"><span class="t-name">0025-two-app-modes.md</span><button class="close" aria-label="Close tab"><svg class="ic"><use href="#i-x"/></svg></button></div></div><span class="spec-label">active</span></div>
+      <div class="state-box"><div class="tabstrip-demo"><div class="tab is-dirty"><span class="t-name">07-PRD-v2-two-modes.md</span></div></div><span class="spec-label">dirty</span></div>
+      <div class="state-box"><div class="tabstrip-demo" style="width:300px"><div class="tab"><span class="t-name">adr-0017-design…</span></div><div class="tabstrip-fade" style="flex:1"></div><div class="tabstrip-overflow"><button class="icon-btn" aria-label="More tabs"><svg class="ic"><use href="#i-chevron-r"/></svg></button></div></div><span class="spec-label">overflow · fade + chevron</span></div>
+    </div>
+  </section>
+
+  <section id="mode-states">
+    <h2 class="section-title">Editor view toggle</h2>
+    <p class="section-note">One segmented control owns Read, Source, Split, and Live. Views are not modes. The same control exists in both shells. In the desktop shell above it is interactive.</p>
+    <div class="mode-seg" role="group" aria-label="Editor view states">
+      <button aria-pressed="false"><svg class="ic"><use href="#i-book"/></svg>Read</button>
+      <button aria-pressed="false"><svg class="ic"><use href="#i-code"/></svg>Source</button>
+      <button aria-pressed="false"><svg class="ic"><use href="#i-columns"/></svg>Split</button>
+      <button aria-pressed="true"><svg class="ic"><use href="#i-pen"/></svg>Live</button>
+    </div>
+    <p class="mode-note"><span class="badge">Notes only</span>Live is the Notes default view (PRD v2 §7). The Viewer offers Read, Source, and Split; its default is Read or Split. The switch keeps the document, the cursor, and the scroll position (ADR-0025).</p>
+  </section>
+
+  <section id="live-specimen">
+    <h2 class="section-title">Live-view typography specimen</h2>
+    <p class="section-note">Headings, lists, task checkboxes, code, quote bars, and GFM alerts, set at reading size. Ledger keeps the GitHub family: sans at 16/24, hairline rules under h1 and h2, one accent per element.</p>
+    <div class="specimen"><div class="doc-col md">
+      <h1>Drafting the v2 shell</h1>
+      <p>Two modes share one core. The Viewer keeps its GitHub-exact render; Notes adds a library, tabs, and a writing surface that reads like a document. See <a href="#">ADR-0025</a> for the mode split, and <a href="#">ADR-0027</a> for the Live mechanism.</p>
+      <h2>Views, not modes</h2>
+      <p>Read, <strong>Source</strong>, and <em>Split</em> exist in both modes. Live joins in Notes only. ~~One merged UI~~ was rejected: it risks the Viewer budget. Launch rules live in <code>docs/07-PRD-v2-two-modes.md</code>.</p>
+      <h3>Open questions</h3>
+      <ul class="task-list">
+        <li class="task"><input type="checkbox" checked> Keep the Read view GitHub-exact</li>
+        <li class="task"><input type="checkbox" checked> Prove Lezer agreement on the corpus</li>
+        <li class="task"><input type="checkbox"> Pick the Live reveal default</li>
+        <li class="task"><input type="checkbox"> Decide the mobile toolbar layout</li>
+      </ul>
+      <ul>
+        <li>Folders, favourites, and recents live in app data.</li>
+        <li>Deletes on desktop go to the OS trash.</li>
+        <li>Autosave writes a temp file, then renames it.</li>
+      </ul>
+      <ol>
+        <li>Pick a folder as the workspace.</li>
+        <li>Open files into tabs.</li>
+        <li>Write in Live; the file stays plain markdown.</li>
+      </ol>
+      <blockquote>
+        <p>A mode switch keeps the open document, the cursor, and the scroll position.</p>
+        <p class="q-src">— ADR-0025</p>
+      </blockquote>
+      <pre class="codeblock"><span class="kw">const</span> view = modes.notes.defaultView; <span class="cm">// "live"</span>
+editor.<span class="fu">dispatch</span>(decorations.<span class="fu">reveal</span>(cursor));  <span class="cm">// Lezer ranges, UTF-16 offsets</span></pre>
+      <div class="alert note"><svg class="ic"><use href="#i-info"/></svg><p><span class="alert-title">Note</span> Live decorations never change the document text.</p></div>
+      <div class="alert tip"><svg class="ic"><use href="#i-star"/></svg><p><span class="alert-title">Tip</span> Press ⌘P for quick open in a 10,000-file workspace.</p></div>
+      <div class="alert important"><svg class="ic"><use href="#i-alert-stop"/></svg><p><span class="alert-title">Important</span> The Viewer fidelity gates must stay green.</p></div>
+      <div class="alert warning"><svg class="ic"><use href="#i-alert-tri"/></svg><p><span class="alert-title">Warning</span> A dirty tab asks before it reloads from disk.</p></div>
+      <div class="alert caution"><svg class="ic"><use href="#i-alert-stop"/></svg><p><span class="alert-title">Caution</span> Autosave renames a temp file. Never write in place.</p></div>
+      <table>
+        <tr><th>View</th><th>Markers</th><th>Available in</th></tr>
+        <tr><td>Read</td><td>Rendered by comrak</td><td>Both modes</td></tr>
+        <tr><td>Source</td><td>Raw text</td><td>Both modes</td></tr>
+        <tr><td>Split</td><td>Both, side by side</td><td>Both modes</td></tr>
+        <tr><td>Live</td><td>Hidden by Lezer decorations</td><td>Notes only</td></tr>
+      </table>
+      <hr>
+      <p style="color:var(--om-text-muted);font-size:var(--om-font-size-sm)">Cursor reveals: markers under the caret show as raw markdown; everything else stays decorated. One mechanism, two settings (element or block, ADR-0027 Q1).</p>
+    </div></div>
+  </section>
+
+  <section id="mobile">
+    <h2 class="section-title">Mobile: 390px phone and 834px tablet</h2>
+    <p class="section-note">Phone: the sidebar collapses behind the top bar; the formatting bar docks at the bottom with 44px targets and 8px gaps. Tablet at 834px keeps the sidebar rail, tabs, and the full mode control, also on 44px toolbar targets. Tab rows keep compact visuals; the implementation extends their hit area past the visible tab.</p>
+    <div class="mobile-row">
+      <div>
+        <div class="device-label spec-label">390 × 620 · phone · sidebar as drawer</div>
+        <div class="device phone">
+          <div class="phone-topbar">
+            <button class="tool-btn" aria-label="Open sidebar"><svg class="ic"><use href="#i-menu"/></svg></button>
+            <span class="t">0025-two-app-modes.md</span>
+            <span class="mode-chip"><svg class="ic"><use href="#i-pen"/></svg>Live</span>
+          </div>
+          <div class="phone-body md">
+            <h1>Drafting the v2 shell</h1>
+            <p>Two modes share one core. The Viewer keeps its GitHub-exact render; Notes adds a library, tabs, and a writing surface.</p>
+            <h2 style="font-size:var(--om-font-size-lg)">Views, not modes</h2>
+            <p>Read, <strong>Source</strong>, and <em>Split</em> exist in both modes. Live joins in Notes only.</p>
+            <ul class="task-list">
+              <li class="task"><input type="checkbox" checked> Keep the Read view GitHub-exact</li>
+              <li class="task"><input type="checkbox"> Pick the Live reveal default</li>
+            </ul>
+            <div class="alert note"><svg class="ic"><use href="#i-info"/></svg><p><span class="alert-title">Note</span> Live decorations never change the text.</p></div>
+          </div>
+          <div class="phone-fmt">
+            <button class="tool-btn" aria-label="Bold"><svg class="ic"><use href="#i-bold"/></svg></button>
+            <button class="tool-btn" aria-label="Italic"><svg class="ic"><use href="#i-italic"/></svg></button>
+            <button class="tool-btn" aria-label="Task list"><svg class="ic"><use href="#i-task"/></svg></button>
+            <button class="tool-btn" aria-label="Quote"><svg class="ic"><use href="#i-quote"/></svg></button>
+            <button class="tool-btn" aria-label="Code"><svg class="ic"><use href="#i-code"/></svg></button>
+            <button class="tool-btn" aria-label="Link"><svg class="ic"><use href="#i-link"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="device-label spec-label">834 × 620 · tablet · sidebar rail + tabs</div>
+        <div class="device tablet">
+          <aside class="sidebar">
+            <div class="ws-head">
+              <svg class="ic" style="color:var(--om-primary)"><use href="#i-folder"/></svg>
+              <span class="ws-name">OneMark Docs</span>
+            </div>
+            <div class="ws-search">
+              <div class="search-box"><svg class="ic"><use href="#i-search"/></svg><span>Quick open</span><kbd>⌘P</kbd></div>
+            </div>
+            <div class="side-scroll">
+              <div class="side-label">Favourites</div>
+              <div class="row"><svg class="ic"><use href="#i-star"/></svg><span class="name">README.md</span></div>
+              <div class="side-label">Folders</div>
+              <div class="row"><svg class="ic"><use href="#i-chevron-d"/></svg><svg class="ic"><use href="#i-folder-open"/></svg><span class="name">adr</span><span class="count">12</span></div>
+              <div class="row tree-indent-1 is-selected"><svg class="ic"><use href="#i-file"/></svg><span class="name">0025-two-app-modes.md</span></div>
+              <div class="row tree-indent-1"><svg class="ic"><use href="#i-file"/></svg><span class="name">0027-live-view.md</span></div>
+              <div class="row"><svg class="ic"><use href="#i-chevron-r"/></svg><svg class="ic"><use href="#i-folder"/></svg><span class="name">notes</span><span class="count">34</span></div>
+            </div>
+          </aside>
+          <div class="tablet-main">
+            <div class="tabstrip">
+              <div class="tab is-active"><span class="t-name">0025-two-app-modes.md</span><button class="close" aria-label="Close tab"><svg class="ic"><use href="#i-x"/></svg></button></div>
+              <div class="tab is-dirty"><span class="t-name">07-PRD-v2…</span></div>
+              <div class="tabstrip-fade" style="flex:1"></div>
+              <div class="tabstrip-overflow"><button class="tab-new" aria-label="New tab"><svg class="ic"><use href="#i-plus"/></svg></button></div>
+            </div>
+            <div class="toolbar">
+              <div class="mode-seg" role="group" aria-label="Editor view">
+                <button aria-pressed="false"><svg class="ic"><use href="#i-book"/></svg>Read</button>
+                <button aria-pressed="false"><svg class="ic"><use href="#i-code"/></svg>Source</button>
+                <button aria-pressed="false"><svg class="ic"><use href="#i-columns"/></svg>Split</button>
+                <button aria-pressed="true"><svg class="ic"><use href="#i-pen"/></svg>Live</button>
+              </div>
+              <div class="tool-spacer"></div>
+              <div class="tool-group">
+                <button class="tool-btn" aria-label="Bold"><svg class="ic"><use href="#i-bold"/></svg></button>
+                <button class="tool-btn" aria-label="Task list"><svg class="ic"><use href="#i-task"/></svg></button>
+                <button class="tool-btn" aria-label="Code"><svg class="ic"><use href="#i-code"/></svg></button>
+              </div>
+            </div>
+            <div class="editor"><div class="doc-col md" style="padding:var(--om-space-5) var(--om-space-6)">
+              <h1 style="font-size:var(--om-font-size-xl)">Drafting the v2 shell</h1>
+              <p>Two modes share one core. The Viewer keeps its GitHub-exact render; Notes adds a library, tabs, and a writing surface that reads like a document.</p>
+              <h2 style="font-size:var(--om-font-size-lg)">Views, not modes</h2>
+              <p>Read, <strong>Source</strong>, and <em>Split</em> exist in both modes. Live joins in Notes only.</p>
+              <ul class="task-list">
+                <li class="task"><input type="checkbox" checked> Keep the Read view GitHub-exact</li>
+                <li class="task"><input type="checkbox"> Pick the Live reveal default</li>
+              </ul>
+              <blockquote><p>A mode switch keeps the open document, the cursor, and the scroll position.</p></blockquote>
+            </div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="deltas">
+    <h2 class="section-title">Token deltas: direction A vs incumbent</h2>
+    <p class="section-note">Everything else in this prototype comes from the unchanged incumbent values in <code>packages/design-tokens/tokens.json</code>. The full variant lives in <code>tokens-a.json</code>.</p>
+    <table class="delta-table">
+      <tr><th>Token</th><th>Incumbent</th><th>Direction A</th><th>Why</th></tr>
+      <tr><td class="mono">control.lg</td><td class="mono">40px</td><td class="mono">44px</td><td class="why">44px touch targets for the mobile frames (WCAG target size).</td></tr>
+      <tr><td class="mono">theme.*.sidebar</td><td class="mono">new</td><td class="mono">#f6f8fa / #10151c</td><td class="why">Named sidebar surface, slightly deeper than the editor in dark.</td></tr>
+      <tr><td class="mono">theme.*.sidebar-hover</td><td class="mono">new</td><td class="mono">#eaeef2 / #1d2530</td><td class="why">Hover fill on rows; verified at 5.24:1 and 5.30:1.</td></tr>
+      <tr><td class="mono">theme.*.sidebar-selected</td><td class="mono">new</td><td class="mono">#eaeef2 / #1a222c</td><td class="why">Neutral selection fill; the accent stays on the file glyph.</td></tr>
+      <tr><td class="mono">theme.*.sidebar-selected-text</td><td class="mono">new</td><td class="mono">#1f2328 / #e6edf3</td><td class="why">Selected row text.</td></tr>
+      <tr><td class="mono">theme.*.tab-strip · tab-active · toolbar · editor-canvas</td><td class="mono">new</td><td class="mono">white / #0d1117</td><td class="why">Flat chrome: strip, active tab, toolbar, and canvas share one surface.</td></tr>
+    </table>
+  </section>
+
+  <footer class="proto-footer">
+    <span class="draft">DRAFT — pending author pick · 2026-11-16</span>
+    <span>Tokens: <code>design/prototypes/tokens-a.json</code> (proposal variant of <code>packages/design-tokens/tokens.json</code>) · ADR-0017</span>
+    <span>Shell contract: ADR-0025 (modes) · ADR-0027 (Live) · PRD v2 §7</span>
+    <span>Static prototype: inline CSS, no build step, no app code.</span>
+  </footer>
+</main>
+
+<script>
+document.querySelectorAll('[data-toggle-theme]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const root = document.documentElement;
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  });
+});
+document.querySelectorAll('.editor').forEach((editor) => {
+  const segs = editor.parentElement.querySelectorAll('.mode-seg button');
+  const panes = editor.querySelectorAll('.pane');
+  segs.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      segs.forEach((b) => {
+        const on = b === btn;
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      panes.forEach((p) => p.classList.toggle('active', p.dataset.pane === btn.dataset.mode));
+    });
+  });
+});
+</script>
+</body>
+</html>
