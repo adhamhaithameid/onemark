@@ -15,7 +15,7 @@
  * (App Store) distribution, which v1 does not target (documented in the
  * M2 tickets).
  */
-import type { DocumentRef, StorageProvider } from '@onemark/storage';
+import { assertSafeFileName, type DocumentRef, type StorageProvider } from '@onemark/storage';
 
 /** Minimal shape of the Tauri fs/dialog plugin APIs this provider needs. */
 export interface FolderAdapter {
@@ -37,6 +37,14 @@ export interface FolderAdapter {
    * the unwatch function.
    */
   watchFile?(path: string, onChange: () => void): Promise<() => void>;
+  /**
+   * onemark-g61.8 (TM-006): optional defense-in-depth backstop behind the
+   * segment validator. The shell maps this to the `verify_path_in_root`
+   * command, which canonicalises `root` + `name` and refuses any path that
+   * resolves outside the folder — including through symlinks. Rejection
+   * vetoes the write. Absent in fakes and on web.
+   */
+  verifyInRoot?(root: string, name: string): Promise<string>;
 }
 
 const ROOT_KEY = 'onemark.folder.root';
@@ -114,11 +122,17 @@ export class TauriFolderStorage implements StorageProvider {
 
   async put(input: { name: string; content: string }): Promise<{ ref: DocumentRef }> {
     const root = this.requireRoot();
-    const path = joinPath(root, input.name);
+    // onemark-g61.8 (TM-005): names are external input (drops, sync pulls).
+    // Validate to a single safe segment — NFC-normalised — before any join,
+    // then let the shell's canonicalise-and-verify backstop veto symlink
+    // escapes (TM-006) when the adapter provides it.
+    const name = assertSafeFileName(input.name);
+    if (this.adapter.verifyInRoot) await this.adapter.verifyInRoot(root, name);
+    const path = joinPath(root, name);
     await this.adapter.writeTextFile(path, input.content);
     const stat = await this.adapter.stat(path);
     return {
-      ref: { id: path, name: input.name, path, size: stat.size, modifiedAt: stat.modifiedAt },
+      ref: { id: path, name, path, size: stat.size, modifiedAt: stat.modifiedAt },
     };
   }
 

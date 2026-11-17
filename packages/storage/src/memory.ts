@@ -1,4 +1,5 @@
 import type { DocumentRef, StorageProvider } from './types.js';
+import { assertSafeFileName } from './validate.js';
 
 /**
  * In-memory provider: the reference semantics for the contract suite and a
@@ -23,7 +24,7 @@ export class MemoryStorage implements StorageProvider {
   }
 
   async put(input: { name: string; content: string }): Promise<{ ref: DocumentRef }> {
-    const id = input.name;
+    const id = assertSafeFileName(input.name);
     const existing = this.files.get(id);
     const modifiedAt = Math.max(Date.now(), (existing?.modifiedAt ?? 0) + 1);
     this.files.set(id, { content: input.content, modifiedAt });

@@ -27,6 +27,66 @@ fn parse_markdown(source: &str) -> Result<serde_json::Value, String> {
     serde_json::from_str(&json).map_err(|e| format!("engine emitted invalid JSON: {e}"))
 }
 
+/// TM-005/TM-006 (onemark-g61.8) backstop behind the TypeScript segment
+/// validator (`assertSafeFileName` in `@onemark/storage`, which runs first and
+/// owns the full rule table: NFC, reserved device names, trailing dot/space,
+/// the 255-byte cap). This command re-checks only the escape-relevant rules
+/// and then canonicalises: `root` and the deepest existing ancestor of
+/// `root/name` are resolved through symlinks, and the resolved path must stay
+/// inside the resolved root. An existing leaf symlink that points outside the
+/// folder fails here instead of following the link on write.
+///
+/// Returns the canonical target path on success. Read-only: it never touches
+/// the file system beyond metadata resolution.
+#[tauri::command]
+fn verify_path_in_root(root: &str, name: &str) -> Result<String, String> {
+    ensure_single_segment(name)?;
+    let root_canon = std::fs::canonicalize(root).map_err(|e| format!("cannot open folder: {e}"))?;
+    let target = root_canon.join(name);
+    // The leaf usually does not exist yet (put), so canonicalise the deepest
+    // existing ancestor. An existing leaf resolves through symlinks, which is
+    // exactly the TM-006 escape the prefix check must catch.
+    let mut probe = target.as_path();
+    let resolved = loop {
+        match std::fs::canonicalize(probe) {
+            Ok(path) => break path,
+            Err(_) => match probe.parent() {
+                Some(parent) => probe = parent,
+                None => return Err("path escapes the open folder".to_string()),
+            },
+        }
+    };
+    if !resolved.starts_with(&root_canon) {
+        return Err(format!("\"{name}\" resolves outside the open folder"));
+    }
+    Ok(target.display().to_string())
+}
+
+/// Escape-relevant subset of the segment rules (onemark-g61.8): a name that
+/// carries a separator, `.`/`..`, NUL, or a drive-letter prefix could change
+/// where `root.join(name)` lands, so the Rust side refuses it independently.
+fn ensure_single_segment(name: &str) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("file name must not be empty".to_string());
+    }
+    if name.chars().any(|c| c == '\0') {
+        return Err("file name must not contain NUL".to_string());
+    }
+    if name.contains('/') || name.contains('\\') {
+        return Err("file name must be a single path segment (no \"/\" or \"\\\")".to_string());
+    }
+    if name == "." || name == ".." {
+        return Err("file name must not be \".\" or \"..\"".to_string());
+    }
+    let bytes = name.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(format!(
+            "file name must not start with a drive letter: {name:?}"
+        ));
+    }
+    Ok(())
+}
+
 /// Dev-server origin, as a `(scheme, host, port)` triple: `build.devUrl` in
 /// tauri.conf.json. Allowed only in dev builds; release folds the check out.
 const DEV_ORIGIN: (&str, Option<&str>, Option<u16>) = ("http", Some("localhost"), Some(5173));
@@ -113,7 +173,11 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![greet, parse_markdown])
+        .invoke_handler(tauri::generate_handler![
+            greet,
+            parse_markdown,
+            verify_path_in_root
+        ])
         .run(tauri::generate_context!())
         .expect("error while running OneMark shell");
 }
@@ -238,6 +302,122 @@ mod determinism {
         let mut b = mirrored.clone();
         a.sort();
         b.sort();
-        assert_eq!(a, b, "fixture set changed: update the shell's determinism mirror");
+        assert_eq!(
+            a, b,
+            "fixture set changed: update the shell's determinism mirror"
+        );
+    }
+}
+
+#[cfg(test)]
+mod path_verification {
+    //! TM-005/TM-006 (onemark-g61.8): pins the canonicalise-and-verify
+    //! backstop. Symlink fixtures run on Unix; Windows symlink creation needs
+    //! privileges, so per-OS scope verification is the manual checklist in
+    //! `docs/security/symlink-scope-checklist.md`.
+
+    use super::{ensure_single_segment, verify_path_in_root};
+    use std::fs;
+    use std::path::PathBuf;
+
+    /// Unique temp dir per test: process id + label. No extra dependencies.
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("onemark-g61_8-{}-{label}", std::process::id()));
+        fs::create_dir_all(&dir).expect("temp dir must be creatable");
+        dir
+    }
+
+    #[test]
+    fn refuses_names_that_could_change_where_the_join_lands() {
+        for name in [
+            "",
+            "..",
+            "../escape.md",
+            "a/b.md",
+            "..\\..\\escape.md",
+            "C:notes.md",
+            "bad\0.md",
+        ] {
+            assert!(
+                ensure_single_segment(name).is_err(),
+                "segment rule must refuse {name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_ordinary_single_segment_names() {
+        for name in ["readme.md", "notes 2.md", ".hidden.md"] {
+            assert!(
+                ensure_single_segment(name).is_ok(),
+                "segment rule must keep {name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_new_and_existing_single_segment_names_inside_the_root() {
+        let root = temp_dir("inside");
+        fs::write(root.join("existing.md"), "v1").expect("seed file");
+        let root_str = root.to_str().expect("temp path is UTF-8");
+        assert!(verify_path_in_root(root_str, "existing.md").is_ok());
+        assert!(verify_path_in_root(root_str, "new.md").is_ok());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refuses_a_root_that_does_not_exist() {
+        assert!(verify_path_in_root("/nonexistent/onemark-g61_8/nope", "x.md").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_a_leaf_symlink_that_resolves_outside_the_root() {
+        let base = temp_dir("symlink-leaf");
+        let root = base.join("vault");
+        let outside = base.join("outside.md");
+        fs::create_dir_all(&root).expect("root dir");
+        fs::write(&outside, "do not touch").expect("outside file");
+        std::os::unix::fs::symlink(&outside, root.join("link.md")).expect("symlink");
+        let result = verify_path_in_root(root.to_str().expect("UTF-8"), "link.md");
+        assert!(
+            result.is_err(),
+            "leaf link outside the root must be refused: {result:?}"
+        );
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "do not touch");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_a_leaf_link_that_resolves_to_a_directory_outside_the_root() {
+        let base = temp_dir("symlink-dir");
+        let root = base.join("vault");
+        let elsewhere = base.join("elsewhere");
+        fs::create_dir_all(&root).expect("root dir");
+        fs::create_dir_all(&elsewhere).expect("outside dir");
+        std::os::unix::fs::symlink(&elsewhere, root.join("link.md")).expect("symlink");
+        let result = verify_path_in_root(root.to_str().expect("UTF-8"), "link.md");
+        assert!(
+            result.is_err(),
+            "link to an outside directory must be refused: {result:?}"
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolves_a_symlinked_root_before_comparing() {
+        let base = temp_dir("symlink-root");
+        let real = base.join("real");
+        fs::create_dir_all(&real).expect("real dir");
+        std::os::unix::fs::symlink(&real, base.join("alias")).expect("symlink");
+        let result = verify_path_in_root(base.join("alias").to_str().expect("UTF-8"), "new.md");
+        assert!(
+            result.is_ok(),
+            "a symlinked root must canonicalise first: {result:?}"
+        );
+        let _ = fs::remove_dir_all(&base);
     }
 }

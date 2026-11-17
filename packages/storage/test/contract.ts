@@ -72,5 +72,52 @@ export function storageContract(name: string, makeStorage: () => Promise<Storage
       const storage = await makeStorage();
       await expect(storage.read({ id: 'nope', name: 'x', path: 'x', size: 0, modifiedAt: 0 })).rejects.toThrow();
     });
+
+    // --- Name validation at the provider boundary (onemark-g61.8, TM-005) ---
+    // Names are external input: drops today, sync pulls (`parsePropfind`
+    // decodes the href) next. A name that is not a single safe path segment
+    // must be refused by `put` — no provider may join it into a path.
+
+    const hostileNames: Array<[string, string]> = [
+      ['traversal', '../escape.md'],
+      ['nested traversal', 'notes/../escape.md'],
+      ['dot-dot segment', '..'],
+      ['dot segment', '.'],
+      ['absolute path', '/etc/hosts.md'],
+      ['backslash', 'a\\b.md'],
+      ['backslash traversal', '..\\..\\escape.md'],
+      ['NUL byte', 'bad\u0000.md'],
+      ['drive letter', 'C:notes.md'],
+      ['drive letter with backslash', 'C:\\notes.md'],
+      ['reserved device name', 'CON'],
+      ['reserved with extension', 'CON.md'],
+      ['reserved lowercase', 'com1.md'],
+      ['reserved LPT', 'LPT9.markdown'],
+      ['trailing dot', 'notes.md.'],
+      ['trailing space', 'notes.md '],
+      ['empty', ''],
+      ['too long (256 bytes)', 'a'.repeat(253) + '.md'],
+    ];
+
+    for (const [label, name] of hostileNames) {
+      it(`refuses a hostile name in put(): ${label}`, async () => {
+        const storage = await makeStorage();
+        await expect(storage.put({ name, content: 'x' })).rejects.toThrow();
+      });
+    }
+
+    it('stores names as Unicode NFC', async () => {
+      const storage = await makeStorage();
+      const { ref } = await storage.put({ name: 'cafe\u0301.md', content: 'x' }); // NFD
+      expect(ref.name).toBe('caf\u00e9.md'); // NFC
+    });
+
+    it('still accepts ordinary edge-legal names', async () => {
+      const storage = await makeStorage();
+      const long = await storage.put({ name: 'a'.repeat(252) + '.md', content: 'x' }); // 255 bytes
+      expect(long.ref.name).toHaveLength(255);
+      const dot = await storage.put({ name: '.hidden.md', content: 'x' });
+      expect(dot.ref.name).toBe('.hidden.md');
+    });
   });
 }

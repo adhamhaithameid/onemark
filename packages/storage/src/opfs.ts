@@ -1,4 +1,5 @@
 import type { DocumentRef, StorageProvider } from './types.js';
+import { assertSafeFileName } from './validate.js';
 
 /**
  * Minimal structural views of the OPFS surface we use. Real browser handles
@@ -62,16 +63,17 @@ export class OpfsStorage implements StorageProvider {
   }
 
   async put(input: { name: string; content: string }): Promise<{ ref: DocumentRef }> {
-    const handle = await this.root.getFileHandle(input.name, { create: true });
+    const name = assertSafeFileName(input.name);
+    const handle = await this.root.getFileHandle(name, { create: true });
     const writable = await handle.createWritable();
     await writable.write(input.content);
     await writable.close();
     const file = await handle.getFile();
     return {
       ref: {
-        id: input.name,
-        name: input.name,
-        path: input.name,
+        id: name,
+        name,
+        path: name,
         size: file.size,
         modifiedAt: file.lastModified || Date.now(),
       },

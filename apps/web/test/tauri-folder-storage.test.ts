@@ -152,4 +152,72 @@ describe('TauriFolderStorage (tasks 2.3–2.4)', () => {
     unwatch();
     expect(watched).toContain('unwatch:/Users/me/notes-repo/README.md');
   });
+
+  // --- Name validation at the provider boundary (onemark-g61.8, TM-005) ---
+
+  const hostileNames: Array<[string, string]> = [
+    ['traversal', '../escape.md'],
+    ['nested traversal', 'notes/../escape.md'],
+    ['dot-dot segment', '..'],
+    ['absolute path', '/etc/hosts.md'],
+    ['backslash traversal', '..\\..\\escape.md'],
+    ['NUL byte', 'bad\u0000.md'],
+    ['drive letter', 'C:notes.md'],
+    ['reserved with extension', 'CON.md'],
+    ['trailing dot', 'notes.md.'],
+    ['trailing space', 'notes.md '],
+    ['empty', ''],
+    ['too long (256 bytes)', 'a'.repeat(253) + '.md'],
+  ];
+
+  for (const [label, name] of hostileNames) {
+    it(`put() refuses a hostile name before any write: ${label}`, async () => {
+      const h = fakeAdapter();
+      const storage = new TauriFolderStorage(h.adapter);
+      h.setPick(REPO);
+      await storage.openFolder();
+      await expect(storage.put({ name, content: 'x' })).rejects.toThrow();
+      // Nothing reached the adapter: no joined path, no file, no write call.
+      expect(h.calls.filter((c) => c.startsWith('write:'))).toEqual([]);
+      expect(h.files.size).toBe(0);
+    });
+  }
+
+  it('put() stores a non-NFC name as NFC, in the ref and on disk', async () => {
+    const h = fakeAdapter();
+    const storage = new TauriFolderStorage(h.adapter);
+    h.setPick(REPO);
+    await storage.openFolder();
+    const { ref } = await storage.put({ name: 'cafe\u0301.md', content: 'x' }); // NFD
+    expect(ref.name).toBe('caf\u00e9.md'); // NFC
+    expect(ref.path).toBe(`${REPO}/caf\u00e9.md`);
+    expect(h.files.has(`${REPO}/caf\u00e9.md`)).toBe(true);
+  });
+
+  it('onemark-g61.8 (TM-006): calls adapter.verifyInRoot with (root, name) when present', async () => {
+    const h = fakeAdapter();
+    const checked: Array<[string, string]> = [];
+    h.adapter.verifyInRoot = async (root, name) => {
+      checked.push([root, name]);
+      return root + '/' + name;
+    };
+    const storage = new TauriFolderStorage(h.adapter);
+    h.setPick(REPO);
+    await storage.openFolder();
+    await storage.put({ name: 'notes.md', content: 'x' });
+    expect(checked).toEqual([[REPO, 'notes.md']]);
+    expect(h.files.get(`${REPO}/notes.md`)).toBe('x');
+  });
+
+  it('onemark-g61.8 (TM-006): a verifyInRoot rejection blocks the write', async () => {
+    const h = fakeAdapter();
+    h.adapter.verifyInRoot = async () => {
+      throw new Error('resolves outside the open folder');
+    };
+    const storage = new TauriFolderStorage(h.adapter);
+    h.setPick(REPO);
+    await storage.openFolder();
+    await expect(storage.put({ name: 'link.md', content: 'x' })).rejects.toThrow('resolves outside');
+    expect(h.calls.filter((c) => c.startsWith('write:'))).toEqual([]);
+  });
 });
