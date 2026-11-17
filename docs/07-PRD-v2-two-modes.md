@@ -90,21 +90,19 @@ Bear is the reference for the file-manager feel. It is not a rendering reference
 | 2 | Tab switch | none | 50 ms or less (*proposed*) |
 | 3 | Typing lost after `kill -9` | not measured | 1 s or less (*proposed*) |
 
-## 7. Mode matrix (first draft, ticket `onemark-hmz.6`)
+## 7. Mode matrix
 
-| Feature | Viewer | Notes |
-|---|---|---|
-| Open a file or folder | Yes | Yes |
-| Sidebar tree | No | Yes |
-| Tabs | No | Yes |
-| Favourites, recents, pinned | No | Yes |
-| Quick open, command palette | No | Yes |
-| Views: Read, Source, Split | Yes | Yes |
-| View: Live | No | Yes (ADR-0027) |
-| Formatting toolbar | Split view only | Yes |
-| Autosave and crash recovery | Save on request | Yes |
-| App metadata store | None | App data |
-| Default view | Read or Split | Live |
+The authority for this matrix is [ADR-0025](adr/0025-two-app-modes-viewer-and-notes.md), appendix "Mode matrix". The appendix carries **DRAFT — pending author review** (2026-11-16). Until the author approves it, this section and the appendix stay drafts. This page keeps no copy of the table.
+
+Corrections from the appendix work (2026-11-16, ticket `onemark-hmz.6`):
+
+- The first-draft table that lived here moved to the appendix. This section now points to it.
+- "Formatting toolbar — Split view only" was wrong. The shipped toolbar has save, theme, and open-folder buttons only (`apps/web/index.html`). The GFM formatting toolbar is Notes-only (§5).
+- "Open a file or folder" split into two rows. A file-open launch always starts Viewer (launch rule, decided 2026-11-15).
+- "Favourites, recents, pinned" split into "Favourites and pinned" and "Recents".
+- "Quick open, command palette" split into two rows.
+- The appendix adds rows the draft missed: paste input, mode switch, undo and IME, outline panel, export, print, file association, settings, themes, sanitiser, file access, OPFS store.
+- Full-text search keeps its "Should" rank from §5.
 
 ## 8. Open questions
 
