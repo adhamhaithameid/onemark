@@ -5,7 +5,9 @@
  * click used to navigate the main webview away from the app; the document won
  * and the app was gone. The policy here closes that: every click on an anchor
  * inside the preview is intercepted, only http/https/mailto may leave at all,
- * and leaving requires a host-visible confirm followed by the OS opener. The
+ * and leaving requires a host-visible confirm followed by the OS opener (the
+ * confirm is a native dialog in the shell: wry has no JS confirm panel on
+ * macOS). The
  * webview itself never navigates (src-tauri refuses top-level navigations as
  * the second gate) and never spawns a new webview (window.open requests are
  * denied in src-tauri).
@@ -73,8 +75,12 @@ export function decideLinkAction(href: string, ctx: LinkContext): LinkDecision {
 }
 
 export interface LinkPolicyHooks {
-  /** Host-visible confirm. Default: window.confirm. Returning false refuses. */
-  confirm?(message: string): boolean;
+  /**
+   * Host-visible confirm. Default: the dialog plugin's native confirm in the
+   * Tauri shell, window.confirm in a plain browser. False (or a rejected
+   * promise) refuses; the click is already swallowed either way.
+   */
+  confirm?(message: string): boolean | Promise<boolean>;
   /** Hands the URL to the OS browser. Default: Tauri opener, else window.open. */
   openExternal?(url: string): void;
 }
@@ -91,6 +97,25 @@ function inTauri(): boolean {
  * the shell, the fallback would raise a new-window request — which src-tauri
  * denies — so a plugin failure cannot open anything in-webview either.
  */
+/**
+ * Host-visible confirm. In the Tauri shell this is the dialog plugin's native
+ * confirm (a native dialog through the plugin, not a JS dialog): wry ships no
+ * JavaScript confirm panel for WKWebView — the UI delegate implements only
+ * file-upload, media-capture and new-web-view — so WebKit refuses a
+ * window.confirm silently with false and the reader sees nothing. The plugin
+ * import stays dynamic, so the plain-browser bundle never pulls it. A plugin
+ * failure resolves false: fail closed, like every path here. In a plain
+ * browser, window.confirm is the real native dialog and stays.
+ */
+function defaultConfirm(message: string): boolean | Promise<boolean> {
+  if (inTauri()) {
+    return import('@tauri-apps/plugin-dialog')
+      .then((m) => m.confirm(message))
+      .catch(() => false);
+  }
+  return window.confirm(message);
+}
+
 function defaultOpenExternal(url: string): void {
   if (inTauri()) {
     void import('@tauri-apps/plugin-opener')
@@ -118,7 +143,7 @@ export function attachPreviewLinkPolicy(
   preview: HTMLElement,
   hooks: LinkPolicyHooks = {},
 ): () => void {
-  const confirm = hooks.confirm ?? ((message: string) => window.confirm(message));
+  const confirm = hooks.confirm ?? defaultConfirm;
   const openExternal = hooks.openExternal ?? defaultOpenExternal;
 
   const handler = (event: MouseEvent): void => {
@@ -141,8 +166,13 @@ export function attachPreviewLinkPolicy(
     event.preventDefault();
     if (decision.action === 'ignore') return;
 
-    const confirmed = confirm(`Open ${decision.host} in your browser?\n\n${decision.url}`);
-    if (confirmed) openExternal(decision.url);
+    const message = `Open ${decision.host} in your browser?\n\n${decision.url}`;
+    // The confirm may be async: the shell's native dialog returns a promise.
+    // preventDefault above already swallowed the click, so nothing can move
+    // while the dialog is up.
+    void Promise.resolve(confirm(message)).then((confirmed) => {
+      if (confirmed) openExternal(decision.url);
+    });
   };
 
   preview.addEventListener('click', handler);

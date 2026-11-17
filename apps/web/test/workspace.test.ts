@@ -148,6 +148,8 @@ describe('preview link click policy (onemark-5bw.6)', () => {
 
     const event = new MouseEvent('click', { bubbles: true, cancelable: true });
     anchor.dispatchEvent(event);
+    // The confirm result lands over a microtask; let the branch settle.
+    await new Promise((r) => setTimeout(r, 0));
 
     expect(event.defaultPrevented).toBe(true); // the webview never navigates
     const message = vi.mocked(window.confirm).mock.calls[0]?.[0] ?? '';
