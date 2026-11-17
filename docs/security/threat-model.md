@@ -180,7 +180,7 @@ flowchart LR
 | `packages/renderer/src/html.ts` | Emits links and images. | TM-002, TM-003 |
 | `packages/renderer/src/url-policy.ts` | Scheme rules for links and images. | TM-002, TM-003 |
 | `apps/web/src/workspace.ts` | The `innerHTML` sink and the save path. | TM-001, TM-009 |
-| `apps/web/index.html` | No CSP on web. | TM-001 |
+| `apps/web/index.html` | The build injects the CSP meta (`vite.config.ts`, `onemark-5bw.8`). | TM-001 |
 | `apps/web/src/tauri-folder-storage.ts` | `joinPath`, no name check, direct write. | TM-005, TM-006, TM-009 |
 | `src-tauri/capabilities/default.json` | `write` and `remove` always on. | TM-001, TM-006 |
 | `src-tauri/tauri.conf.json` | CSP, file associations. | TM-001, TM-003 |
@@ -196,6 +196,46 @@ flowchart LR
 | Q-A | Do you open `.md` files from sources you do not trust (clones, downloads)? | A1: TM-001 to TM-003 stay as ranked, or drop one level. |
 | Q-B | Will sync ship in the first Notes release, or later? | A4: TM-004 and TM-005 rise to high if sync ships first. |
 | Q-C | Should remote images load by default? | A6: TM-003 closes if the default is "blocked". |
+
+## 13. Web CSP and the Pages headers plan (`onemark-5bw.8`)
+
+This section ships the web CSP for TM-001 and records the header plan for the Pages host.
+
+### What ships today
+
+- The web build injects a CSP meta tag first in `<head>` at build time (`apps/web/vite.config.ts`). GitHub Pages cannot set response headers, so a meta tag is the only way to ship a policy from a Pages site.
+- The policy string equals the Tauri reference policy in `src-tauri/tauri.conf.json`, directive for directive:
+  `default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; media-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'`
+- `script-src` carries `'wasm-unsafe-eval'` for WebAssembly compilation only. The comrak engine and the Shiki oniguruma engine need it. Full `'unsafe-eval'` stays closed.
+- `'unsafe-inline'` is limited to `style-src`. Four first-party consumers need it: the Shiki token stylesheet (`main.ts` injects a `<style>` element), CodeMirror themes (StyleModule mounts `<style>` elements), KaTeX layout (inline style attributes, see `safe.ts`), and Mermaid SVGs (embedded `<style>` blocks). The sanitiser strips `style` from document content, so the grant covers program output only, never attacker text.
+- The parse worker is a same-origin file. Dedicated workers fall back from `worker-src` to `script-src`, so `'self'` covers it. No `worker-src` directive exists.
+- Dev stays CSP-free on purpose. Vite HMR talks over `ws://`, which `connect-src 'self'` blocks. The injection runs on build only (`apply: 'build'`).
+- The `browser-security` CI job builds the app and greps the built `index.html` for the policy directives (`.github/workflows/ci.yml`).
+
+### Limits of a meta policy
+
+A meta tag cannot carry `frame-ancestors`, `sandbox`, or `report-uri`. It also applies only after the browser parses it. A response header has none of these limits.
+
+### Recommended response headers
+
+Set these when the host supports headers. The app lives under `/app/`; the marketing site owns the root.
+
+| Header | Value | Why |
+|---|---|---|
+| `Content-Security-Policy` | The policy string above, plus `frame-ancestors 'none'` | A header applies before any parse, cannot be removed through the DOM, and blocks framing of the app. |
+| `X-Content-Type-Options` | `nosniff` | Stops MIME confusion for `.wasm`, `.css`, and `.js` files. |
+| `Referrer-Policy` | `no-referrer` | Cuts the referrer leak in TM-003 at the site level. |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` | The app uses none of these. Deny them by default. |
+| `Cross-Origin-Opener-Policy` | `same-origin` | Isolates the app window from documents it does not control. |
+
+A `Content-Security-Policy-Report-Only` header with a report endpoint supports the TM-001 detection idea ("a CSP report in dev builds"). It needs a report collector, so it stays optional until a server exists.
+
+### Migration path
+
+1. Today: the meta tag is the web layer. It ships on web and inside the Tauri dist. The Tauri header policy (the same string) adds a second layer there.
+2. When the site moves to a host that can set headers (Cloudflare Pages or Netlify through a `_headers` file, or any CDN): add the headers above for the app path.
+3. Verify the live headers against a running response. Then remove the meta injection from `vite.config.ts`, so one source of truth remains. The desktop shell keeps its policy from `tauri.conf.json`.
+4. Move the CI check with it: keep the grep for the meta tag, or assert the served headers once a host sets them.
 
 I did not wait for answers before writing this draft. The assumptions above are the ones I used. Priorities marked "unverified" depend on tests that nobody has run yet.
 

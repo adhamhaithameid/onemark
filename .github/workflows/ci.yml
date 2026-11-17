@@ -141,6 +141,21 @@ jobs:
       - name: XSS corpus against WebKit, Chromium and Gecko
         run: pnpm --filter @onemark/renderer test:browser
 
+      # onemark-5bw.8: GitHub Pages cannot set response headers, so the web app
+      # ships its CSP as a build-time meta tag (vite.config.ts). This gate
+      # fails the security job if the tag ever drops out of the bundle. The
+      # fixed strings are the policy, so a weakened directive fails too.
+      - name: Build the web app
+        run: pnpm --filter @onemark/web build
+      - name: Assert the CSP meta tag in built index.html
+        run: |
+          grep -F 'http-equiv="Content-Security-Policy"' apps/web/dist/index.html
+          grep -F "default-src 'self'" apps/web/dist/index.html
+          grep -F "style-src 'self' 'unsafe-inline'" apps/web/dist/index.html
+          grep -F "img-src 'self' data: https:" apps/web/dist/index.html
+          grep -F "connect-src 'self'" apps/web/dist/index.html
+          grep -F "script-src 'self' 'wasm-unsafe-eval'" apps/web/dist/index.html
+
   contract:
     name: Contract — AST fixtures match the engine
     runs-on: ubuntu-latest
