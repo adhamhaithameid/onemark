@@ -6,7 +6,7 @@ import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
-import { buildLiveDecorations, liveView } from './liveView.js';
+import { atomicRangesOf, buildLiveDecorations, liveView } from './liveView.js';
 
 function stateAt(doc: string, cursor: number): EditorState {
   const s = EditorState.create({
@@ -86,6 +86,81 @@ describe('Live view prototype', () => {
     view.dispatch({ selection: { anchor: 0 } });
     view.dispatch({ changes: { from: 9, insert: ' **d**' } });
     expect(view.state.doc.toString()).toBe('a **b** c **d**');
+    view.destroy();
+  });
+});
+
+// onemark-76u.10 hardening: atomicRanges over hidden markers, IME safety.
+describe('Live view hardening', () => {
+  const DOC = '# Title\n\nplain **bold** and `code`\n';
+
+  /** Sorted range texts of a decoration set, for assertions. */
+  function rangeTexts(s: EditorState, set: { iter(): { value: unknown; from: number; to: number; next(): void } }): string[] {
+    const out: string[] = [];
+    const it = set.iter();
+    while (it.value) {
+      out.push(s.sliceDoc(it.from, it.to));
+      it.next();
+    }
+    return out;
+  }
+
+  it('atomicRangesOf derives exactly the hidden-marker ranges from the decoration set', () => {
+    const s = stateAt(DOC, DOC.length); // cursor at end: all markers hidden
+    const atomic = atomicRangesOf(buildLiveDecorations(s, [{ from: 0, to: s.doc.length }]));
+    const texts = rangeTexts(s, atomic);
+    expect(texts).toContain('# ');
+    expect(texts.filter((t) => t === '**')).toHaveLength(2);
+    expect(texts.filter((t) => t === '`')).toHaveLength(2);
+    // Line and mark decorations wrap visible text and must stay out.
+    expect(texts).toHaveLength(5);
+    expect(texts).not.toContain('bold');
+  });
+
+  it('exposes the same ranges through the EditorView.atomicRanges facet', () => {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const view = new EditorView({
+      parent,
+      doc: DOC,
+      extensions: [markdown({ base: markdownLanguage }), liveView()],
+    });
+    view.dispatch({ selection: { anchor: DOC.length } });
+    const sets = view.state.facet(EditorView.atomicRanges).map((f) => f(view));
+    expect(sets).toHaveLength(1);
+    expect(rangeTexts(view.state, sets[0]!)).toHaveLength(5);
+    view.destroy();
+  });
+
+  it('updates decorations during an IME composition and never corrupts the document', () => {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const view = new EditorView({
+      parent,
+      doc: 'a **b** c',
+      extensions: [markdown({ base: markdownLanguage }), liveView()],
+    });
+    // Cursor at 0: the bold element is untouched, its ** markers are hidden.
+    expect(view.contentDOM.textContent).toBe('a b c');
+    // Cursor inside the element: markers revealed.
+    view.dispatch({ selection: { anchor: 4 } });
+    expect(view.contentDOM.textContent).toBe('a **b** c');
+    // Enter the composing state. jsdom has no real IME, so the spike test
+    // pokes the internal flag that `view.composing` reads; the browser flows
+    // in spikes/live-view/live-view.spike.spec.ts drive real compositions.
+    (view as unknown as { inputState: { composing: number } }).inputState.composing = 1;
+    // Composed text lands in the document. The rebuild must run while
+    // composing: CodeMirror never maps plugin decorations itself, so a
+    // deferred rebuild leaves stale ranges that corrupt the composition
+    // redraw (found and fixed in onemark-76u.10).
+    view.dispatch({ changes: { from: 0, insert: 'X' }, selection: { anchor: 1 } });
+    expect(view.state.doc.toString()).toBe('Xa **b** c'); // doc exact ...
+    expect(view.contentDOM.textContent).toBe('Xa b c'); // ... and set already fresh
+    view.contentDOM.dispatchEvent(new CompositionEvent('compositionend'));
+    expect(view.composing).toBe(false);
+    // Revealing after the composition still works.
+    view.dispatch({ selection: { anchor: 5 } });
+    expect(view.contentDOM.textContent).toBe('Xa **b** c');
     view.destroy();
   });
 });
