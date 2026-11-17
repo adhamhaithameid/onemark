@@ -26,6 +26,7 @@ import {
 import type { DocumentRef, StorageProvider } from '@onemark/storage';
 
 import { applyTheme, type ThemeChoice } from './theme.js';
+import { attachPreviewLinkPolicy } from './link-policy.js';
 
 export interface WorkspaceOptions {
   engine: MarkdownEngine;
@@ -71,6 +72,11 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   const previewPane = document.createElement('div');
   previewPane.className = `${PREVIEW_PANE_CLASS} markdown-body`;
   container.append(editorPane, previewPane);
+
+  // TM-002 (onemark-5bw.6): links in the preview never navigate this webview.
+  // The policy is delegated from the pane itself, so it covers every render
+  // and every anchor (renderer-emitted or raw HTML) without re-binding.
+  const unbindLinks = attachPreviewLinkPolicy(previewPane);
 
   let current: DocumentRef | undefined;
   let dirty = false;
@@ -189,6 +195,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     },
 
     destroy(): void {
+      unbindLinks();
       unbindScroll();
       editorView.destroy();
       container.replaceChildren();

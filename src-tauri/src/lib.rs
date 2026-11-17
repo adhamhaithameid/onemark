@@ -27,13 +27,62 @@ fn parse_markdown(source: &str) -> Result<serde_json::Value, String> {
     serde_json::from_str(&json).map_err(|e| format!("engine emitted invalid JSON: {e}"))
 }
 
+/// Dev-server origin, as a `(scheme, host, port)` triple: `build.devUrl` in
+/// tauri.conf.json. Allowed only in dev builds; release folds the check out.
+const DEV_ORIGIN: (&str, Option<&str>, Option<u16>) = ("http", Some("localhost"), Some(5173));
+
+/// TM-002 (onemark-5bw.6), gate 1: every top-level webview navigation passes
+/// here, and only the app's own origin gets through. A hostile document that
+/// still gets a click past the preview's link policy
+/// (`apps/web/src/link-policy.ts`, gate 2) must not replace the app in the
+/// webview; this handler refuses it. The OS opener plugin is the only route
+/// out, and it never navigates this webview.
+///
+/// Production serves the app bundle from its own origin — `tauri://localhost`
+/// (WebKit custom protocol on macOS/Linux/Android) or `http(s)://tauri.localhost`
+/// (WebView2 on Windows). Host and port compare exactly, so lookalike hosts
+/// (`tauri://localhost.evil.com`) fail the match.
+fn is_allowed_navigation(url: &tauri::Url) -> bool {
+    let origin = (url.scheme(), url.host_str(), url.port());
+    matches!(
+        origin,
+        ("tauri", Some("localhost"), None)
+            | ("http", Some("tauri.localhost"), None)
+            | ("https", Some("tauri.localhost"), None)
+    ) || (cfg!(debug_assertions) && origin == DEV_ORIGIN)
+}
+
+/// TM-002 (onemark-5bw.6), gate 1: a plugin-level navigation veto. Tauri 2
+/// puts `on_navigation` on webview builders and on the plugin trait, not on
+/// `tauri::Builder`; the plugin hook runs for every webview the app creates,
+/// including the main window from tauri.conf.json, so the policy cannot be
+/// bypassed by a window the shell did not build itself.
+struct LinkPolicyNavigationGate;
+
+impl<R: tauri::Runtime> tauri::plugin::Plugin<R> for LinkPolicyNavigationGate {
+    fn name(&self) -> &'static str {
+        "onemark-link-policy-navigation-gate"
+    }
+
+    fn on_navigation(&mut self, _webview: &tauri::Webview<R>, url: &tauri::Url) -> bool {
+        is_allowed_navigation(url)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // TM-002 (onemark-5bw.6), gate 1: refuse any top-level navigation away
+        // from the app origin (see `LinkPolicyNavigationGate`).
+        .plugin(LinkPolicyNavigationGate)
         // Tasks 2.3–2.4: dialog picks the folder, fs reads/writes it. Files the
         // user picks are auto-scoped at runtime — no broad filesystem access.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        // TM-002 (onemark-5bw.6), gate 2: the preview hands a reader-confirmed
+        // external link to the OS browser through this plugin; the capability
+        // (capabilities/default.json) restricts it to http/https/mailto.
+        .plugin(tauri_plugin_opener::init())
         // Task 2.5: a native Edit menu — without it macOS loses copy/paste in
         // the CodeMirror source pane (webview text editing routes through the
         // menu's action targets).
@@ -67,6 +116,60 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![greet, parse_markdown])
         .run(tauri::generate_context!())
         .expect("error while running OneMark shell");
+}
+
+#[cfg(test)]
+mod navigation {
+    //! TM-002 (onemark-5bw.6): pins the navigation gate's rule table. `cargo
+    //! test` runs the dev profile, so `cfg!(debug_assertions)` is true here and
+    //! the dev-server cases assert the dev behaviour; a release build folds the
+    //! `cfg!` constant to false and refuses those same URLs.
+
+    use super::is_allowed_navigation;
+
+    fn allows(url: &str) -> bool {
+        is_allowed_navigation(&url.parse().expect("test URL must parse"))
+    }
+
+    #[test]
+    fn the_app_origin_is_allowed_in_every_webview_flavour() {
+        for url in [
+            "tauri://localhost/",
+            "tauri://localhost/index.html",
+            "http://tauri.localhost/index.html",
+            "https://tauri.localhost/",
+        ] {
+            assert!(allows(url), "app origin must be allowed: {url}");
+        }
+    }
+
+    #[test]
+    fn the_dev_server_is_allowed_in_dev_builds() {
+        for url in [
+            "http://localhost:5173/",
+            "http://localhost:5173/assets/app.js",
+        ] {
+            assert!(allows(url), "dev server must be allowed in dev: {url}");
+        }
+    }
+
+    #[test]
+    fn foreign_and_lookalike_navigations_are_refused() {
+        for url in [
+            "https://evil.example/phish",
+            "http://evil.example/",
+            "file:///etc/passwd",
+            "mailto:attacker@example.com",
+            "data:text/html,<p>no</p>",
+            "about:blank",
+            "tauri://localhost.evil.com/",     // host compares exactly
+            "http://localhost.evil.com:5173/", // right port, wrong host
+            "http://localhost:6273/",          // right host, wrong port
+            "https://localhost:5173/",         // wrong scheme on the dev host
+        ] {
+            assert!(!allows(url), "foreign navigation must be refused: {url}");
+        }
+    }
 }
 
 #[cfg(test)]

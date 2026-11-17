@@ -31,6 +31,10 @@ export interface RenderOptions {
    * that exotic schemes such as `made-up-scheme://foo` survive in the output.
    * Measuring a specification and rendering a document for a reader are
    * different jobs, and this flag is where they part company.
+   *
+   * It also carries the anchor hardening of TM-002 (onemark-5bw.6): with the
+   * policy on, every live `<a href>` gains `rel="noopener noreferrer"`. With it
+   * off, output stays byte-identical to the specs, which know no rel.
    */
   urlPolicy: boolean;
 
@@ -497,6 +501,14 @@ function render(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
       // so the document still reads, but it no longer goes anywhere.
       const linkOk = !ctx.options.urlPolicy || isSafeUrl(url, 'link');
       out.lit(linkOk ? `<a href="${escapeHref(url)}"` : '<a');
+      // TM-002 (onemark-5bw.6): with the URL policy on — the viewer path, and
+      // the only path renderToSafeHtml allows — a live anchor also carries
+      // noopener (the destination cannot reach back through window.opener) and
+      // noreferrer (the destination learns nothing about the reader). Only a
+      // live anchor carries it: a bare <a> has no destination to protect
+      // against. With the policy off (conformance suites, raw consumers) the
+      // output stays byte-identical to the specs, which know no rel.
+      if (linkOk && ctx.options.urlPolicy) out.lit(' rel="noopener noreferrer"');
       if (title) out.lit(` title="${escapeHtml(title)}"`);
       out.lit('>');
       renderChildren(node, ctx, ancestors);

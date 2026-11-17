@@ -58,7 +58,20 @@ const ALLOWED_ATTR = [
   'type', 'checked', 'disabled',
   'aria-label', 'aria-hidden', 'aria-describedby', 'role',
   'open',
+  // TM-002 (onemark-5bw.6): the renderer marks every link `noopener noreferrer`;
+  // the value space is policed by the hook below, so a hostile document cannot
+  // ride the name through with an arbitrary value.
+  'rel',
 ];
+
+/**
+ * The only `rel` tokens the sanitiser lets an anchor keep (onemark-5bw.6).
+ * Each is inert or risk-reducing: `noopener` and `noreferrer` cut the link
+ * target's access back into this page, `nofollow`/`external` are crawler hints
+ * with no browser behaviour. Anything else, or `rel` on any other tag, is
+ * removed — the value space stays closed by construction.
+ */
+const SAFE_REL_TOKENS = new Set(['noopener', 'noreferrer', 'nofollow', 'external']);
 
 /**
  * Belt to the allowlist's braces.
@@ -140,6 +153,26 @@ export function createSanitizer(window: DomWindow): Sanitizer {
       const context = name === 'src' && tag === 'img' ? 'image' : 'link';
       if (!isSafeUrl(value, context)) element.removeAttribute(name);
     }
+  });
+
+  /**
+   * `rel` survives only on an anchor, and only token by token from the closed
+   * set above (onemark-5bw.6). Raw HTML in a document reaches the sanitiser
+   * directly, so the renderer's own emission is not the only source: a hostile
+   * `<a rel="...">` must not smuggle arbitrary values through, and no other
+   * element has a rel to protect.
+   */
+  purify.addHook('afterSanitizeAttributes', (node) => {
+    const element = node as unknown as Element;
+    if (typeof element.getAttribute !== 'function') return;
+    if (element.tagName?.toLowerCase?.() !== 'a') {
+      if (element.hasAttribute?.('rel')) element.removeAttribute('rel');
+      return;
+    }
+    const rel = element.getAttribute('rel') ?? '';
+    const tokens = rel.toLowerCase().split(/\s+/).filter(Boolean);
+    const allSafe = tokens.every((t) => SAFE_REL_TOKENS.has(t));
+    if (!allSafe) element.removeAttribute('rel');
   });
 
   return {

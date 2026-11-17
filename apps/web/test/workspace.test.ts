@@ -5,7 +5,7 @@
  * switching (1.18). Real engine, real renderer, memory storage; debounce 0.
  */
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadNodeEngine } from '@onemark/engine/node';
 import { type MarkdownEngine } from '@onemark/engine';
 import { createSyntaxHighlighter, type SyntaxHighlighter } from '@onemark/renderer';
@@ -118,6 +118,76 @@ describe('theme control (task 1.18)', () => {
     ws.setTheme('light');
     await new Promise((r) => setTimeout(r, 5));
     expect(ws.previewHtml()).toMatch(/tk-light-[0-9a-z]+/);
+    ws.destroy();
+  });
+});
+
+describe('preview link click policy (onemark-5bw.6)', () => {
+  // The narrow `MockInstance` type of a specific `vi.spyOn` result does not
+  // assign to the generic one; restoring is the only thing this suite needs.
+  const spies: Array<{ mockRestore(): void }> = [];
+
+  afterEach(() => {
+    spies.splice(0).forEach((s) => s.mockRestore());
+  });
+
+  it('intercepts an external link: host-visible confirm, then the OS opener', async () => {
+    const ws = makeWorkspace();
+    ws.setDocumentText('[trap](https://evil.example/page)\n');
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Plain-browser environment (no Tauri): the OS opener is window.open with
+    // noopener. Both steps are observable globals.
+    spies.push(vi.spyOn(window, 'confirm').mockReturnValue(true));
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    spies.push(open);
+
+    const anchor = document.querySelector('.onemark-preview-pane a[href]') as HTMLAnchorElement;
+    expect(anchor.getAttribute('href')).toBe('https://evil.example/page');
+    expect(anchor.getAttribute('rel')).toBe('noopener noreferrer');
+
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    anchor.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true); // the webview never navigates
+    const message = vi.mocked(window.confirm).mock.calls[0]?.[0] ?? '';
+    expect(message).toContain('evil.example');
+    expect(open).toHaveBeenCalledWith('https://evil.example/page', '_blank', 'noopener,noreferrer');
+    ws.destroy();
+  });
+
+  it('opens nothing when the reader refuses the confirm', async () => {
+    const ws = makeWorkspace();
+    ws.setDocumentText('[trap](https://evil.example/page)\n');
+    await new Promise((r) => setTimeout(r, 20));
+
+    spies.push(vi.spyOn(window, 'confirm').mockReturnValue(false));
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    spies.push(open);
+
+    const anchor = document.querySelector('.onemark-preview-pane a[href]') as HTMLAnchorElement;
+    anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+
+    expect(open).not.toHaveBeenCalled();
+    ws.destroy();
+  });
+
+  it('never confirms or navigates for same-document fragments', async () => {
+    const ws = makeWorkspace();
+    ws.setDocumentText('# Title\n\nnote[^a]\n\n[^a]: the note\n');
+    await new Promise((r) => setTimeout(r, 20));
+
+    const confirm = vi.spyOn(window, 'confirm');
+    spies.push(confirm);
+
+    const backref = document.querySelector(
+      '.onemark-preview-pane a[data-footnote-backref]',
+    ) as HTMLAnchorElement;
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    backref.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(false); // the browser may scroll
+    expect(confirm).not.toHaveBeenCalled();
     ws.destroy();
   });
 });

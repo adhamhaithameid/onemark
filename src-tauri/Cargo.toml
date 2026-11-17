@@ -27,3 +27,11 @@ onemark-engine = { path = "../crates/onemark-engine" }
 # user picks through the dialog are auto-added to the fs scope at runtime.
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
+# onemark-5bw.6: preview link click policy — external links open in the OS
+# browser through this plugin after a host-visible confirm. The capability
+# restricts the permission to http/https/mailto URLs (see capabilities/default.json).
+# Pinned for release-train parity with the JS binding: crate and npm package
+# 2.5.5 shipped together (2026-08-31), and the JS side is pinned to "2.5.5"
+# exactly. The 2.7.x line needs tauri ^2.12 (the lock has 2.11.6), so taking
+# it would upgrade the whole shell inside a security patch — not worth it.
+tauri-plugin-opener = "=2.5.5"

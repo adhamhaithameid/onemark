@@ -23,7 +23,8 @@
     "@onemark/renderer": "workspace:*",
     "@onemark/storage": "workspace:*",
     "@tauri-apps/plugin-dialog": "^2.7.3",
-    "@tauri-apps/plugin-fs": "^2.5.2"
+    "@tauri-apps/plugin-fs": "^2.5.2",
+    "@tauri-apps/plugin-opener": "2.5.5"
   },
   "devDependencies": {
     "@playwright/test": "^1.62.1",
