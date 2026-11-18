@@ -154,6 +154,14 @@ describe('attachPreviewLinkPolicy: the delegated wiring', () => {
     expect(hooks.openExternal).toHaveBeenCalledWith('https://evil.example/p');
   });
 
+  it('ignores right clicks (button 2): no confirm, no open, no preventDefault', async () => {
+    const anchor = putAnchor('<a href="https://evil.example/p">trap</a>');
+    const event = await fire(anchor, 'auxclick', 2);
+    expect(event.defaultPrevented).toBe(false); // the context menu stays clean
+    expect(hooks.confirm).not.toHaveBeenCalled();
+    expect(hooks.openExternal).not.toHaveBeenCalled();
+  });
+
   it('is not bypassable by modifier clicks (Cmd/Ctrl)', async () => {
     const anchor = putAnchor('<a href="https://evil.example/p">trap</a>');
     const event = new MouseEvent('click', {

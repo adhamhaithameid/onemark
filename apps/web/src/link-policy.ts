@@ -134,7 +134,9 @@ function defaultOpenExternal(url: string): void {
  * render) and every anchor the renderer or raw HTML produced. Handles
  * `click` (primary button, keyboard activation) and `auxclick` (middle
  * click), both preventDefault-ed before any navigation or window request can
- * start. Modifier clicks (Cmd/Ctrl) go through the same confirm — a link
+ * start. A right click also fires `auxclick` (button 2); the policy ignores
+ * it, so the confirm does not pop while the reader opens the context menu.
+ * Modifier clicks (Cmd/Ctrl) go through the same confirm — a link
  * leaving the app always does.
  *
  * Returns the unsubscribe function; the workspace calls it from destroy().
@@ -150,6 +152,10 @@ export function attachPreviewLinkPolicy(
     // `click` is primary-button and keyboard only; non-primary arrives via
     // `auxclick`, where the middle click would otherwise try to spawn a window.
     if (event.type === 'click' && event.button !== 0) return;
+    // On `auxclick`, take the middle button (1) only. A right click (2) fires
+    // `auxclick` too; the context menu owns it, and the confirm must not pop
+    // while the reader opens that menu.
+    if (event.type === 'auxclick' && event.button !== 1) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
     const anchor = target.closest('a[href]');
