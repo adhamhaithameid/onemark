@@ -80,8 +80,8 @@ function embeddedIPv4(host) {
   if (p.slice(0, 5).every((x) => x === 0) && p[5] === 0xffff) return dotted(p[6], p[7]); // mapped
   if (p.slice(0, 6).every((x) => x === 0)) return dotted(p[6], p[7]); // compatible
   if (p[0] === 0x64 && p[1] === 0xff9b) {
-    if (p.slice(2, 6).every((x) => x === 0)) return dotted(p[6], p[7]); // NAT64 well-known /96
-    if (p[2] === 1 && p[3] === 0 && p[6] === 0 && p[7] === 0) return dotted(p[4], p[5]); // NAT64 local-use /48
+    if (p.slice(2, 6).every((x) => x === 0)) return dotted(p[6], p[7]); // NAT64 well-known /96 (RFC 6052)
+    if (p[2] === 1) return dotted(p[3], p[4]); // NAT64 local-use /48 — RFC 8215 puts the IPv4 in groups 3 and 4
   }
   return null;
 }
@@ -119,7 +119,10 @@ export function assertSafeRemoteUrl(url) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('refusing non-http(s) remote URL scheme: ' + parsed.protocol);
   }
-  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+  // WHATWG keeps every trailing dot in the hostname ('foo.local..' stays
+  // 'foo.local..'), so a single-dot strip leaves 'foo.local.' and misses
+  // every BLOCKED_SUFFIXES entry. Strip all of them.
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
   if (RESERVED_HOSTS.has(host)) {
     throw new Error('refusing reserved remote host: ' + host);
   }

@@ -47,12 +47,14 @@ describe('assertSafeRemoteUrl — refuses everything dangerous', () => {
     ['http://[::ffff:169.254.169.254]/', 'host'],
     ['http://[::127.0.0.1]/', 'host'],
     ['http://[64:ff9b::7f00:1]/', 'host'],
+    ['http://[64:ff9b:1:7f00:1::]/', 'host'], // RFC 8215 local-use layout: loopback sits in groups 3 and 4
     // reserved DNS suffixes — loopback and internal namespaces
     ['http://foo.localhost/', 'host'],
     ['http://foo.local/', 'host'],
     ['http://foo.internal/', 'host'],
     ['http://Foo.LocalHost/', 'host'],
     ['http://foo.local./', 'host'],
+    ['http://foo.local../', 'host'], // WHATWG keeps both dots; the strip must take all of them
     // reserved names
     ['http://metadata.google.internal/computeMetadata/v1/', 'host'],
     ['http://metadata/', 'host'],
