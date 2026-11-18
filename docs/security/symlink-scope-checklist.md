@@ -91,3 +91,7 @@ The CI matrix for Windows and Linux belongs to `onemark-m10.1`, not here.
   shipped adapter in `apps/web/src/main.ts` does not pass `verifyInRoot` to
   `TauriFolderStorage` yet. Until that one-line wiring lands, the backstop is
   not live in the app and the segment validator is the only active layer.
+- TOCTOU (time-of-check to time-of-use): `verify_path_in_root` checks the
+  path before `writeTextFile` writes it. A concurrent process can swap the
+  link in that gap, and the escape reopens. The plugin `fs` scope stays the
+  primary gate.

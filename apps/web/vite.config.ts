@@ -30,6 +30,13 @@ import { defineConfig, type Plugin } from 'vite';
  * `ws://`, which `connect-src 'self'` would block, so dev stays CSP-free on
  * purpose. The Tauri shell serves the built dist, so it still gets the tag,
  * where it sits alongside the header policy Tauri sets from the same string.
+ *
+ * Caveat for shell builds on Windows and Linux: on WebView2 and WebKitGTK,
+ * Tauri IPC fetches `http://ipc.localhost`. Tauri augments its own header
+ * CSP but not this static meta tag, so `connect-src 'self'` can block IPC
+ * there. macOS and iOS are not affected (WKWebView carries IPC through
+ * postMessage). Gate this injection off for shell builds, or add
+ * `http://ipc.localhost` to `connect-src`, when Windows or Linux builds start.
  */
 const CSP_META =
   "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; " +

@@ -99,7 +99,7 @@ This appendix is the authority for the per-feature matrix. PRD v2, section 7, po
 | Settings | Theme override | Theme, Live reveal scope, library |
 | Themes: light, dark, system | Yes | Yes |
 | Sanitised rendering, fail-closed (ADR-0022) | Yes | Yes |
-| File access limited to user-picked paths | Yes | Yes. Rejects traversal and symlink escape. |
+| File access limited to user-picked paths | Yes | Yes. Traversal: rejected by the segment validator (proven, `packages/storage`). Symlink escape: not verified yet — `verifyInRoot` is unwired (bead `onemark-lq7`; see the tracker), and the fs-scope checklist awaits a manual run. |
 | Web import store, OPFS | Yes on web, v0.1. Holds imported documents. | Yes. See note 2. |
 
 ### Notes for the author
