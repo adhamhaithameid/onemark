@@ -26,7 +26,7 @@ Markdown renders differently everywhere. You write GitHub Flavored Markdown, you
 
 ## What OneMark does
 
-Renders GFM **exactly as GitHub does**, entirely on your device, identically on every platform you own — and *proves it* with test suites that diff against GitHub's own renderer.
+Renders GFM **exactly as GitHub does**, entirely on your device, identically on every platform you own — and *proves it* with test suites that diff against GitHub's own renderer. v2 adds a second mode, **Notes** — a file manager, tabs, and document-style writing beside the exact Viewer ([ADR-0025](docs/adr/0025-two-app-modes-viewer-and-notes.md)).
 
 ## Fidelity is verified, not claimed
 
@@ -77,14 +77,15 @@ The harnesses live in [`fidelity/`](fidelity/) and run in CI. Divergences become
 | **M2** | macOS (Tauri) | 🟡 spike done — [ADR-0020](docs/adr/0020-tauri-v2-spike-gonogo.md) go-leaning, one local command from unblocked |
 | **M3** | Windows · Linux | ⬜ reuses the M1 UI |
 | **M4** | iOS · Android | ⬜ highest risk, last |
+| **M5** | Two modes (v2) | ⬜ **Notes mode scoped** — Viewer keeps the v1 scope and gates; Notes adds a file manager, tabs and Live-view writing ([PRD v2](docs/07-PRD-v2-two-modes.md), [ADR-0025](docs/adr/0025-two-app-modes-viewer-and-notes.md)) |
 
 **Known perf state (ADR-0019):** 20 KB documents render in ~79 ms (within budget); the formal 100 KB / 1 MB tiers do not hold yet — the optimization ladder (worker sanitisation, streaming, lazy grammars) is scheduled, numbers recorded.
 
-**Known fidelity gaps (accepted, documented):** repository-context autolinks (`#123`, `@user`, issue-link shortening), `linguist` language detection (OneMark uses Shiki), footnote DOM shape, `$` math delimiter heuristics.
+**Known fidelity gaps (accepted, documented):** repository-context autolinks — bare `#123` and `@user` mentions need repository context OneMark deliberately lacks (`owner/repo#123` and pull URLs shorten correctly), `linguist` language detection (OneMark uses Shiki), one math-dialect case where comrak's `$` pairing crosses a link boundary (demoted to text; tracked). Footnotes render GitHub's markup as of 2026-11-19.
 
 ## What OneMark is not
 
-Not a note app · not a PKM tool · not a sync service · not a git client · not a publishing platform · not a plugin host · not WYSIWYG. Full list with reasoning: [PRD §3.1](docs/02-PRD.md). (Sync *to storage you already own* is opt-in and serverless — [ADR-0018](docs/adr/0018-opt-in-sync-adapters.md).)
+Viewer mode is the v1 product and keeps every v1 non-goal. v2 adds a Notes mode ([ADR-0025](docs/adr/0025-two-app-modes-viewer-and-notes.md)) for the author's own notes — a file manager, tabs and Live-view writing — but OneMark is still not a PKM tool, not a sync service, not a git client, not a publishing platform, not a plugin host, and not a document-model WYSIWYG (the Live view is decorations over plain markdown; the file stays the source of truth — [ADR-0027](docs/adr/0027-live-view-lezer-decorations.md)). Full list with reasoning: [PRD §3.1](docs/02-PRD.md), as amended. (Sync *to storage you already own* is opt-in and serverless — [ADR-0018](docs/adr/0018-opt-in-sync-adapters.md).)
 
 ## Repository layout
 
