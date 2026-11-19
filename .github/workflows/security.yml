@@ -1,0 +1,150 @@
+name: security
+
+# Security gates (onemark-5bw.3): dependency advisories, licence/ban policy,
+# and bounded fuzzing on the parser and the sanitiser. Push + PR + a weekly
+# cron so advisories that land between PRs still get caught.
+#
+# Every action is pinned to a full commit SHA (tag names are mutable).
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    # Sundays 03:17 UTC — off-peak, and not on a round hour.
+    - cron: '17 3 * * 0'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  cargo-audit:
+    name: cargo audit (${{ matrix.root }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [workspace, src-tauri]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: cargo-audit
+      - name: Audit ${{ matrix.root }} lockfile
+        working-directory: ${{ matrix.root == 'src-tauri' && 'src-tauri' || '.' }}
+        run: cargo audit
+
+  cargo-deny:
+    name: cargo deny (${{ matrix.root }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        root: [workspace, src-tauri]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: cargo-deny
+      - name: Check ${{ matrix.root }} policy
+        # One policy file at the repo root covers both roots. `--manifest-path`
+        # is a global flag (cargo-deny 0.21 rejects it after the `check`
+        # subcommand — verified locally against 0.21.0), so it sits before it.
+        run: >-
+          cargo deny
+          ${{ matrix.root == 'src-tauri' && '--manifest-path src-tauri/Cargo.toml' || '' }}
+          check
+
+  pnpm-audit:
+    name: pnpm audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+        # version comes from packageManager in package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Audit production dependencies (blocking)
+        # A production advisory fails the build. Dev dependencies are audited
+        # too — but weekly and report-only: the dev tree carries ~50 known
+        # transitive advisories today (vitest→tinypool/vite chains) that would
+        # otherwise block every PR while the upgrades land. A compromised dev
+        # dependency still surfaces there, with the artifact attached.
+        if: github.event_name != 'schedule'
+        run: pnpm audit --prod
+      - name: Audit everything incl. dev (weekly cron, report-only)
+        if: github.event_name == 'schedule'
+        run: pnpm audit --prod=false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: pnpm-audit-output
+          path: pnpm-lock.yaml
+          retention-days: 7
+
+  fuzz-parser:
+    name: cargo fuzz (parser, bounded)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: nightly
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          workspaces: |
+            .
+            fuzz
+      - name: Install cargo-fuzz
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: cargo-fuzz
+      # `+nightly` overrides the pinned rust-toolchain.toml: -Zsanitizer is
+      # nightly-only, and the repo deliberately pins stable for builds.
+      # The committed seeds (fuzz/seeds) prime both targets with real
+      # documents so the first seconds explore markdown-shaped input.
+      - name: Fuzz parse_ast (60s)
+        working-directory: fuzz
+        # Two corpus dirs: libFuzzer grows the first (corpus/, gitignored) and
+        # treats the second (seeds/, the committed real documents) read-only.
+        # Pointing a single dir at seeds would write grown entries into the
+        # committed seeds directory.
+        run: cargo +nightly fuzz run parse_ast corpus seeds -- -max_total_time=60
+      - name: Fuzz render_html (60s)
+        working-directory: fuzz
+        run: cargo +nightly fuzz run render_html corpus seeds -- -max_total_time=60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+          retention-days: 7
+
+  sanitize-fuzz:
+    name: sanitiser property fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Property-fuzz the sanitiser
+        working-directory: packages/renderer
+        # The invariants must hold under repetition; NUM_RUNS pushes the case
+        # count 10x past the local default while staying in minutes.
+        run: pnpm vitest run test/sanitize.property.test.ts
+        env:
+          FAST_CHECK_NUM_RUNS: '4000'

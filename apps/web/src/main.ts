@@ -8,6 +8,7 @@ import { applyTheme, onSystemThemeChange, type ThemeChoice } from './theme.js';
 import { createWorkspace } from './workspace.js';
 import { startWorkerEngine, type WorkerEngine } from './worker-engine.js';
 import { TauriFolderStorage, type FolderAdapter } from './tauri-folder-storage.js';
+import { FOLDER_OPEN_OPTIONS } from './folder-open-options.js';
 
 const THEME_CYCLE: ThemeChoice[] = ['system', 'light', 'dark'];
 
@@ -24,7 +25,10 @@ async function pickStorage(): Promise<StorageProvider> {
     ]);
     const adapter: FolderAdapter = {
       pickFolder: async () => {
-        const picked = await dialog.open({ directory: true, multiple: false, title: 'Open a folder' });
+        // Shared options object: its shape decides the fs runtime scope
+        // (folder + direct entries, non-recursive) and is pinned by
+        // test/security-pins.test.ts.
+        const picked = await dialog.open(FOLDER_OPEN_OPTIONS);
         return typeof picked === 'string' ? picked : null;
       },
       readDir: async (path) =>
