@@ -1,3 +1,4 @@
+import '@onemark/design-tokens/css/tokens.css';
 import './styles.css';
 
 import { loadWebEngine } from '@onemark/engine';
@@ -8,11 +9,31 @@ import { applyTheme, onSystemThemeChange, type ThemeChoice } from './theme.js';
 import { createWorkspace } from './workspace.js';
 import { startWorkerEngine, type WorkerEngine } from './worker-engine.js';
 import { TauriFolderStorage, type FolderAdapter } from './tauri-folder-storage.js';
+import {
+  loadLastMode,
+  otherMode,
+  resolveLaunchMode,
+  saveLastMode,
+  type AppMode,
+  type KV,
+} from './shell/mode.js';
+import type { NotesShellHandle } from './shell/notes-shell.js';
 
 const THEME_CYCLE: ThemeChoice[] = ['system', 'light', 'dark'];
 
 /** True only inside the Tauri shell (M2 desktop build). */
 const IN_TAURI = '__TAURI_INTERNALS__' in window;
+
+/** Browser KV (app metadata). Notes writes it; Viewer never does (ADR-0025). */
+const kv: KV = {
+  getItem: (key) => (typeof localStorage === 'undefined' ? null : localStorage.getItem(key)),
+  setItem: (key, value) => {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
+  },
+  removeItem: (key) => {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+  },
+};
 
 async function pickStorage(): Promise<StorageProvider> {
   if (IN_TAURI) {
@@ -42,8 +63,8 @@ async function pickStorage(): Promise<StorageProvider> {
       readTextFile: (path) => fs.readTextFile(path),
       writeTextFile: (path, contents) => fs.writeTextFile(path, contents),
       remove: (path) => fs.remove(path),
-      kvGet: async (key) => localStorage.getItem(key),
-      kvSet: async (key, value) => localStorage.setItem(key, value),
+      kvGet: async (key) => kv.getItem(key),
+      kvSet: async (key, value) => kv.setItem(key, value),
     };
     return new TauriFolderStorage(adapter);
   }
@@ -99,6 +120,9 @@ async function boot(): Promise<void> {
   const renderHtml = (source: string, theme: 'light' | 'dark'): Promise<string[]> =>
     (engine as WorkerEngine).renderUnsafeBlocks(source, theme);
 
+  // One shared core (onemark-4mr.9): this workspace instance serves BOTH
+  // shells. A mode switch swaps chrome around it, so the open document, the
+  // cursor and the scroll position survive every switch (onemark-4mr.10).
   const workspace = createWorkspace({ engine, container, storage, renderHtml });
 
   // Shiki token colours: the adapter emits theme-prefixed `.tk-*` classes, so
@@ -129,7 +153,67 @@ async function boot(): Promise<void> {
   });
   themeButton.dataset['choice'] = 'system';
 
-  // Task 1.17: drag & drop and paste bring documents into the store.
+  // ── Mode architecture (onemark-4mr.9 + 4mr.10) ──────────────────────────
+  const modeButton = document.getElementById('mode-button') as HTMLButtonElement;
+  const drawerButton = document.getElementById('drawer-button');
+  const paneSourceButton = document.getElementById('pane-source-button');
+  const panePreviewButton = document.getElementById('pane-preview-button');
+
+  let mode: AppMode = resolveLaunchMode({ fileOpened: false, lastMode: loadLastMode(kv) });
+  let notesHandle: NotesShellHandle | undefined;
+
+  async function setMode(next: AppMode, opts?: { persist?: boolean }): Promise<void> {
+    if (next === mode && document.body.dataset['mode'] === next) return;
+    mode = next;
+    // Leaving Notes tears the lazy chrome down; the session stays in the KV
+    // store and restores on the next entry. The workspace is untouched, so
+    // the document, cursor and scroll survive (the switch acceptance).
+    if (next === 'viewer' && notesHandle) {
+      notesHandle.destroy();
+      notesHandle = undefined;
+    }
+    document.body.dataset['mode'] = next;
+    document.body.classList.remove('om-sidebar-open');
+    modeButton.textContent = `Mode: ${next === 'viewer' ? 'Viewer' : 'Notes'}`;
+    // Only an explicit switch persists the choice (the launch rule reads it
+    // back). The passive boot resolution writes nothing — the Viewer mode
+    // itself stays metadata-free (ADR-0025 metadata rule).
+    if (opts?.persist) saveLastMode(kv, next);
+    if (next === 'notes' && !notesHandle) {
+      // Lazy shell (onemark-4mr.9): the Notes composition is a dynamic
+      // import, so the Viewer entry never carries its bytes.
+      const { mountNotesShell } = await import('./shell/notes-shell.js');
+      notesHandle = await mountNotesShell({
+        workspace,
+        storage,
+        root: document.body,
+        kv,
+        onSwitchMode: () => void setMode('viewer', { persist: true }),
+      });
+    }
+  }
+
+  modeButton.addEventListener('click', () => void setMode(otherMode(mode), { persist: true }));
+
+  drawerButton?.addEventListener('click', () => {
+    document.body.classList.toggle('om-sidebar-open');
+  });
+
+  function setPane(pane: 'split' | 'preview'): void {
+    document.body.dataset['pane'] = pane;
+    paneSourceButton?.setAttribute('aria-pressed', String(pane === 'split'));
+    panePreviewButton?.setAttribute('aria-pressed', String(pane === 'preview'));
+  }
+  paneSourceButton?.addEventListener('click', () => setPane('split'));
+  panePreviewButton?.addEventListener('click', () => setPane('preview'));
+  setPane('split');
+
+  // Boot state: the launch rule is applied once the storage pick resolves.
+  await setMode(mode);
+
+  // Task 1.17: drag & drop and paste bring documents into the store. The
+  // launch rule (DECIDED 2026-11-15): a file opened by drag-and-drop starts
+  // in Viewer mode.
   document.addEventListener('dragover', (e) => e.preventDefault());
   document.addEventListener('drop', async (e) => {
     e.preventDefault();
@@ -137,14 +221,18 @@ async function boot(): Promise<void> {
     if (!file) return;
     const content = await file.text();
     const { ref } = await storage.put({ name: file.name, content });
+    await setMode('viewer');
     await openAndWatch(ref);
+    await notesHandle?.refreshLibrary();
   });
   document.addEventListener('paste', async (e) => {
     const text = e.clipboardData?.getData('text/plain');
     if (!text || !(e.target instanceof Element) || e.target.closest('.cm-editor')) return;
     const name = `pasted-${Date.now()}.md`;
     const { ref } = await storage.put({ name, content: text });
+    await setMode('viewer');
     await openAndWatch(ref);
+    await notesHandle?.refreshLibrary();
   });
 
   window.addEventListener('beforeunload', (e) => {

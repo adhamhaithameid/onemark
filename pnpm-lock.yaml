@@ -72,6 +72,9 @@ importers:
       '@codemirror/view':
         specifier: ^6.36.4
         version: 6.43.9
+      '@onemark/design-tokens':
+        specifier: workspace:*
+        version: link:../../packages/design-tokens
       '@onemark/engine':
         specifier: workspace:*
         version: link:../../packages/engine

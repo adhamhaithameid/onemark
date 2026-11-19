@@ -1,17 +1,437 @@
-/* Split-view shell. Document styling lives in the vendored theme sheets. */
-:root { color-scheme: light dark; }
-html, body { margin: 0; height: 100%; }
-body { display: flex; flex-direction: column; font-family: system-ui, sans-serif; }
+/*
+ * App shell chrome (onemark-4mr.1/4mr.9). Document styling lives in the
+ * vendored theme sheets; every colour, space and control size here comes
+ * from the generated token sheet (ADR-0017), imported in main.ts before
+ * this file.
+ *
+ * Shell composition keys off `data-mode` on <body>: the Viewer shows
+ * toolbar + split pane only; Notes adds the sidebar and the tab strip.
+ * Breakpoints: desktop >=1024 (3-pane), tablet 768-1023 (2-pane, sidebar
+ * drawer), phone <768 (1-pane, drawers).
+ */
 
-.onemark-toolbar {
-  display: flex; gap: 12px; align-items: center;
-  padding: 6px 12px; border-bottom: 1px solid #d1d9e0;
+html,
+body {
+  margin: 0;
+  height: 100%;
 }
-.onemark-toolbar-spacer { flex: 1; }
-.onemark-status { color: #59636e; font-size: 12px; }
 
-#app { flex: 1; min-height: 0; }
-.onemark-workspace { display: flex; height: 100%; min-height: 0; }
-.onemark-editor-pane { flex: 1 1 50%; overflow: hidden; border-right: 1px solid #d1d9e0; }
-.onemark-editor-pane .cm-editor { height: 100%; }
-.onemark-preview-pane { flex: 1 1 50%; overflow: auto; padding: 16px 24px; box-sizing: border-box; }
+body {
+  display: grid;
+  grid-template:
+    'toolbar toolbar' auto
+    'sidebar app' 1fr
+    / auto 1fr;
+  background: var(--om-bg);
+  color: var(--om-text);
+  font:
+    var(--om-weight-regular) var(--om-font-size-base) / var(--om-line-height-base)
+    var(--om-font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: var(--om-focus-ring-width) solid var(--om-focus-ring);
+  outline-offset: var(--om-focus-ring-offset);
+}
+
+/* ── Toolbar ──────────────────────────────────────────────────────────── */
+.onemark-toolbar {
+  grid-area: toolbar;
+  display: flex;
+  gap: var(--om-space-3);
+  align-items: center;
+  padding: var(--om-space-2) var(--om-space-3) var(--om-space-2) var(--om-space-4);
+  background: var(--om-surface);
+  border-bottom: var(--om-border-width-thin) solid var(--om-border);
+}
+
+.onemark-toolbar strong {
+  font-size: var(--om-font-size-sm);
+  font-weight: var(--om-weight-semibold);
+  letter-spacing: var(--om-letter-spacing-wide);
+}
+
+.onemark-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  height: var(--om-control-sm);
+  padding: 0 var(--om-space-3);
+  border: var(--om-border-width-thin) solid var(--om-border);
+  border-radius: var(--om-radius-md);
+  background: var(--om-surface-raised);
+  color: var(--om-text);
+  font:
+    var(--om-weight-medium) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: var(--om-transition-colors);
+}
+
+.onemark-toolbar button:hover {
+  border-color: var(--om-border-strong);
+}
+
+.onemark-toolbar button:active {
+  transform: translateY(1px);
+}
+
+/* The inline-flex rule above outranks the UA [hidden] sheet; restate it so
+   the hidden attribute keeps working (the folder button hides on web). */
+.onemark-toolbar button[hidden] {
+  display: none;
+}
+
+.onemark-status {
+  color: var(--om-text-muted);
+  font-size: var(--om-font-size-xs);
+}
+
+.onemark-toolbar-spacer {
+  flex: 1;
+}
+
+/* Drawer + phone pane toggles exist only where the layout needs them. The
+   .onemark-toolbar prefix keeps these rules ahead of the base button rule. */
+.onemark-toolbar button#drawer-button,
+.onemark-toolbar button.pane-toggle {
+  display: none;
+}
+
+/* ── App region ───────────────────────────────────────────────────────── */
+#app {
+  grid-area: app;
+  min-height: 0;
+  min-width: 0;
+}
+
+.onemark-workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.onemark-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.onemark-editor-pane {
+  flex: 1 1 50%;
+  overflow: hidden;
+  border-right: var(--om-border-width-thin) solid var(--om-border);
+}
+
+.onemark-editor-pane .cm-editor {
+  height: 100%;
+}
+
+.onemark-preview-pane {
+  flex: 1 1 50%;
+  overflow: auto;
+  padding: var(--om-space-5) var(--om-space-6);
+  box-sizing: border-box;
+}
+
+/* ── Tab strip — Notes only (ADR-0025 matrix) ─────────────────────────── */
+.om-tabstrip {
+  display: none;
+}
+
+[data-mode='notes'] .om-tabstrip {
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-1);
+  padding: var(--om-space-1) var(--om-space-2);
+  background: var(--om-surface);
+  border-bottom: var(--om-border-width-thin) solid var(--om-border);
+  overflow-x: auto;
+}
+
+.om-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--om-space-2);
+  height: var(--om-control-sm);
+  padding: 0 var(--om-space-2) 0 var(--om-space-3);
+  border: var(--om-border-width-thin) solid transparent;
+  border-radius: var(--om-radius-md);
+  background: transparent;
+  color: var(--om-text-muted);
+  font:
+    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
+  cursor: pointer;
+  transition: var(--om-transition-colors);
+  max-width: 180px;
+}
+
+.om-tab:hover {
+  background: var(--om-surface-raised);
+  color: var(--om-text);
+}
+
+.om-tab--active {
+  background: var(--om-surface-raised);
+  border-color: var(--om-border);
+  color: var(--om-text);
+  font-weight: var(--om-weight-medium);
+}
+
+.om-tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.om-tab-dirty {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: var(--om-radius-full);
+  background: var(--om-primary);
+}
+
+.om-tab-close {
+  color: var(--om-text-subtle);
+  border-radius: var(--om-radius-sm);
+  padding: 0 var(--om-space-1);
+}
+
+.om-tab-close:hover {
+  color: var(--om-text);
+}
+
+.om-tab-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--om-control-sm);
+  height: var(--om-control-sm);
+  flex: none;
+  border: none;
+  border-radius: var(--om-radius-md);
+  background: transparent;
+  color: var(--om-text-muted);
+  font-size: var(--om-font-size-md);
+  cursor: pointer;
+}
+
+.om-tab-new:hover {
+  background: var(--om-surface-raised);
+  color: var(--om-text);
+}
+
+/* ── Sidebar — Notes only (ADR-0025 matrix) ───────────────────────────── */
+.om-sidebar {
+  display: none;
+}
+
+[data-mode='notes'] .om-sidebar {
+  grid-area: sidebar;
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  min-height: 0;
+  background: var(--om-surface);
+  border-right: var(--om-border-width-thin) solid var(--om-border);
+}
+
+.om-sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-2);
+  padding: var(--om-space-3) var(--om-space-3) var(--om-space-2);
+  font-size: var(--om-font-size-xs);
+  font-weight: var(--om-weight-semibold);
+  letter-spacing: var(--om-letter-spacing-wide);
+  text-transform: uppercase;
+  color: var(--om-text-muted);
+}
+
+.om-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--om-radius-sm);
+  background: var(--om-primary);
+  color: var(--om-on-primary);
+  font-size: 9px;
+  font-weight: var(--om-weight-bold);
+  letter-spacing: 0.02em;
+}
+
+.om-sidebar-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 var(--om-space-2) var(--om-space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.om-sidebar-item {
+  display: flex;
+  align-items: center;
+  height: var(--om-control-sm);
+  padding: 0 var(--om-space-2);
+  border: none;
+  border-radius: var(--om-radius-sm);
+  background: transparent;
+  color: var(--om-text);
+  font:
+    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: var(--om-transition-colors);
+}
+
+.om-sidebar-item:hover {
+  background: var(--om-surface-raised);
+}
+
+.om-sidebar-empty {
+  padding: var(--om-space-3) var(--om-space-4);
+  font-size: var(--om-font-size-sm);
+  line-height: var(--om-line-height-md);
+  color: var(--om-text-muted);
+}
+
+/* ── Quick-open palette ───────────────────────────────────────────────── */
+.om-palette {
+  position: fixed;
+  top: 15vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(480px, calc(100vw - 32px));
+  z-index: var(--om-z-modal);
+  background: var(--om-surface-raised);
+  border: var(--om-border-width-thin) solid var(--om-border);
+  border-radius: var(--om-radius-lg);
+  box-shadow: var(--om-shadow-lg);
+  overflow: hidden;
+}
+
+.om-palette-input {
+  width: 100%;
+  height: var(--om-control-lg);
+  padding: 0 var(--om-space-4);
+  border: none;
+  border-bottom: var(--om-border-width-thin) solid var(--om-border);
+  background: transparent;
+  color: var(--om-text);
+  font:
+    var(--om-weight-regular) var(--om-font-size-base) / var(--om-line-height-base)
+    var(--om-font-ui);
+  box-sizing: border-box;
+}
+
+.om-palette-input:focus {
+  outline: none;
+}
+
+.om-palette-list {
+  max-height: 300px;
+  overflow-y: auto;
+  padding: var(--om-space-1);
+}
+
+.om-palette-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--om-control-md);
+  padding: 0 var(--om-space-3);
+  border: none;
+  border-radius: var(--om-radius-sm);
+  background: transparent;
+  color: var(--om-text);
+  font:
+    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.om-palette-item:hover,
+.om-palette-item--active {
+  background: var(--om-surface);
+}
+
+.om-palette-command {
+  color: var(--om-primary);
+  font-weight: var(--om-weight-medium);
+  border-bottom: var(--om-border-width-thin) solid var(--om-border);
+  border-radius: 0 0 var(--om-radius-sm) var(--om-radius-sm);
+  margin-bottom: var(--om-space-1);
+}
+
+/* ── Tablet: 768-1023 — 2 panes; sidebar becomes a drawer ─────────────── */
+@media (max-width: 1023px) {
+  [data-mode='notes'] .onemark-toolbar button#drawer-button {
+    display: inline-flex;
+  }
+
+  [data-mode='notes'] .om-sidebar {
+    position: fixed;
+    /* Slides from under the toolbar, never over it — the drawer toggle must
+       stay clickable. Height = control-sm (28px) + 2 x space-2 + border. */
+    top: 45px;
+    bottom: 0;
+    left: 0;
+    z-index: var(--om-z-overlay);
+    transform: translateX(-100%);
+    transition: var(--om-transition-transform);
+    box-shadow: var(--om-shadow-lg);
+  }
+
+  [data-mode='notes'].om-sidebar-open .om-sidebar {
+    transform: translateX(0);
+  }
+}
+
+/* ── Phone: <768 — 1 pane + drawers ───────────────────────────────────── */
+@media (max-width: 767px) {
+  .onemark-toolbar button.pane-toggle {
+    display: inline-flex;
+  }
+
+  .onemark-toolbar button.pane-toggle[aria-pressed='true'] {
+    background: var(--om-surface);
+    border-color: var(--om-border-strong);
+    color: var(--om-primary);
+  }
+
+  /* Default phone view: the source pane. The toggle swaps to the preview. */
+  body[data-pane='split'] .onemark-preview-pane,
+  body[data-pane='preview'] .onemark-editor-pane {
+    display: none;
+  }
+
+  body[data-pane='preview'] .onemark-preview-pane {
+    border-right: none;
+  }
+
+  [data-mode='notes'] .om-tab {
+    max-width: 120px;
+  }
+
+  .onemark-preview-pane {
+    padding: var(--om-space-4);
+  }
+}
+
+/* Reduced motion: the drawer slide collapses to an instant jump. */
+@media (prefers-reduced-motion: reduce) {
+  .om-sidebar {
+    transition: none;
+  }
+}
