@@ -46,3 +46,9 @@
 - rust-render: eabb16a/8dc6073/f0847fc (hmz.5, xhu.5, 7et.4 partial). apps/web 69 tests, tsc 0. Closed hmz.5, xhu.5; 7et.4 stays open (browser arbitration).
 - app-shell: cc833ad. apps/web 89 tests, tsc 0, bundle 0.94/2.00. Closed 4mr.9, .1, .3, .10.
 - Next briefs needed: C2 (5bw.4, 5bw.9, dvn, lq7), A3 (g61.9 wire shell onto TauriFolderTree, o26, 76u.5 autosave), E2 (4mr.4 quick open, .5-.8, .11), B4 (76u.13, 76u.9, 2xt), D3 (7et.3/czp, wjc), M (m10.*).
+
+## 00:38 Nov 20 dispatch
+- ZCode free again (CQD session finished). Dispatched A3 (storage-v2), B4 (live-view), D3 (rust-render) as follow-ups in chats A2/B/D: all show "Working".
+- Chat E (E2 prompt): "Worked for 4s" then "[Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-11-25 17:59:50]". A "Start Plan quota available, switch plan?" dialog appeared once; declined (Not now) per standing rule (plan switch = account setting). Retry E next check-in; if the weekly limit blocks every chat, schedule resume for 2026-11-25 18:05 and continue read-only work (verification, merge planning).
+- Not yet dispatched: C2 (chat C), M (new task, worktree platforms).
+- Hazard: Universal Control briefly took focus mid-typing; always zoom-verify composer text before Return.
