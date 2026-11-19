@@ -39,3 +39,10 @@
 - Clock 00:27: limit reset time reached. User replied "continue + run zcode on the rest".
 - ZCode window 6221 is held by another Claude session (CQD "Zcode multi-chat coordination", local_d3fb70ab, running). All computer-use calls refused. Decision: do not fight over the GUI or the shared quota; one-shot retry at 00:36.
 - Worktrees show uncommitted progress made by chats before/around the limit: storage-v2 (Tauri folder tree, g61.4/g61.9), app-shell, live-view (assets.ts, B3), rust-render (D2 docs/CI). Will verify and commit when gates pass.
+
+## 00:50 Nov 20 verification pass (no GUI: ZCode held by CQD coordination session)
+- storage-v2: c930d40 (g61.4 Tauri FolderStorage v2). Closed g61.1 .2 .3 .4 .5 .6 .7 (cargo 24/24 per A2 report only; crates cannot download here). g61.9 + epic open.
+- live-view: 7a0e122 (76u.8/.6/.7). apps/web 98 tests, tsc 0, bundle 0.95/2.00 MB. Closed.
+- rust-render: eabb16a/8dc6073/f0847fc (hmz.5, xhu.5, 7et.4 partial). apps/web 69 tests, tsc 0. Closed hmz.5, xhu.5; 7et.4 stays open (browser arbitration).
+- app-shell: cc833ad. apps/web 89 tests, tsc 0, bundle 0.94/2.00. Closed 4mr.9, .1, .3, .10.
+- Next briefs needed: C2 (5bw.4, 5bw.9, dvn, lq7), A3 (g61.9 wire shell onto TauriFolderTree, o26, 76u.5 autosave), E2 (4mr.4 quick open, .5-.8, .11), B4 (76u.13, 76u.9, 2xt), D3 (7et.3/czp, wjc), M (m10.*).
