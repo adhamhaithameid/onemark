@@ -190,3 +190,64 @@ jobs:
       - run: ./scripts/build-wasm.sh
       - name: Corpus determinism — native vs WASM
         run: pnpm determinism
+
+  # onemark-xhu.5 (ADR-0025): Notes-mode work must never degrade the Viewer.
+  # The modes share one core, so the Viewer gates are the tripwire: this job
+  # re-runs every Viewer-entry gate against the shipping entry. The pin test
+  # apps/web/test/viewer-mode-pin.test.ts fails if this job is renamed,
+  # thinned or removed. The Rust CommonMark gate and corpus determinism stay
+  # in their own jobs; viewer-mode complements them.
+  viewer-mode:
+    name: Viewer entry — fidelity, XSS, bundle, E2E
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.97.1"
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.127
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: ./scripts/build-wasm.sh
+
+      # CommonMark (652) and GFM (22) conformance at the AST layer.
+      - name: Engine conformance suites
+        run: pnpm --filter @onemark/engine test
+
+      # The present layer against the same specs, plus the 93-vector XSS
+      # corpus through the shipping sanitiser, footnote and issue-link
+      # conformance.
+      - name: Renderer conformance and XSS corpus
+        run: pnpm --filter @onemark/renderer test
+
+      # Normalizer rules and the M5 runner mechanics.
+      - name: Fidelity harness suites
+        run: pnpm --filter @onemark/fidelity test
+
+      # M5 parity gate: >= 98% of the gated golden documents, structurally.
+      - name: M5 GitHub parity
+        run: pnpm --filter @onemark/fidelity diff
+
+      - name: Build the web app
+        run: pnpm --filter @onemark/web build
+
+      # M6 gate: initial payload <= 2 MB gzipped (the Viewer entry budget).
+      - name: Bundle budget gate (M6)
+        run: node scripts/check-bundle.mjs
+
+      # The 5 shipped E2E flows against the built app in real Chromium.
+      - name: Install Chromium
+        run: pnpm --filter @onemark/web exec playwright install chromium --with-deps
+      - name: E2E Viewer flows
+        run: pnpm --filter @onemark/web test:e2e
