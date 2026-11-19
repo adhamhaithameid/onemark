@@ -124,7 +124,14 @@ body {
   border-right: var(--om-border-width-thin) solid var(--om-border);
 }
 
-.onemark-editor-pane .cm-editor {
+/* One host per tab; the host owns visibility because CodeMirror's base
+   theme forces `display: flex !important` on .cm-editor itself. */
+.om-editor-host {
+  height: 100%;
+  min-height: 0;
+}
+
+.om-editor-host .cm-editor {
   height: 100%;
 }
 
@@ -400,6 +407,13 @@ body {
 
 /* ── Phone: <768 — 1 pane + drawers ───────────────────────────────────── */
 @media (max-width: 767px) {
+  /* Buttons flow to a second row instead of clipping off-screen. The drawer
+     offset is measured in JS at open time to follow the taller toolbar. */
+  .onemark-toolbar {
+    flex-wrap: wrap;
+    row-gap: var(--om-space-1);
+  }
+
   .onemark-toolbar button.pane-toggle {
     display: inline-flex;
   }

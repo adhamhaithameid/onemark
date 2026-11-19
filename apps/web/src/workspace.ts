@@ -119,6 +119,10 @@ interface Tab {
   ref: DocumentRef | undefined;
   dirty: boolean;
   view: EditorView;
+  /** Wrapper that owns visibility — CodeMirror's base theme forces
+      `display: flex !important` on `.cm-editor`, so the view's own inline
+      style cannot hide it (found in the browser, onemark-4mr.3). */
+  host: HTMLElement;
   unbindScroll: () => void;
 }
 
@@ -285,8 +289,10 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   function makeTab(content: string, ref: DocumentRef | undefined): Tab {
     const id = `tab-${++tabSeq}`;
     const holder: { tab?: Tab } = {};
+    const host = document.createElement('div');
+    host.className = 'om-editor-host';
     const view = new EditorView({
-      parent: editorPane,
+      parent: host,
       doc: content,
       extensions: [
         lineNumbers(),
@@ -306,19 +312,20 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         }),
       ],
     });
-    const tab: Tab = { id, ref, dirty: false, view, unbindScroll: () => {} };
+    editorPane.append(host);
+    const tab: Tab = { id, ref, dirty: false, view, host, unbindScroll: () => {} };
     holder.tab = tab;
     tab.unbindScroll = bindScrollSync(view.scrollDOM, previewPane);
     // Only the active tab's editor is visible; the others keep their state.
-    view.dom.style.display = 'none';
+    host.style.display = 'none';
     return tab;
   }
 
   function setActive(tab: Tab | undefined): void {
-    for (const other of tabs) other.view.dom.style.display = 'none';
+    for (const other of tabs) other.host.style.display = 'none';
     activeId = tab?.id;
     if (tab) {
-      tab.view.dom.style.display = '';
+      tab.host.style.display = '';
       tab.view.focus();
     }
   }
@@ -418,6 +425,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       if (tab.ref) closedStack.push({ name: tab.ref.name, path: tab.ref.path });
       tab.unbindScroll();
       tab.view.destroy();
+      tab.host.remove();
       tabs.splice(index, 1);
       if (isActive(tab)) {
         activeId = undefined;
@@ -435,7 +443,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       const [moved] = tabs.splice(from, 1);
       tabs.splice(to, 0, moved as Tab);
       // DOM order follows tab order; visibility stays with the active tab.
-      for (const tab of tabs) editorPane.append(tab.view.dom);
+      for (const tab of tabs) editorPane.append(tab.host);
       notifyTabsChanged();
     },
 
@@ -543,6 +551,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       for (const tab of tabs) {
         tab.unbindScroll();
         tab.view.destroy();
+        tab.host.remove();
       }
       tabs.length = 0;
       activeId = undefined;

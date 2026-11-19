@@ -196,6 +196,11 @@ async function boot(): Promise<void> {
   modeButton.addEventListener('click', () => void setMode(otherMode(mode), { persist: true }));
 
   drawerButton?.addEventListener('click', () => {
+    // Slides from under the toolbar; measured (not fixed) so a wrapped
+    // phone toolbar still leaves the drawer fully visible.
+    const sidebar = document.querySelector<HTMLElement>('.om-sidebar');
+    const toolbar = document.querySelector<HTMLElement>('.onemark-toolbar');
+    if (sidebar && toolbar) sidebar.style.top = `${toolbar.offsetHeight}px`;
     document.body.classList.toggle('om-sidebar-open');
   });
 
