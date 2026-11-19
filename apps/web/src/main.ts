@@ -99,7 +99,30 @@ async function boot(): Promise<void> {
   const renderHtml = (source: string, theme: 'light' | 'dark'): Promise<string[]> =>
     (engine as WorkerEngine).renderUnsafeBlocks(source, theme);
 
-  const workspace = createWorkspace({ engine, container, storage, renderHtml });
+  const workspace = createWorkspace({ engine, container, storage, renderHtml, formatting: true });
+
+  // View switcher (onemark-76u.2): Read / Source / Split / Live, remembered
+  // per document inside the workspace. The switch keeps the cursor and the
+  // scroll position. When the two shells (Viewer/Notes) land, each offers the
+  // subset its mode matrix row allows; this shared shell offers all four.
+  const switcher = document.getElementById('view-switcher');
+  if (switcher) {
+    const buttons = [...switcher.querySelectorAll<HTMLButtonElement>('button[data-view]')];
+    const sync = (): void => {
+      const active = workspace.view();
+      for (const b of buttons) {
+        if (b.dataset['view'] === active) b.dataset['active'] = '';
+        else delete b.dataset['active'];
+      }
+    };
+    for (const b of buttons) {
+      b.addEventListener('click', () => {
+        workspace.setView(b.dataset['view'] as Parameters<typeof workspace.setView>[0]);
+        sync();
+      });
+    }
+    sync();
+  }
 
   // Shiki token colours: the adapter emits theme-prefixed `.tk-*` classes, so
   // both sheets can live in one style node and only the rendered spans'

@@ -17,6 +17,8 @@
 import { createHighlighterCore, type HighlighterCore } from 'shiki/core';
 import { createOnigurumaEngine } from 'shiki/engine/oniguruma';
 
+import { walk, type MarkdownNode } from '@onemark/engine';
+
 import { escapeHtml } from './escape.js';
 
 export interface SyntaxHighlighter {
@@ -71,6 +73,24 @@ const LANG_ALIASES: Record<string, string> = {
   golang: 'go',
   yml: 'json', // closest bundled grammar; YAML is a deliberate v1 omission
 };
+
+/**
+ * Every fence language an AST uses, ready for `ensureLanguages`. Fence info
+ * strings are kept as written — aliases included — because `ensureLanguages`
+ * resolves them through the same alias map. Inline render paths call this
+ * before rendering so the synchronous `highlight` never degrades a bundled
+ * language to plain escaping; the worker path does the same pre-render.
+ */
+export function collectFenceLanguages(
+  root: MarkdownNode,
+  into: Set<string> = new Set(),
+): Set<string> {
+  walk(root, (node) => {
+    const lang = node.attrs?.['lang'];
+    if (node.type === 'code_block' && typeof lang === 'string' && lang) into.add(lang);
+  });
+  return into;
+}
 
 /** One bundled chunk per grammar — the granularity rung 3 exists for. */
 type LanguageLoader = () => Promise<Parameters<HighlighterCore['loadLanguage']>[0]>;
