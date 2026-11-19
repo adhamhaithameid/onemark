@@ -12,3 +12,9 @@
 - Chat B sent chat-B2-fix.md via background app_* tools (verified: prompt accepted, "Working").
 - A2 and E NOT dispatched: ZCode window moved to another Space; background clicks refused, full-screen approval timed out (user asleep).
   New-task composer holds a stale CQD chat-7 draft; do NOT send it. Retry at next check-in (reuse chat A for A2, chat C for E as follow-ups if new-task composer stays unreachable).
+
+## 14:50 check-in
+- ZCode GUI still unreachable (window on other Space; background clicks refused). A2/E still undispatched. Stale CQD draft remains in New-task composer; not sent.
+- Chat B fixed the regression itself (edited highlight.ts/index.ts/workspace.ts ~14:45). Verified: apps/web 7 files/68 tests pass, tsc clean; renderer 2 failures = known screenshot baseline mismatches (env, older baselines in that branch).
+- Committed live-view: 9f191cd + tests/doc follow-up. Closed 76u.2 .3 .4 .11 .12.
+- Chat D (rust-render) still uncommitted, still working.
