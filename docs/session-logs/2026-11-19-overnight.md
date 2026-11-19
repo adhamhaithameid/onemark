@@ -23,3 +23,8 @@
 - request_full_control approved. Cleared stale CQD draft (first typed attempt partly lost: focus anomaly; cleared and retyped short prompts).
 - Dispatched A2 (storage-v2, chat-A2-library.md) and E (app-shell, chat-E-shell.md) as new One Mark tasks, GLM-5.3-Flash Max, verified "Working".
 - Running now: A2, E, B (idle after fix), D. Note: a CQD "CHAT 7" task also shows running in sidebar (not started by this run).
+
+## 15:23 check-in
+- D done: verified tsc (renderer, apps/web) 0; apps/web 61/61; renderer 143/146 (3 = firefox sandbox + 2 theme baselines, env); fidelity M5 98.11% of 53 (gate >=98%). cargo test NOT re-run by me: crates download blocked in this env (ammonia/idna_adapter); D reports 18 ok + clippy clean in ZCode. Committed on work/rust-render: be87ed4 (7et.1), b690176 (7et.3), 160a407 (7et.2). Closed 7et.1 only. 7et.2 (M1b unverdicted, needs browser) and 7et.3 (math/link precedence remains) stay open.
+- Dispatched D2 (chat-D2-docs-ci.md: hmz.5, xhu.5, 7et.4) to chat D, B3 (chat-B3-editing.md: 76u.8/.6/.7) to chat B. Full control used, released.
+- Running: A2, E, D2, B3. Idle: A (storage-v2 first batch), C (ci-gates). Next: C gets 5bw.4 supply chain brief.
