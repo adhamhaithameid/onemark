@@ -17,6 +17,7 @@
     "@codemirror/commands": "^6.8.0",
     "@codemirror/lang-markdown": "^6.3.2",
     "@codemirror/language": "^6.11.0",
+    "@codemirror/search": "6.5.11",
     "@codemirror/state": "^6.5.2",
     "@codemirror/view": "^6.36.4",
     "@lezer/markdown": "1.7.2",
@@ -24,7 +25,8 @@
     "@onemark/renderer": "workspace:*",
     "@onemark/storage": "workspace:*",
     "@tauri-apps/plugin-dialog": "^2.7.3",
-    "@tauri-apps/plugin-fs": "^2.5.2"
+    "@tauri-apps/plugin-fs": "^2.5.2",
+    "turndown": "7.2.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.62.1",

@@ -99,7 +99,29 @@ async function boot(): Promise<void> {
   const renderHtml = (source: string, theme: 'light' | 'dark'): Promise<string[]> =>
     (engine as WorkerEngine).renderUnsafeBlocks(source, theme);
 
-  const workspace = createWorkspace({ engine, container, storage, renderHtml, formatting: true });
+  // Asset paste (onemark-76u.7): web writes pasted images into an OPFS
+  // assets/ folder; desktop writes into the opened folder — that wiring
+  // ships with the desktop shell (until then, image paste is inert there).
+  // No OPFS (non-secure context): the memory sink keeps the session usable.
+  let assets: import('./assets.js').AssetSink | undefined;
+  if (!IN_TAURI) {
+    const { OpfsAssetSink, MemoryAssetSink } = await import('./assets.js');
+    try {
+      assets = new OpfsAssetSink();
+    } catch {
+      assets = new MemoryAssetSink();
+    }
+  }
+
+  const workspace = createWorkspace({
+    engine,
+    container,
+    storage,
+    renderHtml,
+    formatting: true,
+    editing: true,
+    ...(assets ? { assets } : {}),
+  });
 
   // View switcher (onemark-76u.2): Read / Source / Split / Live, remembered
   // per document inside the workspace. The switch keeps the cursor and the

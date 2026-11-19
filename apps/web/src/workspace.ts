@@ -28,6 +28,8 @@ import type { DocumentRef, StorageProvider } from '@onemark/storage';
 import { applyTheme, type ThemeChoice } from './theme.js';
 import type { RevealScope } from './live-view/liveView.js';
 import { createFormattingToolbar, formatting } from './formatting.js';
+import { editingExtensions, hydrateDirection } from './editing.js';
+import type { AssetSink } from './assets.js';
 
 /**
  * The four views of one document (ADR-0025: views are not modes). Read is the
@@ -56,6 +58,19 @@ export interface WorkspaceOptions {
    * Notes; shells opt in here.
    */
   formatting?: boolean;
+  /**
+   * Editing features (onemark-76u.8 find/replace, spellcheck, RTL/bidi;
+   * onemark-76u.6 slash menu and tables; onemark-76u.7 asset paste). The
+   * heavy modules load lazily on first use — the Viewer entry never pays
+   * for them. The mode matrix grants these to Notes; shells opt in here.
+   */
+  editing?: boolean;
+  /**
+   * Where pasted/dropped image bytes go (onemark-76u.7). Without a sink,
+   * image paste is inert (no broken links) while HTML-to-markdown paste
+   * still works.
+   */
+  assets?: AssetSink;
   /**
    * Off-main-thread render seam (perf ladder rungs 1+2, ADR-0019/0022): given
    * a source and the resolved theme, return rendered-but-UNSANITISED
@@ -148,6 +163,9 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       previewPane.innerHTML = renderToSafeHtml(ast, highlighter ? { highlighter, theme } : {});
     }
     await hydrateMermaid(previewPane);
+    // RTL/bidi (onemark-76u.8): app-level hydration on the rendered DOM —
+    // the renderer's output stays byte-exact for the fidelity gates.
+    hydrateDirection(previewPane);
   }
 
   const editorView = new EditorView({
@@ -159,6 +177,9 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       history(),
       // Formatting shortcuts must win over the defaults (onemark-76u.4).
       ...(options.formatting ? [formatting()] : []),
+      // Editing features (76u.8): spellcheck + dir=auto always active when
+      // opted in; the find panel itself loads lazily on Mod-F.
+      ...(options.editing ? editingExtensions(options.assets) : []),
       keymap.of([...defaultKeymap, ...historyKeymap]),
       // The markdown parser sits in a compartment so the Live view can add
       // the alert/math/footnote/emoji Lezer extensions when it loads

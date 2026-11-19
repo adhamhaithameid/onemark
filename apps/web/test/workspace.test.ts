@@ -5,7 +5,7 @@
  * switching (1.18). Real engine, real renderer, memory storage; debounce 0.
  */
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadNodeEngine } from '@onemark/engine/node';
 import { type MarkdownEngine } from '@onemark/engine';
 import { createSyntaxHighlighter, type SyntaxHighlighter } from '@onemark/renderer';
@@ -46,7 +46,9 @@ describe('workspace split view', () => {
     const ws = makeWorkspace();
     ws.setDocumentText('# Hello\n\nsome **bold** text\n');
     await new Promise((r) => setTimeout(r, 20));
-    expect(ws.previewHtml()).toContain('<h1 id="user-content-hello">');
+    // The preview hydrates dir=auto onto blocks (onemark-76u.8); the
+    // GitHub-exact heading id and the strong element are the assertions.
+    expect(ws.previewHtml()).toContain('<h1 id="user-content-hello" dir="auto">');
     expect(ws.previewHtml()).toContain('<strong>bold</strong>');
     ws.destroy();
   });
@@ -54,8 +56,11 @@ describe('workspace split view', () => {
   it('highlights fenced code with the bundled adapter', async () => {
     const ws = makeWorkspace();
     ws.setDocumentText('```rust\nconst x: usize = 7;\n```\n');
-    await new Promise((r) => setTimeout(r, 20));
-    expect(ws.previewHtml()).toMatch(/tk-light-[0-9a-z]+/);
+    // The render chain is async (parse + grammar pre-warm); a fixed sleep
+    // raced under parallel load, so poll for the highlighted output.
+    await vi.waitFor(() => {
+      expect(ws.previewHtml()).toMatch(/tk-light-[0-9a-z]+/);
+    });
     ws.destroy();
   });
 
