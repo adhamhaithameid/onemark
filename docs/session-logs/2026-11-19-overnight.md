@@ -28,3 +28,9 @@
 - D done: verified tsc (renderer, apps/web) 0; apps/web 61/61; renderer 143/146 (3 = firefox sandbox + 2 theme baselines, env); fidelity M5 98.11% of 53 (gate >=98%). cargo test NOT re-run by me: crates download blocked in this env (ammonia/idna_adapter); D reports 18 ok + clippy clean in ZCode. Committed on work/rust-render: be87ed4 (7et.1), b690176 (7et.3), 160a407 (7et.2). Closed 7et.1 only. 7et.2 (M1b unverdicted, needs browser) and 7et.3 (math/link precedence remains) stay open.
 - Dispatched D2 (chat-D2-docs-ci.md: hmz.5, xhu.5, 7et.4) to chat D, B3 (chat-B3-editing.md: 76u.8/.6/.7) to chat B. Full control used, released.
 - Running: A2, E, D2, B3. Idle: A (storage-v2 first batch), C (ci-gates). Next: C gets 5bw.4 supply chain brief.
+
+## 15:52 usage limit (reset 2026-11-20 00:27:35)
+- ZCode had quit/relaunched; all four chats (A2, B3, D2, E) stopped; chat E shows "[1308] Usage limit reached for 5 hour... reset 2026-11-20 00:27:35".
+- Committed verified partial work: storage-v2 70bf576 (300 tests, tsc 0; g61.3/g61.6 NOT closed, A2 not finished, no report); app-shell 9f85e64 (89 tests, tsc 0, bundle 0.94/2.00 MB; 4mr.9/4mr.1 NOT closed).
+- NOT committed (failing): live-view B3 (editing.ts duplicate EditorView identifier, 3 failing tests); rust-render D2 (notes-perf-floor.test.ts 1 failing, docs/CI edits in progress).
+- Plan: one-shot resume at 00:33 on Nov 20; resume all four chats, then verify/commit.
