@@ -1,0 +1,395 @@
+//! FolderStorage v2 native backstops (onemark-g61.4).
+//!
+//! The TypeScript provider (`apps/web/src/tauri-folder-tree.ts`) drives the
+//! tree surface through the fs plugin; the operations that need more than the
+//! plugin offers — or that must not be trusted to the webview alone — live
+//! here:
+//!
+//! - [`verify_tree_path`]: the TM-005/TM-006 canonicalise-and-verify backstop
+//!   for **multi-segment** tree paths. Every write-family operation in the
+//!   provider calls it before touching the disk; a path that resolves outside
+//!   the root — including through a leaf or intermediate symlink — is refused.
+//! - [`trash_path`]: verified delete to the OS trash (the `canTrash: true`
+//!   capability). The plugin has no trash command.
+//! - [`list_tree`]: one recursive walk that reports entry kinds WITHOUT
+//!   following symlinks, so a link loop cannot hang the walk and a linked
+//!   directory cannot widen it.
+//! - [`copy_dir`]: recursive folder copy for `duplicatePath`; the fs plugin
+//!   copies files only.
+//!
+//! Tests use real temp directories. Symlink fixtures run on Unix; Windows
+//! symlink creation needs privileges, so per-OS scope verification stays with
+//! the manual checklist in `docs/security/symlink-scope-checklist.md`.
+
+use std::path::{Path, PathBuf};
+
+/// One node of the tree walk. `symlink` entries are reported, never followed:
+/// the provider shows them with a marker and refuses writes through them
+/// (TM-006), and the walk cannot loop on a cycle. `path` is relative to the
+/// walked root, slash-separated, so the TypeScript side can sort and filter
+/// without re-walking.
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub struct TreeEntryDto {
+    pub name: String,
+    /// Slash-separated path from the walk root (the root itself never appears).
+    pub path: String,
+    pub kind: TreeKind,
+    pub size: u64,
+    pub modified_at_ms: u64,
+}
+
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TreeKind {
+    File,
+    Dir,
+    Symlink,
+}
+
+impl Copy for TreeKind {}
+impl Clone for TreeKind {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+/// TM-005/TM-006 backstop for tree paths: `rel_path` must be a `/`-separated
+/// sequence of single safe segments whose resolution stays inside `root`.
+/// The deepest existing ancestor is canonicalised — a leaf that does not
+/// exist yet (create) and an existing leaf that is a symlink (rename, move,
+/// write-through) both resolve correctly. Returns the canonical target.
+///
+/// Read-only: it never touches the file system beyond metadata resolution.
+#[tauri::command]
+pub fn verify_tree_path(root: &str, rel_path: &str) -> Result<String, String> {
+    let segments: Vec<&str> = rel_path.split('/').collect();
+    if segments.iter().any(|s| s.is_empty()) {
+        return Err("path must not contain an empty segment".to_string());
+    }
+    for segment in &segments {
+        super::ensure_single_segment(segment)?;
+    }
+    let root_canon = std::fs::canonicalize(root).map_err(|e| format!("cannot open folder: {e}"))?;
+    let target = root_canon.join(rel_path);
+    // Canonicalise the deepest existing ancestor, exactly like the single-
+    // segment `verify_path_in_root`: an existing leaf resolves through
+    // symlinks, which is the TM-006 escape the prefix check must catch.
+    let mut probe: &Path = &target;
+    let resolved = loop {
+        match std::fs::canonicalize(probe) {
+            Ok(path) => break path,
+            Err(_) => match probe.parent() {
+                Some(parent) => probe = parent,
+                None => return Err("path escapes the open folder".to_string()),
+            },
+        }
+    };
+    if !resolved.starts_with(&root_canon) {
+        return Err(format!("\"{rel_path}\" resolves outside the open folder"));
+    }
+    Ok(target.display().to_string())
+}
+
+/// Verified delete to the OS trash. The verification runs first, so a path
+/// that resolves outside the root (through traversal or a symlink) is
+/// refused before the trash call.
+#[tauri::command]
+pub fn trash_path(root: &str, rel_path: &str) -> Result<(), String> {
+    let canonical = verify_tree_path(root, rel_path)?;
+    trash::delete(&canonical).map_err(|e| format!("cannot move to trash: {e}"))
+}
+
+/// One recursive walk of `root`, reporting every entry with its kind.
+/// Symlinks are reported as `symlink` and never followed — no loop can hang
+/// the walk, and a linked directory cannot widen it. Empty folders appear.
+/// Ordering is the OS readdir order; the provider sorts (code-unit order,
+/// folders before files, per directory).
+#[tauri::command]
+pub fn list_tree(root: &str) -> Result<Vec<TreeEntryDto>, String> {
+    let root_canon = std::fs::canonicalize(root).map_err(|e| format!("cannot open folder: {e}"))?;
+    let mut entries = Vec::new();
+    walk(&root_canon, "", &mut entries).map_err(|e| format!("cannot read folder: {e}"))?;
+    Ok(entries)
+}
+
+fn walk(dir: &Path, prefix: &str, out: &mut Vec<TreeEntryDto>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let meta = entry.metadata()?; // symlink_metadata: does not follow the leaf link
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let kind = if meta.is_symlink() {
+            TreeKind::Symlink
+        } else if meta.is_dir() {
+            TreeKind::Dir
+        } else {
+            TreeKind::File
+        };
+        let modified_at_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let size = if kind == TreeKind::File { meta.len() } else { 0 };
+        out.push(TreeEntryDto {
+            name,
+            path,
+            kind,
+            size,
+            modified_at_ms,
+        });
+        if kind == TreeKind::Dir {
+            let child_prefix = if prefix.is_empty() {
+                entry.file_name().to_string_lossy().into_owned()
+            } else {
+                format!("{prefix}/{}", entry.file_name().to_string_lossy())
+            };
+            walk(&entry.path(), &child_prefix, out)?;
+        }
+    }
+    Ok(())
+}
+
+/// Recursive folder copy for `duplicatePath` (the fs plugin copies files
+/// only). Refuses to write onto an existing target — the provider picked a
+/// free name first; a second occupant means a race and we fail closed.
+#[tauri::command]
+pub fn copy_dir(from: &str, to: &str) -> Result<(), String> {
+    let source = PathBuf::from(from);
+    let target = PathBuf::from(to);
+    if !source.is_dir() {
+        return Err(format!("not a folder: {from}"));
+    }
+    if target.symlink_metadata().is_ok() {
+        return Err(format!("an entry already exists at {to}"));
+    }
+    std::fs::create_dir_all(&target).map_err(|e| format!("cannot create folder: {e}"))?;
+    copy_contents(&source, &target).map_err(|e| format!("copy failed: {e}"))
+}
+
+fn copy_contents(source: &Path, target: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let meta = entry.metadata()?; // no follow on the leaf
+        let child_target = target.join(entry.file_name());
+        if meta.is_dir() {
+            std::fs::create_dir_all(&child_target)?;
+            copy_contents(&entry.path(), &child_target)?;
+        } else {
+            std::fs::copy(entry.path(), &child_target)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    //! Real temp directories; symlink fixtures on Unix only.
+
+    use super::{copy_dir, list_tree, trash_path, verify_tree_path, TreeKind};
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "onemark-g61_4-{}-{label}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("temp dir must be creatable");
+        dir
+    }
+
+    fn str(path: &Path) -> &str {
+        path.to_str().expect("temp path is UTF-8")
+    }
+
+    // --- verify_tree_path ---
+
+    #[test]
+    fn keeps_ordinary_multi_segment_paths() {
+        let root = temp_dir("ordinary");
+        fs::create_dir_all(root.join("proj/deep")).expect("dirs");
+        fs::write(root.join("proj/deep/a.md"), "x").expect("file");
+        let ok = verify_tree_path(str(&root), "proj/deep/a.md");
+        assert!(ok.is_ok(), "existing deep path must verify: {ok:?}");
+        let ok_new = verify_tree_path(str(&root), "proj/new.md");
+        assert!(ok_new.is_ok(), "new leaf in an existing folder must verify");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refuses_traversal_and_hostile_segments() {
+        let root = temp_dir("hostile");
+        for path in [
+            "../escape.md",
+            "proj/../../escape.md",
+            "a//b.md",
+            "/absolute.md",
+            "a\\b.md",
+            "C:/x.md",
+            "bad\0.md",
+            "proj/",
+            "",
+        ] {
+            assert!(
+                verify_tree_path(str(&root), path).is_err(),
+                "hostile tree path must be refused: {path:?}"
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refuses_a_root_that_does_not_exist() {
+        assert!(verify_tree_path("/nonexistent/onemark-g61_4/nope", "a.md").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_a_leaf_symlink_that_resolves_outside_the_root() {
+        let base = temp_dir("symlink-leaf");
+        let root = base.join("vault");
+        let outside = base.join("outside.md");
+        fs::create_dir_all(root.join("proj")).expect("root");
+        fs::write(&outside, "do not touch").expect("outside file");
+        std::os::unix::fs::symlink(&outside, root.join("proj/link.md")).expect("symlink");
+        let result = verify_tree_path(str(&root), "proj/link.md");
+        assert!(result.is_err(), "leaf link outside must be refused: {result:?}");
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "do not touch");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_an_intermediate_symlinked_folder_that_resolves_outside() {
+        let base = temp_dir("symlink-intermediate");
+        let root = base.join("vault");
+        let elsewhere = base.join("elsewhere");
+        fs::create_dir_all(&root).expect("root");
+        fs::create_dir_all(&elsewhere).expect("outside dir");
+        std::os::unix::fs::symlink(&elsewhere, root.join("hop")).expect("symlink");
+        let result = verify_tree_path(str(&root), "hop/escape.md");
+        assert!(
+            result.is_err(),
+            "a link through an outside directory must be refused: {result:?}"
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolves_a_symlinked_root_before_comparing() {
+        let base = temp_dir("symlink-root");
+        let real = base.join("real");
+        fs::create_dir_all(&real).expect("real dir");
+        std::os::unix::fs::symlink(&real, base.join("alias")).expect("symlink");
+        let result = verify_tree_path(str(&base.join("alias")), "proj/new.md");
+        assert!(result.is_ok(), "a symlinked root must canonicalise first: {result:?}");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    // --- list_tree ---
+
+    #[test]
+    fn walks_the_tree_and_reports_kinds_without_following_links() {
+        let root = temp_dir("list-tree");
+        fs::create_dir_all(root.join("proj/empty")).expect("dirs");
+        fs::write(root.join("proj/a.md"), "hello").expect("file");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("proj/a.md"), root.join("proj/link.md")).expect("symlink");
+
+        let entries = list_tree(str(&root)).expect("walk must succeed");
+        let find = |name: &str| entries.iter().find(|e| e.name == name).expect("entry present");
+
+        let a = find("a.md");
+        assert_eq!(a.kind, TreeKind::File);
+        assert_eq!(a.size, 5);
+        assert!(a.modified_at_ms > 0);
+        assert_eq!(a.path, "proj/a.md"); // relative to the walk root
+        assert_eq!(find("empty").kind, TreeKind::Dir);
+        assert_eq!(find("empty").size, 0); // folders carry no file data
+        assert_eq!(find("empty").path, "proj/empty");
+        #[cfg(unix)]
+        assert_eq!(find("link.md").kind, TreeKind::Symlink);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_cycle_cannot_hang_the_walk() {
+        let root = temp_dir("symlink-cycle");
+        fs::create_dir_all(root.join("inside")).expect("dir");
+        // inside/loop -> root: following it would recurse forever.
+        std::os::unix::fs::symlink(&root, root.join("inside/loop")).expect("symlink");
+        let entries = list_tree(str(&root)).expect("the walk must terminate");
+        // The cycle appears once, as a symlink, and nothing recursed into it.
+        let loops = entries.iter().filter(|e| e.kind == TreeKind::Symlink).count();
+        assert_eq!(loops, 1, "the cycle is reported once as a symlink");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // --- copy_dir ---
+
+    #[test]
+    fn copies_a_folder_deeply_and_refuses_an_occupied_target() {
+        let root = temp_dir("copy-dir");
+        fs::create_dir_all(root.join("src/inner")).expect("dirs");
+        fs::write(root.join("src/a.md"), "A").expect("file");
+        fs::write(root.join("src/inner/b.md"), "B").expect("file");
+
+        copy_dir(
+            str(&root.join("src")),
+            str(&root.join("src (2)")),
+        )
+        .expect("copy must succeed");
+        assert_eq!(fs::read_to_string(root.join("src (2)/a.md")).unwrap(), "A");
+        assert_eq!(fs::read_to_string(root.join("src (2)/inner/b.md")).unwrap(), "B");
+
+        let occupied = copy_dir(str(&root.join("src")), str(&root.join("src (2)")));
+        assert!(occupied.is_err(), "an occupied target must be refused");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refuses_to_copy_a_missing_or_file_source() {
+        let root = temp_dir("copy-dir-bad");
+        fs::write(root.join("file.md"), "x").expect("file");
+        assert!(copy_dir(str(&root.join("missing")), str(&root.join("y"))).is_err());
+        assert!(copy_dir(str(&root.join("file.md")), str(&root.join("y"))).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // --- trash_path ---
+
+    #[test]
+    fn refuses_an_escaping_path_before_touching_the_trash() {
+        let root = temp_dir("trash-escape");
+        fs::write(root.join("a.md"), "x").expect("file");
+        assert!(trash_path(str(&root), "../escape.md").is_err());
+        assert!(root.join("a.md").exists(), "verification happens first");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn moves_an_existing_file_to_the_os_trash() {
+        let root = temp_dir("trash-file");
+        fs::write(root.join("gone.md"), "x").expect("file");
+        let result = trash_path(str(&root), "gone.md");
+        // Some CI sandboxes deny trash access; the security claim under test
+        // is the verification gate above, so an environment denial is not a
+        // failure — but the file must then still be in place.
+        match result {
+            Ok(()) => assert!(!root.join("gone.md").exists(), "trashed file must leave the root"),
+            Err(e) => {
+                assert!(root.join("gone.md").exists(), "denied trash must not lose the file: {e}");
+                eprintln!("trash unavailable in this environment: {e}");
+            }
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+}

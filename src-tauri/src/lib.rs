@@ -13,6 +13,8 @@
 
 use onemark_engine::{parse_to_json, ParseOptions};
 
+pub mod folder_tree;
+
 #[tauri::command]
 fn greet(name: &str) -> String {
     format!("Hello, {} — from the OneMark shell", name)
@@ -176,7 +178,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             greet,
             parse_markdown,
-            verify_path_in_root
+            verify_path_in_root,
+            folder_tree::verify_tree_path,
+            folder_tree::trash_path,
+            folder_tree::list_tree,
+            folder_tree::copy_dir
         ])
         .run(tauri::generate_context!())
         .expect("error while running OneMark shell");

@@ -6,7 +6,14 @@ export type {
   TreeStorageProvider,
 } from './types.js';
 export { assertSafeFileName } from './validate.js';
-export { parseTreePath, type ParsedPath } from './path.js';
+export {
+  parseTreePath,
+  joinSegments,
+  isSelfOrDescendant,
+  lastSegment,
+  parentSegments,
+  type ParsedPath,
+} from './path.js';
 export { MemoryStorage } from './memory.js';
 export { OpfsStorage, openOpfsRoot, type OpfsDirectoryHandle, type OpfsFileHandle } from './opfs.js';
 export type { DirectoryPicker } from './fsa.js';

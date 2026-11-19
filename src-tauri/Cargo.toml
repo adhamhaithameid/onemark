@@ -35,3 +35,7 @@ tauri-plugin-fs = "2"
 # exactly. The 2.7.x line needs tauri ^2.12 (the lock has 2.11.6), so taking
 # it would upgrade the whole shell inside a security patch — not worth it.
 tauri-plugin-opener = "=2.5.5"
+# onemark-g61.4: deleteToTrash moves entries to the OS trash (Finder on macOS,
+# Recycle Bin on Windows, FreeDesktop trash on Linux). No Tauri plugin ships
+# this, so the shell owns the command.
+trash = "5"
