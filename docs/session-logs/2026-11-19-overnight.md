@@ -18,3 +18,8 @@
 - Chat B fixed the regression itself (edited highlight.ts/index.ts/workspace.ts ~14:45). Verified: apps/web 7 files/68 tests pass, tsc clean; renderer 2 failures = known screenshot baseline mismatches (env, older baselines in that branch).
 - Committed live-view: 9f191cd + tests/doc follow-up. Closed 76u.2 .3 .4 .11 .12.
 - Chat D (rust-render) still uncommitted, still working.
+
+## 14:58 dispatch (user replied "keep going")
+- request_full_control approved. Cleared stale CQD draft (first typed attempt partly lost: focus anomaly; cleared and retyped short prompts).
+- Dispatched A2 (storage-v2, chat-A2-library.md) and E (app-shell, chat-E-shell.md) as new One Mark tasks, GLM-5.3-Flash Max, verified "Working".
+- Running now: A2, E, B (idle after fix), D. Note: a CQD "CHAT 7" task also shows running in sidebar (not started by this run).
