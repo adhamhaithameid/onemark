@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { loadNodeEngine } from '@onemark/engine/node';
-import { renderToSafeHtml } from '@onemark/renderer';
+import { renderToUnsafeHtml, sanitiseHtml } from '@onemark/renderer';
 
 import { JSDOM } from 'jsdom';
 
@@ -66,30 +66,38 @@ export async function runDiff({ goldenDir = join(root, 'golden'), corpusDir = jo
     // Known gap (OQ-1 exclusion discipline): YAML frontmatter renders as a
     // key→value table on github.com file views, but the POST /markdown oracle
     // does not run the front-matter pipeline — it emits `---` as a thematic
-    // break. Those documents compare against the wrong oracle shape, so they
-    // are excluded from the gate and reported separately.
+    // break. OneMark deliberately renders the github.com table (the shape
+    // users see; flat-table and nested-pre paths are unit-tested in the
+    // renderer), so this comparison would pit a deliberate product behaviour
+    // against an oracle that cannot arbitrate it. Excluded from the gate and
+    // reported separately.
     if (source.startsWith('---\n')) {
       results.push({ id, equal: true, knownGap: 'frontmatter' });
-      console.log(`GAP  ${id} (frontmatter: API oracle renders an hr, not the table)`);
+      console.log(`GAP  ${id} (frontmatter: product renders the github.com table; API oracle cannot arbitrate)`);
       continue;
     }
     const ast = await engine.parse(source, GFM_OPTIONS);
-    const ours = renderToSafeHtml(ast, /** @type {any} */ ({ window: dom.window }));
+    // Pre-hydration safe output (onemark-7et.3): GitHub's goldens are the API
+    // oracle's response — inert `<math-renderer>` wrappers around raw LaTeX,
+    // hydrated client-side by MathJax. OneMark's comparable surface is its own
+    // inert placeholder span, before KaTeX hydration. Non-math documents are
+    // byte-identical either way; the viewer's forced options mirror
+    // renderToSafeHtml so nothing else shifts.
+    const unsafe = renderToUnsafeHtml(ast, {
+      urlPolicy: true,
+      headingAnchors: true,
+      softBreakAsBr: true,
+    });
+    const ours = sanitiseHtml(unsafe, { window: dom.window });
     const theirs = readFileSync(join(goldenDir, file), 'utf8');
     // Known gaps documented in PRD §7, detected in the rendered pair:
-    // - mentions: GitHub autolinks @user / #issue with repository context we
-    //   deliberately have none of ("documented, not a bug").
-    // - math: `$…$` delimiter heuristics differ; KaTeX hydration marks ours.
-    // - footnotes: our footnote DOM mirrors cmark's shape; GitHub uses its own
-    //   footnote pipeline (section/sr-only heading/hashed ids). P5 renders
-    //   GitHub's shape; until then the pair is a known gap, not a silent diff.
+    // - mentions: GitHub autolinks @user with repository context we
+    //   deliberately have none of ("documented, not a bug"). Footnotes,
+    //   math and issue links left the gap list in onemark-7et.3: the
+    //   renderer now emits GitHub's shapes (R29/R30 cover the residual
+    //   chrome), so the gate arbitrates them directly.
     const gaps = [];
     if (theirs.includes('user-mention') && !ours.includes('user-mention')) gaps.push('mentions');
-    // GitHub shortens autolinked issue URLs to `owner/repo#123` using
-    // repository context OneMark deliberately lacks (PRD §7 documented gap).
-    if (/>([\w.-]+)\/([\w.-]+)#\d+<\/a>/.test(theirs) && !/>([\w.-]+)\/([\w.-]+)#\d+<\/a>/.test(ours)) gaps.push('issue-links');
-    if (ours.includes('onemark-math') || ours.includes('katex')) gaps.push('math');
-    if (theirs.includes('data-footnotes') || theirs.includes('footnotes')) gaps.push('footnotes');
     if (gaps.length > 0) {
       results.push({ id, equal: true, knownGap: gaps.join('+') });
       console.log(`GAP  ${id} (${gaps.join(', ')})`);

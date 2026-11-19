@@ -270,3 +270,31 @@ describe('R21 companion — whitespace-only anchors', () => {
     expect(structuralDiff(normalize('<h1><a id="dev">\n</a>Development</h1>'), normalize('<h1>Development</h1>'))).toBe(true);
   });
 });
+
+describe('R29 — footnote anchor hash suffix', () => {
+  it('GitHub\'s per-document hash on fn/fnref names is chrome', () => {
+    const github = '<p><sup><a href="#user-content-fn-reddit-09808b19900a4fe631e430c590e6d202" data-footnote-ref>1</a></sup></p>';
+    const ours = '<p><sup><a href="#user-content-fn-reddit" data-footnote-ref>1</a></sup></p>';
+    expect(structuralDiff(normalize(github), normalize(ours))).toBe(true);
+  });
+
+  it('does not strip hash-like suffixes from ordinary anchors', () => {
+    const a = normalize('<a href="#section-09808b19900a4fe631e430c590e6d202">x</a>');
+    const b = normalize('<a href="#section">x</a>');
+    expect(structuralDiff(a, b)).toBe(false);
+  });
+});
+
+describe('R30 — math-renderer element', () => {
+  it('GitHub\'s inert math wrapper compares as the raw LaTeX text', () => {
+    const github = '<p><math-renderer class="js-inline-math" style="display: inline-block" data-run-id="58df">$\\gdef\\VERT{|}$</math-renderer></p>';
+    const ours = '<p><span>$\\gdef\\VERT{|}$</span></p>';
+    expect(structuralDiff(normalize(github), normalize(ours))).toBe(true);
+  });
+
+  it('different math content still differs', () => {
+    const github = normalize('<p><math-renderer class="js-inline-math">$a$</math-renderer></p>');
+    const ours = normalize('<p><span>$b$</span></p>');
+    expect(structuralDiff(github, ours)).toBe(false);
+  });
+});

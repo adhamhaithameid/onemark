@@ -186,7 +186,12 @@ pub fn render_to_html(source: &str, options: &ParseOptions) -> String {
     out
 }
 
-fn to_comrak_options(options: &ParseOptions) -> comrak::Options<'static> {
+/// The comrak option table for `options`. `#[doc(hidden)]`: this leaks the
+/// comrak type past the crate boundary on purpose, for the render-spike
+/// example (onemark-7et.1) to time parse and render as separate stages.
+/// Product callers stay on `parse` / `render_to_html` and never see comrak.
+#[doc(hidden)]
+pub fn to_comrak_options(options: &ParseOptions) -> comrak::Options<'static> {
     let Dialect::Gfm = options.dialect;
     let ext = options.extensions;
 
@@ -454,9 +459,22 @@ fn describe(value: &NodeValue) -> Described {
         }
 
         NodeValue::Math(m) => {
-            attrs.insert("display".into(), AttrValue::Bool(m.display_math));
-            attrs.insert("dollars".into(), AttrValue::Bool(m.dollar_math));
-            ("math", Some(m.literal.clone()))
+            // Math tokenisation must not swallow link syntax (onemark-7et.3).
+            // comrak's math attention pairs `$` signs before brackets resolve,
+            // so `[$x service](…/$x)` can produce a math span whose literal
+            // contains the `](` it consumed — GitHub renders the link and no
+            // math at all. Real LaTeX never contains `](`, so a dollar-math
+            // literal carrying it is a mis-tokenisation: demote it back to its
+            // raw source text. (Link recovery is comrak's inline precedence,
+            // tracked separately.)
+            if m.dollar_math && m.literal.contains("](") {
+                let fence = if m.display_math { "$$" } else { "$" };
+                ("text", Some(format!("{fence}{0}{fence}", m.literal)))
+            } else {
+                attrs.insert("display".into(), AttrValue::Bool(m.display_math));
+                attrs.insert("dollars".into(), AttrValue::Bool(m.dollar_math));
+                ("math", Some(m.literal.clone()))
+            }
         }
 
         NodeValue::MultilineBlockQuote(_) => ("block_quote", None),

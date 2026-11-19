@@ -2,7 +2,7 @@
 //! These assert on the AST contract, never on comrak internals — a parser swap
 //! (ADR-0002) must leave every one of these green.
 
-use onemark_engine::{parse, ParseOptions};
+use onemark_engine::{parse, MarkdownNode, ParseOptions};
 
 #[test]
 fn parses_an_atx_heading_into_the_ast_contract() {
@@ -78,4 +78,48 @@ fn exceeding_the_depth_limit_leaves_a_marker() {
         }
     }
     assert!(found, "a truncated subtree must be marked");
+}
+
+/// Math tokenisation must not swallow link syntax (onemark-7et.3).
+///
+/// In `[$http service](https://docs.angularjs.org/api/ng/service/$http)` the
+/// two `$` signs pair up *across* the `](`, so comrak's math attention emits a
+/// bogus math span that consumed the link — the paragraph renders as a stray
+/// `[` plus math instead of GitHub's link. (Found by the axios-readme golden
+/// when the document re-entered the M5 gate.) Real LaTeX essentially never
+/// contains `](`; a dollar-math literal that does is a mis-tokenisation, so
+/// the guard demotes it back to its raw source text. The link-recovery side
+/// (GitHub renders the whole thing as a link) is comrak's inline precedence
+/// and is tracked separately.
+#[test]
+fn dollar_math_that_swallowed_link_syntax_demotes_to_text() {
+    let doc = parse(
+        "see [$http service](https://docs.angularjs.org/api/ng/service/$http) now",
+        &ParseOptions::gfm(),
+    );
+
+    // Document-order walk (recursive, pre-order): the demoted span plus its
+    // sibling text nodes must reassemble the raw source line. The closing
+    // fence swallowed the second `$`, and `http) now` was always a sibling.
+    fn walk<'a>(node: &'a MarkdownNode, math: &mut usize, text: &mut String) {
+        if node.node_type == "math" {
+            *math += 1;
+        }
+        if node.node_type == "text" {
+            if let Some(literal) = node.literal.as_deref() {
+                text.push_str(literal);
+            }
+        }
+        for child in node.kids() {
+            walk(child, math, text);
+        }
+    }
+    let mut math_nodes = 0;
+    let mut text = String::new();
+    walk(&doc, &mut math_nodes, &mut text);
+    assert_eq!(math_nodes, 0, "no math node may survive link-syntax capture");
+    assert!(
+        text.contains("[$http service](https://docs.angularjs.org/api/ng/service/$http) now"),
+        "the assembled text must carry the raw source line, got: {text}"
+    );
 }

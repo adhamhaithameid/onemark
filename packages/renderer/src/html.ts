@@ -322,10 +322,14 @@ function render(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
     }
 
     case 'footnote_reference': {
+      // GitHub's footnote shape (onemark-7et.3): bare <sup>, the
+      // user-content-prefixed fn/fnref names, and the aria-describedby wire
+      // to the section's sr-only heading. Normalizer R29 covers the hash
+      // suffix GitHub stamps onto these names.
       const name = typeof attrs['name'] === 'string' ? attrs['name'] : '';
       const num = ctx.footnoteNumbers.get(name) ?? 1;
       out.lit(
-        `<sup class="footnote-ref"><a href="#fn-${escapeHref(name)}" id="fnref-${escapeHtml(name)}" data-footnote-ref>${num}</a></sup>`,
+        `<sup><a href="#user-content-fn-${escapeHref(name)}" id="user-content-fnref-${escapeHtml(name)}" data-footnote-ref aria-describedby="footnote-label">${num}</a></sup>`,
       );
       break;
     }
@@ -511,7 +515,19 @@ function render(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
       if (linkOk && ctx.options.urlPolicy) out.lit(' rel="noopener noreferrer"');
       if (title) out.lit(` title="${escapeHtml(title)}"`);
       out.lit('>');
-      renderChildren(node, ctx, ancestors);
+      // Issue-link policy (onemark-7et.3): github.com renders a bare autolinked
+      // issue or pull URL with its anchor text shortened to `owner/repo#N`.
+      // The reference is fully determined by the URL, so this needs no
+      // repository context — unlike a bare `#123`, which stays text (PRD §7
+      // documented gap). The shortening rides the urlPolicy gate, so the
+      // conformance suites keep the byte-exact spec output, whose autolink
+      // text is the URL itself.
+      const shortened = linkOk && ctx.options.urlPolicy ? shortIssueLink(url) : undefined;
+      if (shortened !== undefined && isBareUrlText(node, url)) {
+        out.lit(escapeHtml(shortened));
+      } else {
+        renderChildren(node, ctx, ancestors);
+      }
       out.lit('</a>');
       break;
     }
@@ -569,7 +585,11 @@ function renderFootnoteSection(definitions: MarkdownNode[], ctx: Ctx, ancestors:
   const { out } = ctx;
 
   out.cr();
-  out.lit('<section class="footnotes" data-footnotes>');
+  out.lit('<section data-footnotes class="footnotes">');
+  out.cr();
+  // GitHub stamps an invisible accessibility heading onto the section; the
+  // footnote references' aria-describedby points at its id.
+  out.lit('<h2 id="footnote-label" class="sr-only">Footnotes</h2>');
   out.cr();
   out.lit('<ol>');
   out.cr();
@@ -591,13 +611,16 @@ function renderFootnoteSection(definitions: MarkdownNode[], ctx: Ctx, ancestors:
     const index = ctx.footnoteNumbers.get(name) ?? position + 1;
 
     out.cr();
-    out.lit(`<li id="fn-${escapeHtml(name)}">`);
+    out.lit(`<li id="user-content-fn-${escapeHtml(name)}">`);
     out.cr();
 
     const kids = definition.children ?? [];
+    // GitHub's backref: user-content-prefixed target, the boolean backref
+    // marker, the numbered aria-label, and the class GitHub's CSS keys on —
+    // but no per-reference idx attribute, which is cmark-gfm's, not GitHub's.
     const backref =
-      ` <a href="#fnref-${escapeHref(name)}" class="footnote-backref" data-footnote-backref` +
-      ` data-footnote-backref-idx="${index}" aria-label="Back to reference ${index}">\u21a9</a>`;
+      ` <a href="#user-content-fnref-${escapeHref(name)}" data-footnote-backref` +
+      ` aria-label="Back to reference ${index}" class="data-footnote-backref">\u21a9</a>`;
 
     kids.forEach((child, i) => {
       const isLastParagraph = i === kids.length - 1 && child.type === 'paragraph';
@@ -625,6 +648,21 @@ function renderFootnoteSection(definitions: MarkdownNode[], ctx: Ctx, ancestors:
 
 function applyTagfilter(literal: string, ctx: Ctx): string {
   return ctx.options.tagfilter ? filterDisallowedTags(literal) : literal;
+}
+
+/** A GitHub issue or pull URL: the only forms the golden corpus observes. */
+const GITHUB_ISSUE_URL = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/(?:issues|pull)\/(\d+)$/;
+
+/** `owner/repo#N` for a GitHub issue/pull URL, else undefined. */
+function shortIssueLink(url: string): string | undefined {
+  const match = GITHUB_ISSUE_URL.exec(url);
+  return match ? `${match[1]}/${match[2]}#${match[3]}` : undefined;
+}
+
+/** A link whose only child is a text node equal to its own URL — the autolink shape. */
+function isBareUrlText(node: MarkdownNode, url: string): boolean {
+  const kids = node.children ?? [];
+  return kids.length === 1 && kids[0]?.type === 'text' && kids[0]?.literal === url;
 }
 
 /** Renders an AST to HTML. The output is **unsanitised** — see the module note. */
