@@ -34,3 +34,8 @@
 - Committed verified partial work: storage-v2 70bf576 (300 tests, tsc 0; g61.3/g61.6 NOT closed, A2 not finished, no report); app-shell 9f85e64 (89 tests, tsc 0, bundle 0.94/2.00 MB; 4mr.9/4mr.1 NOT closed).
 - NOT committed (failing): live-view B3 (editing.ts duplicate EditorView identifier, 3 failing tests); rust-render D2 (notes-perf-floor.test.ts 1 failing, docs/CI edits in progress).
 - Plan: one-shot resume at 00:33 on Nov 20; resume all four chats, then verify/commit.
+
+## 00:30 Nov 20 resume attempt
+- Clock 00:27: limit reset time reached. User replied "continue + run zcode on the rest".
+- ZCode window 6221 is held by another Claude session (CQD "Zcode multi-chat coordination", local_d3fb70ab, running). All computer-use calls refused. Decision: do not fight over the GUI or the shared quota; one-shot retry at 00:36.
+- Worktrees show uncommitted progress made by chats before/around the limit: storage-v2 (Tauri folder tree, g61.4/g61.9), app-shell, live-view (assets.ts, B3), rust-render (D2 docs/CI). Will verify and commit when gates pass.
