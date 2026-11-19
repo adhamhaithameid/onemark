@@ -9,6 +9,12 @@ export { assertSafeFileName } from './validate.js';
 export { parseTreePath, type ParsedPath } from './path.js';
 export { MemoryStorage } from './memory.js';
 export { OpfsStorage, openOpfsRoot, type OpfsDirectoryHandle, type OpfsFileHandle } from './opfs.js';
+export type { DirectoryPicker } from './fsa.js';
+export { FsaStorage, pickFsaDirectory } from './fsa.js';
+export type { WebStorageEnvironment, WebStorageFeatures } from './web.js';
+export { createOpfsTree, detectWebStorageFeatures, openFsaFolder } from './web.js';
+export type { DownloadDocument, DownloadUrl, FileSaver, ImportFile } from './web-import-export.js';
+export { downloadSaver, exportFile, importFiles } from './web-import-export.js';
 export type {
   Workspace,
   WorkspaceRoot,
@@ -37,6 +43,11 @@ export {
   WORKSPACE_SCHEMA_VERSION,
 } from './workspace-idb.js';
 export { DesktopWorkspaceStore } from './workspace-desktop.js';
+export type { LibraryEntry, LibraryStore, LibraryStoreOptions } from './library.js';
+export { DEFAULT_RECENT_LIMIT, LibraryStoreBase } from './library.js';
+export { InMemoryLibraryStore } from './library-memory.js';
+export type { LibraryIdbOptions } from './library-idb.js';
+export { IdbLibraryStore, LIBRARY_DB_NAME, LIBRARY_SCHEMA_VERSION } from './library-idb.js';
 export {
   WatchCore,
   isIgnoredWatchEvent,

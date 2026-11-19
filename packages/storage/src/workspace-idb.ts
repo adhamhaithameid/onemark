@@ -181,13 +181,23 @@ export class IdbWorkspaceStore implements WorkspaceStore {
   }
 }
 
-async function openDatabase(factory: IdbFactory, name: string): Promise<IdbDatabase> {
+/**
+ * Opens one app-data database, creating the object store on a fresh install.
+ * Shared by the workspace store (g61.2) and the library store (g61.3); both
+ * key rows by an `id` string. Defaults keep the workspace-store behaviour.
+ */
+export async function openDatabase(
+  factory: IdbFactory,
+  name: string,
+  version: number = WORKSPACE_SCHEMA_VERSION,
+  objectStore: string = WORKSPACE_OBJECT_STORE,
+): Promise<IdbDatabase> {
   return new Promise<IdbDatabase>((resolve, reject) => {
-    const request = factory.open(name, WORKSPACE_SCHEMA_VERSION);
+    const request = factory.open(name, version);
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (db && !db.objectStoreNames.contains(WORKSPACE_OBJECT_STORE)) {
-        db.createObjectStore(WORKSPACE_OBJECT_STORE, { keyPath: 'id' });
+      if (db && !db.objectStoreNames.contains(objectStore)) {
+        db.createObjectStore(objectStore, { keyPath: 'id' });
       }
     };
     request.onsuccess = () => {
@@ -198,7 +208,7 @@ async function openDatabase(factory: IdbFactory, name: string): Promise<IdbDatab
   });
 }
 
-function request<T>(r: IdbRequest): Promise<T> {
+export function request<T>(r: IdbRequest): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     r.onsuccess = () => resolve(r.result as T);
     r.onerror = () => reject(asError(r.error, 'IndexedDB request failed'));

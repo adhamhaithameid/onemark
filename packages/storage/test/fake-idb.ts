@@ -92,7 +92,17 @@ class FakeTransaction implements IdbTransaction {
   error: unknown = null;
   private commitScheduled = false;
 
-  constructor(private readonly stores: Map<string, Map<string, unknown>>) {}
+  constructor(private readonly stores: Map<string, Map<string, unknown>>) {
+    // Real IDB auto-commits a transaction that returns to the event loop with
+    // no pending requests. Requests settle in microtasks, so an adapter that
+    // issues them synchronously always wins this race; a zero-request
+    // transaction commits here (the library store's no-op surgeries do this).
+    setTimeout(() => {
+      if (this.commitScheduled) return;
+      this.commitScheduled = true;
+      this.oncomplete?.(null);
+    }, 0);
+  }
 
   objectStore(name: string): IdbObjectStore {
     const data = this.stores.get(name);

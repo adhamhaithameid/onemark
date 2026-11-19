@@ -37,6 +37,27 @@ _Avoid_: Bookmark, path (a handle is not a path)
 The app-data persistence for the workspace list. Never localStorage.
 _Avoid_: Settings, prefs
 
+**Favourite**:
+A bookmark on a file in a workspace, shown in the library's Favourites
+section, oldest favourite first (ADR-0028). Lives in app data, never in the
+user's folder.
+_Avoid_: Star, like
+
+**Pin**:
+A marker that sticks a file to the top of its folder listing in the tree.
+Independent of favourite: one file can carry both.
+_Avoid_: Freeze, tack
+
+**Recent**:
+A file opened at least once, listed most-recently-opened first and capped at
+50 entries per workspace (ADR-0028).
+_Avoid_: History
+
+**Library store**:
+The app-data persistence for favourites, pins, and recents — one entry per
+(workspace id, path), following in-app renames and moves (ADR-0028).
+_Avoid_: Metadata DB, sidecar (there are no sidecars)
+
 **Tab**:
 One open document in the Notes shell, with a dirty marker. Distinct from a
 workspace.
@@ -67,6 +88,18 @@ _Avoid_: Node, item
 One coalesced set of tree changes, delivered after a burst of file events
 goes quiet. The unit a consumer applies to update the tree and the tabs.
 _Avoid_: Event stream, tick
+
+**App tree**:
+The OPFS sandbox tree the app owns on every browser (`OpfsStorage`). Restored
+across launches; the import/export route into and out of it is the Safari
+fallback (ADR-0007, g61.6).
+_Avoid_: Internal storage, cache
+
+**Picked folder**:
+A real folder the user chose through the File System Access API on Chromium
+(`FsaStorage`). Browsers without the picker show import/export instead;
+nothing sniffs the platform — the UI branches on features.
+_Avoid_: Mounted folder, local folder
 
 ### Document pipeline
 
