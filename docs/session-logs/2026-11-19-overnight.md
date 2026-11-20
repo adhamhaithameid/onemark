@@ -72,3 +72,8 @@
 - Decision: do NOT switch plan or upgrade (account/billing change, user's call). Do NOT silently fall back to non-GLM work for implementation (user instruction: all work by GLM). Cancelled recurring check-in; one-shot resume at 2026-11-25 18:05.
 - Interim (allowed, read-only/coordinator): merge-planning and verification only.
 - Open decision for the user: (a) wait until Nov 25, (b) buy/switch ZCode Coding Plan, (c) let Claude subagents finish remaining beads.
+
+## Merge plan (read-only analysis, 03:15 Nov 20; nothing merged)
+Branches vs master (commits ahead / files): storage-v2 4/39, live-view 3/27, rust-render 12/43, app-shell 3/13, ci-gates 1/37.
+Pairwise overlapping files: app-shell x live-view 6 (index.html, package.json, main.ts, styles.css, workspace.ts, ...) = hardest; ci-gates x rust-render 5 (renderer html.ts/index.ts, threat-model.md, wasm Cargo.toml); ci-gates x storage-v2 3 (src-tauri Cargo.toml/lock/lib.rs); ci-gates x live-view 3; live-view x rust-render 2 (workspace.ts, renderer index.ts); app-shell x ci-gates 2 (main.ts, pnpm-lock); app-shell x rust-render 1 (workspace.ts); storage-v2 x live-view/rust-render/app-shell 0 (before A3's uncommitted main.ts changes).
+Suggested order: ci-gates -> rust-render -> storage-v2 -> live-view -> app-shell, regenerate pnpm-lock last, renumber ADRs (0028..0032 collisions), rerun all gates after each merge. Do it on a new local branch `integration/v2`, local only.
