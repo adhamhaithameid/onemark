@@ -8,8 +8,11 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+# crates.io cannot resolve the SPDX expression `LicenseRef-PolyForm-Noncommercial-1.0.0`,
+# so the published crates point at the license file instead (onemark-7et.5).
+license-file = "LICENSE.md"
 repository = "https://github.com/adhamhaithameid/onemark"
+readme = "README.md"
 
 [workspace.dependencies]
 comrak = { version = "0.49", default-features = false }

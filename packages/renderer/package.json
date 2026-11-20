@@ -1,7 +1,6 @@
 {
   "name": "@onemark/renderer",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "license": "LicenseRef-PolyForm-Noncommercial-1.0.0",
   "main": "./src/index.ts",
@@ -36,5 +35,20 @@
     "pngjs": "^7.0.0",
     "typescript": "^5.7.3",
     "vitest": "^3.0.5"
+  },
+  "description": "GitHub-exact Markdown renderer: semantic HTML from the engine AST, DOMPurify-sanitised, Shiki/KaTeX/Mermaid bundled offline.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adhamhaithameid/onemark.git",
+    "directory": "packages/renderer"
+  },
+  "files": [
+    "src",
+    "css",
+    "LICENSE.md",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

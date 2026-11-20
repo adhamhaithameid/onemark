@@ -101,7 +101,7 @@ fn dollar_math_demotes_when_recovery_is_absent() {
     // Document-order walk (recursive, pre-order). With recovery active the
     // text inside the recovered link counts too, so the assembled text must
     // contain GitHub's link TEXT — the raw `](` syntax must never leak.
-    fn walk<'a>(node: &'a MarkdownNode, math: &mut usize, text: &mut String) {
+    fn walk(node: &MarkdownNode, math: &mut usize, text: &mut String) {
         if node.node_type == "math" {
             *math += 1;
         }
@@ -117,7 +117,10 @@ fn dollar_math_demotes_when_recovery_is_absent() {
     let mut math_nodes = 0;
     let mut text = String::new();
     walk(&doc, &mut math_nodes, &mut text);
-    assert_eq!(math_nodes, 0, "no math node may survive link-syntax capture");
+    assert_eq!(
+        math_nodes, 0,
+        "no math node may survive link-syntax capture"
+    );
     assert!(
         !text.contains("]("),
         "raw link syntax must never leak into text, got: {text}"

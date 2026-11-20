@@ -3,7 +3,7 @@ name = "onemark-wasm"
 description = "wasm-bindgen boundary for onemark-engine (tech spec §5)."
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 
 [lib]

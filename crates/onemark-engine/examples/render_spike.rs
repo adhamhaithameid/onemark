@@ -70,7 +70,8 @@ fn main() {
             let root = parse_document(&arena, &source, &comrak_options);
             let t1 = Instant::now();
             let mut out = String::new();
-            format_html(root, &comrak_options, &mut out).expect("formatting into a String cannot fail");
+            format_html(root, &comrak_options, &mut out)
+                .expect("formatting into a String cannot fail");
             let t2 = Instant::now();
             let cleaned = cleaner.clean(&out).to_string();
             let t3 = Instant::now();
@@ -121,27 +122,91 @@ fn spike_sanitiser() -> ammonia::Builder<'static> {
     let mut b = ammonia::Builder::default();
     b.tags(HashSet::from([
         // structure
-        "p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "hr", "br", "div", "section", "span",
+        "p",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "blockquote",
+        "hr",
+        "br",
+        "div",
+        "section",
+        "span",
         // lists
-        "ul", "ol", "li", "dl", "dt", "dd",
+        "ul",
+        "ol",
+        "li",
+        "dl",
+        "dt",
+        "dd",
         // code
-        "pre", "code", "kbd", "samp", "var",
+        "pre",
+        "code",
+        "kbd",
+        "samp",
+        "var",
         // tables
-        "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col",
+        "table",
+        "thead",
+        "tbody",
+        "tfoot",
+        "tr",
+        "th",
+        "td",
+        "caption",
+        "colgroup",
+        "col",
         // inline
-        "a", "em", "strong", "del", "ins", "sub", "sup", "b", "i", "u", "s", "mark", "small",
-        "abbr", "q", "cite", "time",
+        "a",
+        "em",
+        "strong",
+        "del",
+        "ins",
+        "sub",
+        "sup",
+        "b",
+        "i",
+        "u",
+        "s",
+        "mark",
+        "small",
+        "abbr",
+        "q",
+        "cite",
+        "time",
         // media: remote images are the sole permitted network use (PRD §5.3)
-        "img", "figure", "figcaption",
+        "img",
+        "figure",
+        "figcaption",
         // disclosure
-        "details", "summary",
+        "details",
+        "summary",
         // task list checkboxes
         "input",
     ]));
     b.generic_attributes(HashSet::from([
-        "alt", "title", "align", "class", "id", "lang", "dir", "colspan", "rowspan", "width",
-        "height", "start", "reversed", "value", "open", "aria-label", "aria-hidden",
-        "aria-describedby", "role",
+        "alt",
+        "title",
+        "align",
+        "class",
+        "id",
+        "lang",
+        "dir",
+        "colspan",
+        "rowspan",
+        "width",
+        "height",
+        "start",
+        "reversed",
+        "value",
+        "open",
+        "aria-label",
+        "aria-hidden",
+        "aria-describedby",
+        "role",
     ]));
     b.tag_attributes(HashMap::from([
         ("a", HashSet::from(["href"])),
