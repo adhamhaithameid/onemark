@@ -12,7 +12,12 @@ import { createSyntaxHighlighter, type SyntaxHighlighter } from '@onemark/render
 import { MemoryStorage } from '@onemark/storage';
 
 import { createWorkspace, type Workspace } from '../../src/workspace.js';
-import { mountNotesShell, NOTES_SESSION_KEY, type NotesShellHandle } from '../../src/shell/notes-shell.js';
+import {
+  mountNotesShell,
+  NOTES_SESSION_KEY,
+  type NotesShellHandle,
+  type PaletteCommand,
+} from '../../src/shell/notes-shell.js';
 import type { KV } from '../../src/shell/mode.js';
 
 let engine: MarkdownEngine;
@@ -32,14 +37,27 @@ function memoryKV(): KV {
   };
 }
 
-async function makeShell(storage = new MemoryStorage(), kv = memoryKV()) {
+async function makeShell(
+  storage = new MemoryStorage(),
+  kv = memoryKV(),
+  opts?: { storageDegraded?: boolean },
+) {
   document.body.replaceChildren();
   const container = document.createElement('div');
   const root = document.createElement('div');
   document.body.append(root, container);
   const ws = createWorkspace({ engine, container, storage, highlighter, debounceMs: 0 });
   const onSwitchMode = vi.fn();
-  const handle = await mountNotesShell({ workspace: ws, storage, root, kv, onSwitchMode });
+  const handle = await mountNotesShell({
+    workspace: ws,
+    storage,
+    root,
+    kv,
+    onSwitchMode,
+    engine,
+    outlineDebounceMs: 0,
+    ...(opts?.storageDegraded === undefined ? {} : { storageDegraded: opts.storageDegraded }),
+  });
   return { ws, storage, kv, handle, onSwitchMode, root };
 }
 
@@ -180,5 +198,275 @@ describe('tab session persistence (onemark-4mr.3)', () => {
     expect(ws.tabs().length).toBeGreaterThanOrEqual(1);
     handle.destroy();
     ws.destroy();
+  });
+});
+
+describe('storage fallback guard (onemark-4mr.11)', () => {  it('shows a visible notice when storage is degraded', async () => {
+    const { handle, ws } = await makeShell(new MemoryStorage(), memoryKV(), {
+      storageDegraded: true,
+    });
+    const notice = document.querySelector('.om-storage-notice') as HTMLElement;
+    expect(notice).toBeTruthy();
+    expect(notice.hidden).toBe(false);
+    expect(notice.textContent).toContain('memory');
+    handle.destroy();
+    ws.destroy();
+  });
+
+  it('shows no notice when storage is healthy', async () => {
+    const { handle, ws } = await makeShell();
+    expect(document.querySelector('.om-storage-notice')).toBeNull();
+    handle.destroy();
+    ws.destroy();
+  });
+
+  it('refuses to overwrite the saved session while degraded', async () => {
+    const kv = memoryKV();
+    const saved = JSON.stringify([{ name: 'keep.md', path: 'keep.md' }]);
+    kv.setItem(NOTES_SESSION_KEY, saved);
+    const storage = new MemoryStorage();
+    const seeded = await storage.put({ name: 'scratch.md', content: 'x' });
+    const { ws, handle } = await makeShell(storage, kv, { storageDegraded: true });
+
+    // Structural changes normally persist; degraded, they must not touch the
+    // saved session (an empty fallback store would wipe it with []).
+    await ws.openInTab(seeded.ref);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(kv.getItem(NOTES_SESSION_KEY)).toBe(saved);
+    handle.destroy();
+    ws.destroy();
+  });
+});
+
+describe('command palette (onemark-4mr.4)', () => {
+  function commands(): PaletteCommand[] {
+    const save = vi.fn();
+    const theme = vi.fn();
+    return [
+      { id: 'save', label: 'Save document', run: save },
+      { id: 'theme', label: 'Toggle theme', run: theme },
+    ];
+  }
+
+  async function makeShellWithCommands() {
+    const shell = await makeShell();
+    const cmds = commands();
+    // Remount with commands: cheap because mount is idempotent per root.
+    shell.handle.destroy();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const handle = await mountNotesShell({
+      workspace: shell.ws,
+      storage: shell.storage,
+      root,
+      kv: shell.kv,
+      onSwitchMode: shell.onSwitchMode,
+      engine,
+      outlineDebounceMs: 0,
+      commands: cmds,
+    });
+    return { ...shell, handle, root, cmds };
+  }
+
+  it('opens a commands-only palette on Ctrl+Shift+P and runs a command', async () => {
+    const { handle, ws, root, cmds } = await makeShellWithCommands();
+    await handle.refreshLibrary();
+
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, shiftKey: true, bubbles: true }),
+    );
+    const palette = document.querySelector('.om-palette') as HTMLElement;
+    expect(palette.hidden).toBe(false);
+
+    const labels = [...document.querySelectorAll('.om-palette-item')].map((el) => el.textContent);
+    expect(labels).toContain('Save document');
+    expect(labels).toContain('Toggle theme');
+    // Commands mode does not list library files.
+    expect(labels).not.toContain('idea.md');
+
+    const saveRow = [...document.querySelectorAll('.om-palette-item')].find(
+      (el) => el.textContent === 'Save document',
+    ) as HTMLButtonElement;
+    saveRow.click();
+    expect(cmds[0]!.run).toHaveBeenCalledTimes(1);
+    expect((document.querySelector('.om-palette') as HTMLElement).hidden).toBe(true);
+    handle.destroy();
+    ws.destroy();
+    root.remove();
+  });
+
+  it('filters commands by label and switches modes while open', async () => {
+    const { handle, ws, root } = await makeShellWithCommands();
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, shiftKey: true, bubbles: true }),
+    );
+    const input = document.querySelector('.om-palette-input') as HTMLInputElement;
+    input.value = 'theme';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const labels = [...document.querySelectorAll('.om-palette-item')].map((el) => el.textContent);
+    expect(labels).toContain('Toggle theme');
+    expect(labels).not.toContain('Save document');
+
+    // Cmd+P while the commands palette is open switches to the files view
+    // instead of closing it.
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'p', metaKey: true, bubbles: true }),
+    );
+    const after = [...document.querySelectorAll('.om-palette-item')].map((el) => el.textContent);
+    expect(after.join('\n')).toContain('Switch to Viewer mode');
+    expect((document.querySelector('.om-palette') as HTMLElement).hidden).toBe(false);
+    handle.destroy();
+    ws.destroy();
+    root.remove();
+  });
+
+  it('keeps Cmd+P toggle-close behaviour when no palette is open', async () => {
+    const { handle, ws, root } = await makeShellWithCommands();
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'p', metaKey: true, bubbles: true }),
+    );
+    expect((document.querySelector('.om-palette') as HTMLElement).hidden).toBe(false);
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'p', metaKey: true, bubbles: true }),
+    );
+    expect((document.querySelector('.om-palette') as HTMLElement).hidden).toBe(true);
+    handle.destroy();
+    ws.destroy();
+    root.remove();
+  });
+});
+
+describe('outline, word count, reading time (onemark-4mr.6)', () => {
+  const DOC = ['# Alpha', '', 'intro para', '', '## Beta', '', 'more text here', ''].join('\n');
+
+  async function makeShellWithDoc(text: string) {
+    const storage = new MemoryStorage();
+    const seeded = await storage.put({ name: 'doc.md', content: text });
+    const shell = await makeShell(storage);
+    await shell.ws.openInTab(seeded.ref);
+    await settle();
+    return shell;
+  }
+
+  it('lists AST headings with their level, text and line', async () => {
+    const { handle, ws } = await makeShellWithDoc(DOC);
+    const items = [...document.querySelectorAll('.om-outline-item')] as HTMLButtonElement[];
+    expect(items.map((el) => el.textContent)).toEqual(['Alpha', 'Beta']);
+    expect(items.map((el) => el.dataset['line'])).toEqual(['1', '5']);
+    expect(items[0]!.classList.contains('om-outline-item--l1')).toBe(true);
+    expect(items[1]!.classList.contains('om-outline-item--l2')).toBe(true);
+    handle.destroy();
+    ws.destroy();
+  });
+
+  it('moves the editor caret to the heading line when clicked', async () => {
+    const { handle, ws } = await makeShellWithDoc(DOC);
+    const items = [...document.querySelectorAll('.om-outline-item')] as HTMLButtonElement[];
+    items[1]!.click();
+    const active = ws.tabs().find((t) => t.active)!.id;
+    expect(ws.tabState(active)!.selectionAnchor).toBe(DOC.indexOf('## Beta'));
+    handle.destroy();
+    ws.destroy();
+  });
+
+  it('scrolls the preview to the matching heading when clicked', async () => {
+    const { handle, ws } = await makeShellWithDoc(DOC);
+    const scrolled: HTMLElement[] = [];
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement): void {
+      scrolled.push(this);
+    };
+    try {
+      const items = [...document.querySelectorAll('.om-outline-item')] as HTMLButtonElement[];
+      items[1]!.click();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
+    const target = scrolled[0];
+    expect(target?.tagName).toBe('H2');
+    expect(target?.textContent).toBe('Beta');
+    handle.destroy();
+    ws.destroy();
+  });
+
+  it('shows word count, char count and reading time for the active tab', async () => {
+    const { handle, ws } = await makeShellWithDoc('one two three\n');
+    const bar = document.querySelector('.om-statusbar') as HTMLElement;
+    expect(bar.textContent).toContain('3 words');
+    expect(bar.textContent).toContain('14 chars');
+    expect(bar.textContent).toContain('1 min read');
+    handle.destroy();
+    ws.destroy();
+  });
+});
+
+describe('settings panel (onemark-4mr.7)', () => {
+  async function makeShellWithSettings() {
+    const shell = await makeShell();
+    const onSettingsChange = vi.fn();
+    shell.handle.destroy();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const handle = await mountNotesShell({
+      workspace: shell.ws,
+      storage: shell.storage,
+      root,
+      kv: shell.kv,
+      onSwitchMode: shell.onSwitchMode,
+      engine,
+      outlineDebounceMs: 0,
+      onSettingsChange,
+    });
+    return { ...shell, handle, root, onSettingsChange };
+  }
+
+  it('opens a panel showing the current settings', async () => {
+    const { handle, ws, root } = await makeShellWithSettings();
+    handle.openSettings();
+    const panel = document.querySelector('.om-settings') as HTMLElement;
+    expect(panel.hidden).toBe(false);
+    const theme = document.querySelector('input[name="om-setting-theme"]:checked') as HTMLInputElement;
+    expect(theme.value).toBe('system');
+    const spell = document.querySelector('input[name="om-setting-spellcheck"]') as HTMLInputElement;
+    expect(spell.checked).toBe(false);
+    handle.destroy();
+    ws.destroy();
+    root.remove();
+  });
+
+  it('persists a change and reports it to the entry', async () => {
+    const { handle, ws, root, kv, onSettingsChange } = await makeShellWithSettings();
+    handle.openSettings();
+    const spell = document.querySelector('input[name="om-setting-spellcheck"]') as HTMLInputElement;
+    spell.checked = true;
+    spell.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(JSON.parse(kv.getItem('onemark.settings') as string)).toMatchObject({
+      spellcheck: true,
+    });
+    expect(onSettingsChange).toHaveBeenCalledWith({ spellcheck: true });
+
+    const dark = document.querySelector(
+      'input[name="om-setting-theme"][value="dark"]',
+    ) as HTMLInputElement;
+    dark.checked = true;
+    dark.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(onSettingsChange).toHaveBeenCalledWith({ theme: 'dark' });
+    expect(JSON.parse(kv.getItem('onemark.settings') as string)).toMatchObject({
+      spellcheck: true,
+      theme: 'dark',
+    });
+    handle.destroy();
+    ws.destroy();
+    root.remove();
+  });
+
+  it('closes on Escape', async () => {
+    const { handle, ws, root } = await makeShellWithSettings();
+    handle.openSettings();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect((document.querySelector('.om-settings') as HTMLElement).hidden).toBe(true);
+    handle.destroy();
+    ws.destroy();
+    root.remove();
   });
 });

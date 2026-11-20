@@ -30,6 +30,15 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Notes adds a status-bar row (onemark-4mr.6); Viewer keeps the two-row grid. */
+body[data-mode='notes'] {
+  grid-template:
+    'toolbar toolbar' auto
+    'sidebar app' 1fr
+    'statusbar statusbar' auto
+    / auto 1fr;
+}
+
 :focus-visible {
   outline: var(--om-focus-ring-width) solid var(--om-focus-ring);
   outline-offset: var(--om-focus-ring-offset);
@@ -308,6 +317,177 @@ body {
   font-size: var(--om-font-size-sm);
   line-height: var(--om-line-height-md);
   color: var(--om-text-muted);
+}
+
+/* onemark-4mr.11: the degraded-storage notice. Warning semantics from the
+   token sheet, so it reads as a state, not an error wall. */
+.om-storage-notice {
+  margin: 0 var(--om-space-2) var(--om-space-2);
+  padding: var(--om-space-2) var(--om-space-3);
+  border: var(--om-border-width-thin) solid var(--om-warning-border);
+  border-radius: var(--om-radius-md);
+  background: var(--om-warning-bg);
+  color: var(--om-warning-text);
+  font-size: var(--om-font-size-xs);
+  line-height: var(--om-line-height-sm);
+}
+
+/* ── Outline (onemark-4mr.6) — sidebar section under the library ──────── */
+.om-outline-list {
+  flex: none;
+  max-height: 40%;
+  overflow-y: auto;
+  padding: 0 var(--om-space-2) var(--om-space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.om-outline-item {
+  display: flex;
+  align-items: center;
+  height: var(--om-control-sm);
+  border: none;
+  border-radius: var(--om-radius-sm);
+  background: transparent;
+  color: var(--om-text-muted);
+  font:
+    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: var(--om-transition-colors);
+}
+
+.om-outline-item:hover {
+  background: var(--om-surface-raised);
+  color: var(--om-text);
+}
+
+.om-outline-item--l1 {
+  padding-left: var(--om-space-2);
+  font-weight: var(--om-weight-medium);
+  color: var(--om-text);
+}
+
+.om-outline-item--l2 {
+  padding-left: var(--om-space-4);
+}
+
+.om-outline-item--l3 {
+  padding-left: var(--om-space-6);
+}
+
+.om-outline-item--l4,
+.om-outline-item--l5,
+.om-outline-item--l6 {
+  padding-left: var(--om-space-8);
+}
+
+/* ── Status bar (onemark-4mr.6) — Notes-only app chrome ───────────────── */
+.om-statusbar {
+  display: none;
+}
+
+[data-mode='notes'] .om-statusbar {
+  grid-area: statusbar;
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-4);
+  padding: var(--om-space-1) var(--om-space-4);
+  background: var(--om-surface);
+  border-top: var(--om-border-width-thin) solid var(--om-border);
+  font-size: var(--om-font-size-xs);
+  line-height: var(--om-line-height-xs);
+  color: var(--om-text-muted);
+}
+
+/* ── Settings panel (onemark-4mr.7) — same family as the palette ──────── */
+.om-settings {
+  position: fixed;
+  top: 12vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, calc(100vw - 32px));
+  z-index: var(--om-z-modal);
+  background: var(--om-surface-raised);
+  border: var(--om-border-width-thin) solid var(--om-border);
+  border-radius: var(--om-radius-lg);
+  box-shadow: var(--om-shadow-lg);
+  padding: var(--om-space-4) var(--om-space-5);
+}
+
+.om-settings-title {
+  font-size: var(--om-font-size-md);
+  font-weight: var(--om-weight-semibold);
+  margin-bottom: var(--om-space-3);
+}
+
+.om-settings-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--om-space-3);
+  padding: var(--om-space-2) 0;
+  border-bottom: var(--om-border-width-thin) solid var(--om-border);
+}
+
+.om-settings-row:last-child {
+  border-bottom: none;
+}
+
+.om-settings-label {
+  width: 110px;
+  flex: none;
+  font-size: var(--om-font-size-sm);
+  color: var(--om-text-muted);
+}
+
+.om-settings-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--om-space-2) var(--om-space-4);
+}
+
+.om-settings-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--om-space-2);
+  font-size: var(--om-font-size-sm);
+  color: var(--om-text);
+  cursor: pointer;
+}
+
+/* Settings entry point: Notes chrome only (ADR-0025 metadata rule). */
+.onemark-toolbar button#settings-button {
+  display: none;
+}
+
+[data-mode='notes'] .onemark-toolbar button#settings-button {
+  display: inline-flex;
+}
+
+/* ── Editor font + width settings (onemark-4mr.7) — body-dataset keyed ── */
+body[data-editor-font='serif'] .onemark-editor-pane .cm-content,
+body[data-editor-font='serif'] .onemark-preview-pane {
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+body[data-editor-font='mono'] .onemark-editor-pane .cm-content,
+body[data-editor-font='mono'] .onemark-preview-pane {
+  font-family: var(--om-font-mono);
+}
+
+body[data-editor-width='comfortable'] .onemark-editor-pane .cm-content {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+body[data-editor-width='comfortable'] .onemark-preview-pane > * {
+  max-width: 800px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 /* ── Quick-open palette ───────────────────────────────────────────────── */

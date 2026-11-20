@@ -217,3 +217,21 @@ describe('tab model (onemark-4mr.3)', () => {
     expect(document.querySelector('.cm-editor')).toBeNull();
   });
 });
+
+describe('spellcheck setting (onemark-4mr.7)', () => {
+  it('applies the spellcheck attribute to every tab view, present and future', async () => {
+    const { ws, storage } = await makeWorkspace();
+    ws.setSpellcheck(true);
+    for (const el of document.querySelectorAll('.cm-content')) {
+      expect(el.getAttribute('spellcheck')).toBe('true');
+    }
+    const a = await storage.put({ name: 's.md', content: 'x' });
+    await ws.openInTab(a.ref);
+    expect(document.querySelectorAll('.cm-content[spellcheck="true"]').length).toBe(
+      document.querySelectorAll('.cm-content').length,
+    );
+    ws.setSpellcheck(false);
+    expect(document.querySelector('.cm-content')?.getAttribute('spellcheck')).toBe('false');
+    ws.destroy();
+  });
+});

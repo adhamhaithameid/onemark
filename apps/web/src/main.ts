@@ -17,7 +17,8 @@ import {
   type AppMode,
   type KV,
 } from './shell/mode.js';
-import type { NotesShellHandle } from './shell/notes-shell.js';
+import { loadSettings, type Settings } from './shell/settings.js';
+import type { NotesShellHandle, PaletteCommand } from './shell/notes-shell.js';
 
 const THEME_CYCLE: ThemeChoice[] = ['system', 'light', 'dark'];
 
@@ -35,7 +36,7 @@ const kv: KV = {
   },
 };
 
-async function pickStorage(): Promise<StorageProvider> {
+async function pickStorage(): Promise<{ storage: StorageProvider; degraded: boolean }> {
   if (IN_TAURI) {
     // Desktop shell: a real folder on disk (tasks 2.3–2.4). The Tauri plugin
     // APIs are dynamically imported so the web build never pulls them.
@@ -66,19 +67,21 @@ async function pickStorage(): Promise<StorageProvider> {
       kvGet: async (key) => kv.getItem(key),
       kvSet: async (key, value) => kv.setItem(key, value),
     };
-    return new TauriFolderStorage(adapter);
+    return { storage: new TauriFolderStorage(adapter), degraded: false };
   }
   try {
-    return new OpfsStorage(await openOpfsRoot());
+    return { storage: new OpfsStorage(await openOpfsRoot()), degraded: false };
   } catch {
-    // No OPFS (non-secure context, old browser): memory keeps the app usable
-    // for the session; persistence returns with a fallback store if ever needed.
-    return new MemoryStorage();
+    // No OPFS (non-secure context, old browser, transient Quota failure):
+    // memory keeps the app usable for the session. onemark-4mr.11: the
+    // fallback is reported, and the Notes shell refuses to overwrite the
+    // saved tab session from an empty store.
+    return { storage: new MemoryStorage(), degraded: true };
   }
 }
 
 async function boot(): Promise<void> {
-  const [engine, highlighter, storage] = await Promise.all([
+  const [engine, highlighter, picked] = await Promise.all([
     startWorkerEngine(() =>
       new Worker(new URL('./parse.worker.ts', import.meta.url), { type: 'module' }),
     ),
@@ -86,6 +89,7 @@ async function boot(): Promise<void> {
     pickStorage(),
     loadWebEngine().catch(() => undefined), // warm the direct build for worker fallback
   ]);
+  const { storage, degraded: storageDegraded } = picked;
 
   const container = document.getElementById('app') as HTMLElement;
 
@@ -135,11 +139,17 @@ async function boot(): Promise<void> {
     document.head.appendChild(style);
   }
 
-  workspace.setTheme('system');
-  onSystemThemeChange(() => {
-    const current = (document.getElementById('theme-button')?.dataset['choice'] as ThemeChoice) ?? 'system';
-    applyTheme(document, current, matchMedia('(prefers-color-scheme: dark)').matches);
-  });
+  // ── Settings (onemark-4mr.7): loaded once at boot, applied, and re-applied
+  // on every change from the Notes settings panel. ────────────────────────
+  const settings = loadSettings(kv);
+  function applySettings(current: Settings): void {
+    document.body.dataset['editorFont'] = current.editorFont;
+    document.body.dataset['editorWidth'] = current.editorWidth;
+    workspace.setSpellcheck(current.spellcheck);
+    themeButton.dataset['choice'] = current.theme;
+    themeButton.textContent = `Theme: ${current.theme}`;
+    workspace.setTheme(current.theme);
+  }
 
   document.getElementById('save-button')?.addEventListener('click', () => void workspace.save());
   const themeButton = document.getElementById('theme-button') as HTMLButtonElement;
@@ -151,15 +161,52 @@ async function boot(): Promise<void> {
     themeButton.textContent = `Theme: ${choice}`;
     workspace.setTheme(choice);
   });
-  themeButton.dataset['choice'] = 'system';
+  themeButton.dataset['choice'] = settings.theme;
+  applySettings(settings);
+  onSystemThemeChange(() => {
+    const current = (document.getElementById('theme-button')?.dataset['choice'] as ThemeChoice) ?? 'system';
+    applyTheme(document, current, matchMedia('(prefers-color-scheme: dark)').matches);
+  });
+
+  // ── Command palette actions (onemark-4mr.4): the toolbar's menu, one
+  // entry each, so every action is reachable from the keyboard. ──────────
+  function paletteCommands(): PaletteCommand[] {
+    const list: PaletteCommand[] = [
+      { id: 'save', label: 'Save document', run: () => void workspace.save() },
+      { id: 'theme', label: 'Toggle theme', run: () => themeButton.click() },
+      { id: 'new-tab', label: 'New tab', run: () => workspace.newTab() },
+      {
+        id: 'library',
+        label: 'Toggle library sidebar',
+        run: () => document.body.classList.toggle('om-sidebar-open'),
+      },
+      { id: 'pane-source', label: 'Show source pane', run: () => setPane('split') },
+      { id: 'pane-preview', label: 'Show preview pane', run: () => setPane('preview') },
+    ];
+    if (storage.capabilities.canOpenFolder) {
+      list.push({
+        id: 'open-folder',
+        label: 'Open folder…',
+        run: () => (storage as TauriFolderStorage).openFolder(),
+      });
+    }
+    return list;
+  }
 
   // ── Mode architecture (onemark-4mr.9 + 4mr.10) ──────────────────────────
   const modeButton = document.getElementById('mode-button') as HTMLButtonElement;
+  const settingsButton = document.getElementById('settings-button') as HTMLButtonElement;
+  settingsButton.addEventListener('click', () => notesHandle?.openSettings());
   const drawerButton = document.getElementById('drawer-button');
   const paneSourceButton = document.getElementById('pane-source-button');
   const panePreviewButton = document.getElementById('pane-preview-button');
 
-  let mode: AppMode = resolveLaunchMode({ fileOpened: false, lastMode: loadLastMode(kv) });
+  let mode: AppMode = resolveLaunchMode({
+    fileOpened: false,
+    // Launch rule (decided 2026-11-15): no file resumes the last-used mode.
+    // The settings default applies only when no mode was ever recorded.
+    lastMode: loadLastMode(kv) ?? (settings.defaultMode === 'notes' ? 'notes' : undefined),
+  });
   let notesHandle: NotesShellHandle | undefined;
 
   async function setMode(next: AppMode, opts?: { persist?: boolean }): Promise<void> {
@@ -175,6 +222,8 @@ async function boot(): Promise<void> {
     document.body.dataset['mode'] = next;
     document.body.classList.remove('om-sidebar-open');
     modeButton.textContent = `Mode: ${next === 'viewer' ? 'Viewer' : 'Notes'}`;
+    // The settings panel is Notes chrome (app metadata; ADR-0025 matrix).
+    settingsButton.hidden = next !== 'notes';
     // Only an explicit switch persists the choice (the launch rule reads it
     // back). The passive boot resolution writes nothing — the Viewer mode
     // itself stays metadata-free (ADR-0025 metadata rule).
@@ -188,7 +237,13 @@ async function boot(): Promise<void> {
         storage,
         root: document.body,
         kv,
+        engine,
+        storageDegraded,
+        // onemark-4mr.4: every toolbar action is reachable by palette
+        // (Cmd/Ctrl+Shift+P). The shell adds its own mode-switch command.
+        commands: paletteCommands(),
         onSwitchMode: () => void setMode('viewer', { persist: true }),
+        onSettingsChange: () => applySettings(loadSettings(kv)),
       });
     }
   }

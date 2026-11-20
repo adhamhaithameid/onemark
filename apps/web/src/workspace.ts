@@ -91,6 +91,15 @@ export interface Workspace {
   /** Test/status seams: cursor position and scroll offset of one tab. */
   placeCursor(id: string, anchor: number): void;
   setTabScroll(id: string, scrollTop: number): void;
+  /** Toggles the browser spellcheck attribute on every tab's editor content (onemark-4mr.7). */
+  setSpellcheck(on: boolean): void;
+  /**
+   * Puts the caret on `line` (1-based) and scrolls the tab's editor so the
+   * line is centred (onemark-4mr.6 outline navigation).
+   */
+  scrollToLine(id: string, line: number): void;
+  /** Rendered h1-h6 of the shared preview pane, in document order. */
+  previewHeadingElements(): HTMLElement[];
   exportSession(): SessionTab[];
   /** Reopens session entries by matching stored documents (missing are skipped). */
   restoreSession(entries: SessionTab[]): Promise<void>;
@@ -154,6 +163,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   let activeId: string | undefined;
   let tabSeq = 0;
   const tabListeners = new Set<() => void>();
+  let editorSpellcheck = false;
 
   function tabById(id: string | undefined): Tab | undefined {
     return tabs.find((tab) => tab.id === id);
@@ -300,6 +310,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         markdown({ base: markdownLanguage }),
+        EditorView.contentAttributes.of({ spellcheck: editorSpellcheck ? 'true' : 'false' }),
         EditorView.updateListener.of((update) => {
           const tab = holder.tab;
           if (!tab || !update.docChanged) return;
@@ -468,6 +479,26 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     setTabScroll(id: string, scrollTop: number): void {
       const tab = tabById(id);
       if (tab) tab.view.scrollDOM.scrollTop = scrollTop;
+    },
+
+    setSpellcheck(on: boolean): void {
+      editorSpellcheck = on;
+      for (const tab of tabs) tab.view.contentDOM.setAttribute('spellcheck', String(on));
+    },
+
+    scrollToLine(id: string, line: number): void {
+      const tab = tabById(id);
+      if (!tab) return;
+      const doc = tab.view.state.doc;
+      const target = doc.line(Math.max(1, Math.min(line, doc.lines)));
+      tab.view.dispatch({
+        selection: { anchor: target.from },
+        effects: EditorView.scrollIntoView(target.from, { y: 'center' }),
+      });
+    },
+
+    previewHeadingElements(): HTMLElement[] {
+      return [...previewPane.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')];
     },
 
     exportSession(): SessionTab[] {
