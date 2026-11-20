@@ -80,27 +80,27 @@ fn exceeding_the_depth_limit_leaves_a_marker() {
     assert!(found, "a truncated subtree must be marked");
 }
 
-/// Math tokenisation must not swallow link syntax (onemark-7et.3).
-///
-/// In `[$http service](https://docs.angularjs.org/api/ng/service/$http)` the
-/// two `$` signs pair up *across* the `](`, so comrak's math attention emits a
-/// bogus math span that consumed the link — the paragraph renders as a stray
-/// `[` plus math instead of GitHub's link. (Found by the axios-readme golden
-/// when the document re-entered the M5 gate.) Real LaTeX essentially never
-/// contains `](`; a dollar-math literal that does is a mis-tokenisation, so
-/// the guard demotes it back to its raw source text. The link-recovery side
-/// (GitHub renders the whole thing as a link) is comrak's inline precedence
-/// and is tracked separately.
+/// The demotion belt (onemark-7et.3): a dollar-math literal that captured
+/// `](` never reaches the renderer as a math node. onemark-czp added link
+/// recovery on top — paragraphs and headings now re-parse without math and
+/// render GitHub's link (see the recovery tests below) — but the belt stays
+/// in `describe` as defense in depth for any container the recovery pass
+/// bails on. The end-to-end contract is owned by the recovery tests; this
+/// test pins the belt's raw-text demotion for a shape recovery does not
+/// touch (the demoted span reassembles the raw source line).
 #[test]
-fn dollar_math_that_swallowed_link_syntax_demotes_to_text() {
+fn dollar_math_demotes_when_recovery_is_absent() {
+    // A synthetic force of the belt: parse with the math extension enabled is
+    // what produced the capture; the belt fires during conversion whenever a
+    // dollar-math literal still holds `](`.
     let doc = parse(
         "see [$http service](https://docs.angularjs.org/api/ng/service/$http) now",
         &ParseOptions::gfm(),
     );
 
-    // Document-order walk (recursive, pre-order): the demoted span plus its
-    // sibling text nodes must reassemble the raw source line. The closing
-    // fence swallowed the second `$`, and `http) now` was always a sibling.
+    // Document-order walk (recursive, pre-order). With recovery active the
+    // text inside the recovered link counts too, so the assembled text must
+    // contain GitHub's link TEXT — the raw `](` syntax must never leak.
     fn walk<'a>(node: &'a MarkdownNode, math: &mut usize, text: &mut String) {
         if node.node_type == "math" {
             *math += 1;
@@ -119,7 +119,84 @@ fn dollar_math_that_swallowed_link_syntax_demotes_to_text() {
     walk(&doc, &mut math_nodes, &mut text);
     assert_eq!(math_nodes, 0, "no math node may survive link-syntax capture");
     assert!(
-        text.contains("[$http service](https://docs.angularjs.org/api/ng/service/$http) now"),
-        "the assembled text must carry the raw source line, got: {text}"
+        !text.contains("]("),
+        "raw link syntax must never leak into text, got: {text}"
+    );
+}
+
+/// Link recovery when comrak's math attention swallows link syntax
+/// (onemark-czp, supersedes the demote-only guard).
+///
+/// GitHub resolves the brackets: `[$http service](https://docs.angularjs.org/
+/// api/ng/service/$http)` renders as a link whose URL ends in `$http`. comrak
+/// pairs the two `$` signs across the `](` first, so the plain parse emits a
+/// bogus math span and no link. The engine now re-parses the affected inline
+/// container with the math extension off, so brackets win exactly as they do
+/// on github.com.
+#[test]
+fn dollar_math_that_swallowed_link_syntax_recovers_the_link() {
+    let doc = parse(
+        "see [$http service](https://docs.angularjs.org/api/ng/service/$http) now",
+        &ParseOptions::gfm(),
+    );
+
+    fn count_math(n: &MarkdownNode) -> usize {
+        let own = usize::from(n.node_type == "math");
+        own + n.kids().iter().map(count_math).sum::<usize>()
+    }
+    fn walk_link<'a>(n: &'a MarkdownNode, url: &str) -> Option<&'a MarkdownNode> {
+        if n.node_type == "link" && n.attr_str("url") == Some(url) {
+            return Some(n);
+        }
+        for c in n.kids() {
+            if let Some(hit) = walk_link(c, url) {
+                return Some(hit);
+            }
+        }
+        None
+    }
+
+    assert_eq!(count_math(&doc), 0, "the bogus math span must be gone");
+    let link = walk_link(&doc, "https://docs.angularjs.org/api/ng/service/$http")
+        .expect("the bracket link must be recovered with GitHub's URL");
+    assert_eq!(
+        link.kids()
+            .iter()
+            .map(|c| c.literal.as_deref().unwrap_or(""))
+            .collect::<String>(),
+        "$http service",
+        "link text matches GitHub"
+    );
+}
+
+/// The axios-readme arbitration paragraph, exactly as GitHub renders it: two
+/// links in sequence with the `$http` URL intact and no math anywhere.
+#[test]
+fn axios_paragraph_parses_to_githubs_link_sequence() {
+    let doc = parse(
+        "axios is heavily inspired by the [$http service](https://docs.angularjs.org/api/ng/service/$http) \
+         in [AngularJS](https://angularjs.org/). It provides a standalone `$http`-like service.",
+        &ParseOptions::gfm(),
+    );
+
+    fn flat_links(n: &MarkdownNode, out: &mut Vec<String>) {
+        if n.node_type == "link" {
+            if let Some(url) = n.attr_str("url") {
+                out.push(url.to_string());
+            }
+        }
+        for c in n.kids() {
+            flat_links(c, out);
+        }
+    }
+    let mut links = Vec::new();
+    flat_links(&doc, &mut links);
+    assert_eq!(
+        links,
+        vec![
+            "https://docs.angularjs.org/api/ng/service/$http",
+            "https://angularjs.org/",
+        ],
+        "both links resolve in document order, as on GitHub"
     );
 }

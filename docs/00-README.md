@@ -11,6 +11,7 @@ Read in order. Each document assumes the previous one.
 | 04 | [Build Plan](04-Build-Plan.md) | In what order, and what does "done" mean per milestone? |
 | 05 | [Learning Roadmap](05-Learning-Roadmap.md) | What do I need to learn, and when? |
 | 07 | [PRD v2: two modes](07-PRD-v2-two-modes.md) | What changes for Viewer and Notes mode? Amends the PRD. |
+| 08 | [Environment notes](08-Environment-Notes.md) | Why does a tool fail on this machine, and what is the verified workaround? |
 
 ## Supporting material
 
