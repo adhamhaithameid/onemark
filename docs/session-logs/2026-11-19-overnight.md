@@ -58,3 +58,11 @@
 - Not committed: storage-v2 A3 (g61.9/o26/76u.5; 340 storage + 123 web tests pass BUT apps/web tsc error 'Duplicate identifier StorageProvider' in main.ts; chat A still active), live-view B4 (76u.13 mid-TDD: TaskWidget missing, 2 red tests).
 - Dispatched via background app_* tools (full control timed out): D4 (chat-D4-hygiene.md), E3 (chat-E3-tree.md). Observation: D3 report text appeared inside chat E's transcript (chat E ran D3 work too); chat D showed "Start Plan is busy... max retry". Rule kept: one writer per worktree, E3 told to touch app-shell only.
 - Still undispatched: C2 (ci-gates), M (platforms). GUI window had been minimized; restored with app_bring_to_current_space.
+
+## 03:05 Nov 20 check-in
+- D4 committed on work/rust-render (a0b513c, d52a44b, 0606eb7, cf7cde5, +COM0/LPT0 fix): closed clh, 5mw, 72w, k0p, 7et.5. apps/web 69 tests, storage 60, tsc clean. CI steps not run in real Actions.
+- E3 (app-shell) still running (step 12/12, final gates); web 141 tests, tsc clean at last look.
+- A3 on storage-v2: real tsc defect (duplicate StorageProvider import in apps/web/src/main.ts) despite report saying clean; told chat A to fix + renumber ADR 0028 -> 0031. Uncommitted until tsc clean.
+- B4 on live-view: chat B died on "Start Plan is busy ... max retry count"; sent continue (76u.13, then 76u.9, 2xt).
+- Chat D now on C2 (supply chain, worktree ci-gates). M still undispatched.
+- MERGE HAZARD (for the later integration step): ADR numbers collide across branches (0028 x2; 0029/0030 rust-render, 0031 A, 0032 B); workspace.ts/main.ts/pnpm-lock touched by live-view, app-shell, rust-render, storage-v2.
