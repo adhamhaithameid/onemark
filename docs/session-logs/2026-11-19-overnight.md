@@ -66,3 +66,9 @@
 - B4 on live-view: chat B died on "Start Plan is busy ... max retry count"; sent continue (76u.13, then 76u.9, 2xt).
 - Chat D now on C2 (supply chain, worktree ci-gates). M still undispatched.
 - MERGE HAZARD (for the later integration step): ADR numbers collide across branches (0028 x2; 0029/0030 rust-render, 0031 A, 0032 B); workspace.ts/main.ts/pnpm-lock touched by live-view, app-shell, rust-render, storage-v2.
+
+## 03:10 Nov 20 GLM quota exhausted
+- ZCode: "Your Start Plan quota has been used up. Switch to a Coding Plan subscription, or wait for the quota to reset." Earlier message gave reset 2026-11-25 17:59:50. All One Mark chats show red (stopped). Chat D's C2 prompt got "Worked for 1s" then this message.
+- Decision: do NOT switch plan or upgrade (account/billing change, user's call). Do NOT silently fall back to non-GLM work for implementation (user instruction: all work by GLM). Cancelled recurring check-in; one-shot resume at 2026-11-25 18:05.
+- Interim (allowed, read-only/coordinator): merge-planning and verification only.
+- Open decision for the user: (a) wait until Nov 25, (b) buy/switch ZCode Coding Plan, (c) let Claude subagents finish remaining beads.
