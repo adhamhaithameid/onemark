@@ -52,3 +52,9 @@
 - Chat E (E2 prompt): "Worked for 4s" then "[Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-11-25 17:59:50]". A "Start Plan quota available, switch plan?" dialog appeared once; declined (Not now) per standing rule (plan switch = account setting). Retry E next check-in; if the weekly limit blocks every chat, schedule resume for 2026-11-25 18:05 and continue read-only work (verification, merge planning).
 - Not yet dispatched: C2 (chat C), M (new task, worktree platforms).
 - Hazard: Universal Control briefly took focus mid-typing; always zoom-verify composer text before Return.
+
+## 02:45 Nov 20 check-in
+- Committed D3 (rust-render feb96c5: czp, 7et.3 [parity 100% of 53 verified], 5ht) and E2 (app-shell 3743d68: 4mr.11/.4/.6/.7). Closed those 7 beads.
+- Not committed: storage-v2 A3 (g61.9/o26/76u.5; 340 storage + 123 web tests pass BUT apps/web tsc error 'Duplicate identifier StorageProvider' in main.ts; chat A still active), live-view B4 (76u.13 mid-TDD: TaskWidget missing, 2 red tests).
+- Dispatched via background app_* tools (full control timed out): D4 (chat-D4-hygiene.md), E3 (chat-E3-tree.md). Observation: D3 report text appeared inside chat E's transcript (chat E ran D3 work too); chat D showed "Start Plan is busy... max retry". Rule kept: one writer per worktree, E3 told to touch app-shell only.
+- Still undispatched: C2 (ci-gates), M (platforms). GUI window had been minimized; restored with app_bring_to_current_space.
