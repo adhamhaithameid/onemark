@@ -34,6 +34,21 @@ jobs:
       - name: Tests
         run: cargo test --workspace -- --nocapture
 
+      # onemark-72w: the Tauri shell is a separate cargo workspace, so the
+      # checks above never see it. Its fmt drift (found by g61.8) proved the
+      # gap. Linux cannot build the full shell (GTK/webkit-sys), but fmt,
+      # clippy (on the crate graph cargo can resolve) and `cargo check` catch
+      # drift without a system GUI toolchain; the full desktop build stays
+      # with the release pipeline on macOS.
+      - name: Formatting (src-tauri)
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+
+      - name: Clippy (src-tauri)
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Tests (src-tauri)
+        run: cargo test --manifest-path src-tauri/Cargo.toml --workspace -- --nocapture
+
   web:
     name: Web — WASM build, round-trip gate, TypeScript
     runs-on: ubuntu-latest
