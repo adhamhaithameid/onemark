@@ -10,6 +10,6 @@ repository.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-onemark-engine = { path = "../onemark-engine" }
+onemark-engine = { path = "../onemark-engine", version = "0.1.0" }
 wasm-bindgen = "0.2.127"
 serde_json.workspace = true

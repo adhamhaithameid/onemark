@@ -20,7 +20,7 @@ import { escapeHtml, escapeHref } from './escape.js';
 import { replaceEmoji } from './emoji.js';
 import type { SyntaxHighlighter } from './highlight.js';
 import { filterDisallowedTags } from './tagfilter.js';
-import { isSafeUrl } from './url-policy.js';
+import { isSafeUrl, isRemoteUrl } from './url-policy.js';
 
 export interface RenderOptions {
   /**
@@ -73,9 +73,21 @@ export interface RenderOptions {
    * conformance suites require cmark's `\n`. The safe path forces this on.
    */
   softBreakAsBr?: boolean;
+
+  /**
+   * Whether `http(s)` image sources may load (TM-003, onemark-5bw.7). **`'allow'`
+   * by default** — PRD §5.3 names remote images the one permitted network use,
+   * and the author has not decided Q-C (threat model §12). With `'block'`, a
+   * remote image loses its `src` and keeps its alt text, the same degradation a
+   * refused scheme gets. `data:` and relative images are not remote and stay.
+   *
+   * A mode that opens untrusted folders (Notes, per the bead) turns this on;
+   * the conformance suites never set it, so GitHub parity is untouched.
+   */
+  remoteImages?: 'allow' | 'block';
 }
 
-const DEFAULTS: RenderOptions = { tagfilter: true, urlPolicy: true };
+const DEFAULTS: RenderOptions = { tagfilter: true, urlPolicy: true, remoteImages: 'allow' };
 
 interface Ctx {
   out: Emitter;
@@ -521,9 +533,20 @@ function render(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
       const title = typeof attrs['title'] === 'string' ? attrs['title'] : '';
       // Dropping only `src` keeps the alt text, which is the accessible content
       // (NFR-4) and is what a reader actually loses if the image is refused.
-      const imageOk = !ctx.options.urlPolicy || isSafeUrl(url, 'image');
+      // TM-003 (onemark-5bw.7): `remoteImages: 'block'` applies the same
+      // degradation to remote sources — an http(s) request is the one that
+      // carries the reader's IP to a tracker; `data:` and relative paths do not.
+      const imageOk =
+        (!ctx.options.urlPolicy || isSafeUrl(url, 'image')) &&
+        !(ctx.options.remoteImages === 'block' && isRemoteUrl(url));
       const src = imageOk ? ` src="${escapeHref(url)}"` : '';
-      out.lit(`<img${src} alt="${escapeHtml(plainText(node))}"`);
+      // TM-003 (onemark-5bw.7): with the policy on, the destination learns
+      // nothing about the reader — same contract as the anchor `rel` above.
+      // With the policy off, output stays byte-identical to the specs, which
+      // know no referrerpolicy.
+      const referrer =
+        ctx.options.urlPolicy ? ' referrerpolicy="no-referrer"' : '';
+      out.lit(`<img${src}${referrer} alt="${escapeHtml(plainText(node))}"`);
       if (title) out.lit(` title="${escapeHtml(title)}"`);
       out.lit(' />');
       break;

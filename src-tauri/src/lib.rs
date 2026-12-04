@@ -13,11 +13,6 @@
 
 use onemark_engine::{parse_to_json, ParseOptions};
 
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {} — from the OneMark shell", name)
-}
-
 /// Native parse (task 2.2): same engine, same options, same AST JSON shape
 /// the web worker returns. `GFM` options are fixed at the boundary, matching
 /// the web worker's lock.
@@ -174,7 +169,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            greet,
             parse_markdown,
             verify_path_in_root
         ])
