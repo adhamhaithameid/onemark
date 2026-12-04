@@ -1,4 +1,4 @@
-# ADR-0028 — Library metadata lives in app data, keyed by workspace id plus path
+# ADR-0031 — Library metadata lives in app data, keyed by workspace id plus path
 
 **Status:** Accepted (implementation-shipped; marker semantics await author review) · **Date:** 2026-11-19 · Implements the metadata rule of ADR-0025 for bead `onemark-g61.3`.
 
