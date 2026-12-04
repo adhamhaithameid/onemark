@@ -18,8 +18,6 @@ import { walk, type MarkdownNode } from '@onemark/engine';
 import { createHighlighterCore, type HighlighterCore } from 'shiki/core';
 import { createOnigurumaEngine } from 'shiki/engine/oniguruma';
 
-import { walk, type MarkdownNode } from '@onemark/engine';
-
 import { escapeHtml } from './escape.js';
 
 export interface SyntaxHighlighter {
