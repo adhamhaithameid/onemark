@@ -1,7 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/capability/2",
   "identifier": "default",
+<<<<<<< HEAD
   "description": "M2 capability set: core window/IPC, folder picking (dialog) and folder read/write (fs). Files are scoped at runtime to what the user picks through the dialog — no broad filesystem access. The fs allow-* permissions carry no pre-configured scope, so the picked folder bounds every path; the pick is non-recursive (folder + direct entries only), pinned by apps/web/test/security-pins.test.ts. No shell permission exists; no fs:allow-remove (onemark-5bw.2, TM-001): no UI path deletes today, and deletion arrives with Notes mode under its own per-mode capability with an explicit user step. Opener (onemark-5bw.6): external links the reader confirmed in the preview, restricted to http/https/mailto — no path opening, no tel.",
+=======
+  "description": "M2 capability set: core window/IPC, folder picking (dialog) and folder read/write (fs). Files are scoped at runtime to what the user picks through the dialog — no broad filesystem access. Tree operations (onemark-g61.9): mkdir/rename/copy-file/watch join the set; copy_dir/trash_path/verify_tree_path/list_tree are the app's own Rust commands (not plugin permissions) and re-verify containment in Rust. Opener (onemark-5bw.6): external links the reader confirmed in the preview, restricted to http/https/mailto — no path opening, no tel.",
+>>>>>>> work/storage-v2
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -10,6 +14,10 @@
     "fs:allow-read-text-file",
     "fs:allow-write-text-file",
     "fs:allow-stat",
+    "fs:allow-mkdir",
+    "fs:allow-rename",
+    "fs:allow-copy-file",
+    "fs:allow-watch",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

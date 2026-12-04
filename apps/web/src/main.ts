@@ -7,61 +7,56 @@ import { MemoryStorage, OpfsStorage, openOpfsRoot, type StorageProvider } from '
 import { applyTheme, onSystemThemeChange, type ThemeChoice } from './theme.js';
 import { createWorkspace } from './workspace.js';
 import { startWorkerEngine, type WorkerEngine } from './worker-engine.js';
-import { TauriFolderStorage, type FolderAdapter } from './tauri-folder-storage.js';
-import { FOLDER_OPEN_OPTIONS } from './folder-open-options.js';
+import { AtomicStorageProvider, MemoryJournalStore, type JournalStore, type StorageProvider, type TreeStorageProvider } from '@onemark/storage';
+import { createAppDataJournal, createDesktopAdapter } from './tauri-folder-tree-adapter.js';
+import type { TauriFolderTree } from './tauri-folder-tree.js';
 
 const THEME_CYCLE: ThemeChoice[] = ['system', 'light', 'dark'];
 
 /** True only inside the Tauri shell (M2 desktop build). */
 const IN_TAURI = '__TAURI_INTERNALS__' in window;
 
-async function pickStorage(): Promise<StorageProvider> {
+/**
+ * The storage the workspace sees: the chosen provider wrapped for atomic
+ * saves (onemark-76u.5) — write temp, then rename, journal in app data on
+ * desktop (memory journal on web, where a crash-recovery relaunch still
+ * needs a persisted journal; recorded follow-up). The desktop-only calls
+ * (watch, openFolder) go through the wrapped provider directly, so the
+ * wrapper's v1 surface stays clean.
+ */
+async function pickStorage(): Promise<{
+  storage: AtomicStorageProvider;
+  desktop: TauriFolderTree | undefined;
+}> {
+  let inner: TreeStorageProvider;
+  let desktop: TauriFolderTree | undefined;
+  let journal: JournalStore;
   if (IN_TAURI) {
-    // Desktop shell: a real folder on disk (tasks 2.3–2.4). The Tauri plugin
-    // APIs are dynamically imported so the web build never pulls them.
-    const [dialog, fs] = await Promise.all([
-      import('@tauri-apps/plugin-dialog'),
-      import('@tauri-apps/plugin-fs'),
-    ]);
-    const adapter: FolderAdapter = {
-      pickFolder: async () => {
-        // Shared options object: its shape decides the fs runtime scope
-        // (folder + direct entries, non-recursive) and is pinned by
-        // test/security-pins.test.ts.
-        const picked = await dialog.open(FOLDER_OPEN_OPTIONS);
-        return typeof picked === 'string' ? picked : null;
-      },
-      readDir: async (path) =>
-        (await fs.readDir(path))
-          .filter((entry) => entry.isFile)
-          .map((entry) => entry.name),
-      exists: (path) => fs.exists(path),
-      stat: async (path) => {
-        const s = await fs.stat(path);
-        return {
-          size: Number(s.size),
-          modifiedAt: s.mtime ? s.mtime.getTime() : 0,
-        };
-      },
-      readTextFile: (path) => fs.readTextFile(path),
-      writeTextFile: (path, contents) => fs.writeTextFile(path, contents),
-      remove: (path) => fs.remove(path),
-      kvGet: async (key) => localStorage.getItem(key),
-      kvSet: async (key, value) => localStorage.setItem(key, value),
-    };
-    return new TauriFolderStorage(adapter);
+    // Desktop shell: the v2 recursive folder tree (onemark-g61.9), replacing
+    // the flat v1 provider. The adapter maps onto the fs plugin and the four
+    // Rust commands; everything Tauri is dynamically imported so the web
+    // build never pulls it. The v1 document surface (list/read/put/watch)
+    // is unchanged — the Viewer path is untouched.
+    const adapter = await createDesktopAdapter();
+    const { TauriFolderTree } = await import('./tauri-folder-tree.js');
+    desktop = new TauriFolderTree(adapter);
+    inner = desktop;
+    journal = createAppDataJournal();
+  } else {
+    try {
+      inner = new OpfsStorage(await openOpfsRoot());
+    } catch {
+      // No OPFS (non-secure context, old browser): memory keeps the app usable
+      // for the session; persistence returns with a fallback store if ever needed.
+      inner = new MemoryStorage();
+    }
+    journal = new MemoryJournalStore();
   }
-  try {
-    return new OpfsStorage(await openOpfsRoot());
-  } catch {
-    // No OPFS (non-secure context, old browser): memory keeps the app usable
-    // for the session; persistence returns with a fallback store if ever needed.
-    return new MemoryStorage();
-  }
+  return { storage: new AtomicStorageProvider(inner, journal), desktop };
 }
 
 async function boot(): Promise<void> {
-  const [engine, highlighter, storage] = await Promise.all([
+  const [engine, highlighter, { storage, desktop }] = await Promise.all([
     startWorkerEngine(() =>
       new Worker(new URL('./parse.worker.ts', import.meta.url), { type: 'module' }),
     ),
@@ -69,6 +64,18 @@ async function boot(): Promise<void> {
     pickStorage(),
     loadWebEngine().catch(() => undefined), // warm the direct build for worker fallback
   ]);
+
+  // Crash recovery (onemark-76u.5): replay the journal once at boot, so a
+  // draft caught between write and rename lands in its document. A corrupt
+  // or unwritable journal must not block the app.
+  try {
+    const recovered = await storage.recoverDrafts();
+    if (recovered.recovered.length > 0) {
+      console.info(`OneMark: recovered ${recovered.recovered.length} draft(s): ${recovered.recovered.join(', ')}`);
+    }
+  } catch (error) {
+    console.warn('OneMark: draft recovery failed', error);
+  }
 
   const container = document.getElementById('app') as HTMLElement;
 
@@ -82,8 +89,10 @@ async function boot(): Promise<void> {
     // edits to lose.
     unwatchExternal?.();
     await workspace.openDocument(ref);
-    if (storage.capabilities.canWatch && typeof (storage as TauriFolderStorage).watch === 'function') {
-      unwatchExternal = await (storage as TauriFolderStorage).watch(ref, () => {
+    // The watch surface is desktop-only and lives on the wrapped provider,
+    // not on the atomic v1 wrapper. WatchCore (g61.9) coalesces bursts.
+    if (desktop?.capabilities.canWatch) {
+      unwatchExternal = await desktop.watch(ref, () => {
         if (!workspace.isDirty()) void workspace.openDocument(ref);
       });
     }
@@ -92,7 +101,7 @@ async function boot(): Promise<void> {
   if (openFolderButton instanceof HTMLButtonElement) {
     openFolderButton.hidden = !storage.capabilities.canOpenFolder;
     openFolderButton.addEventListener('click', () => {
-      void (storage as TauriFolderStorage).openFolder();
+      void desktop?.openFolder();
     });
   }
 

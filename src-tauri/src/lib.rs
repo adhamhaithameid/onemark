@@ -13,6 +13,8 @@
 
 use onemark_engine::{parse_to_json, ParseOptions};
 
+pub mod appdata;
+pub mod folder_tree;
 /// Native parse (task 2.2): same engine, same options, same AST JSON shape
 /// the web worker returns. `GFM` options are fixed at the boundary, matching
 /// the web worker's lock.
@@ -170,7 +172,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             parse_markdown,
-            verify_path_in_root
+            verify_path_in_root,
+            appdata::appdata_read,
+            appdata::appdata_write,
+            folder_tree::verify_tree_path,
+            folder_tree::trash_path,
+            folder_tree::list_tree,
+            folder_tree::copy_dir
         ])
         .run(tauri::generate_context!())
         .expect("error while running OneMark shell");
