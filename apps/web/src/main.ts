@@ -111,7 +111,52 @@ async function boot(): Promise<void> {
   const renderHtml = (source: string, theme: 'light' | 'dark'): Promise<string[]> =>
     (engine as WorkerEngine).renderUnsafeBlocks(source, theme);
 
-  const workspace = createWorkspace({ engine, container, storage, renderHtml });
+  // Asset paste (onemark-76u.7): web writes pasted images into an OPFS
+  // assets/ folder; desktop writes into the opened folder — that wiring
+  // ships with the desktop shell (until then, image paste is inert there).
+  // No OPFS (non-secure context): the memory sink keeps the session usable.
+  let assets: import('./assets.js').AssetSink | undefined;
+  if (!IN_TAURI) {
+    const { OpfsAssetSink, MemoryAssetSink } = await import('./assets.js');
+    try {
+      assets = new OpfsAssetSink();
+    } catch {
+      assets = new MemoryAssetSink();
+    }
+  }
+
+  const workspace = createWorkspace({
+    engine,
+    container,
+    storage,
+    renderHtml,
+    formatting: true,
+    editing: true,
+    ...(assets ? { assets } : {}),
+  });
+
+  // View switcher (onemark-76u.2): Read / Source / Split / Live, remembered
+  // per document inside the workspace. The switch keeps the cursor and the
+  // scroll position. When the two shells (Viewer/Notes) land, each offers the
+  // subset its mode matrix row allows; this shared shell offers all four.
+  const switcher = document.getElementById('view-switcher');
+  if (switcher) {
+    const buttons = [...switcher.querySelectorAll<HTMLButtonElement>('button[data-view]')];
+    const sync = (): void => {
+      const active = workspace.view();
+      for (const b of buttons) {
+        if (b.dataset['view'] === active) b.dataset['active'] = '';
+        else delete b.dataset['active'];
+      }
+    };
+    for (const b of buttons) {
+      b.addEventListener('click', () => {
+        workspace.setView(b.dataset['view'] as Parameters<typeof workspace.setView>[0]);
+        sync();
+      });
+    }
+    sync();
+  }
 
   // Shiki token colours: the adapter emits theme-prefixed `.tk-*` classes, so
   // both sheets can live in one style node and only the rendered spans'
@@ -130,6 +175,18 @@ async function boot(): Promise<void> {
   });
 
   document.getElementById('save-button')?.addEventListener('click', () => void workspace.save());
+  // Export (onemark-76u.9): standalone HTML download; PDF is the print dialog.
+  document.getElementById('export-button')?.addEventListener('click', () => {
+    void workspace.exportHtml().then((html) => {
+      const blob = new Blob([html], { type: 'text/html' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${workspace.currentRef()?.name?.replace(/\.md$/i, '') ?? 'export'}.html`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+  });
+  document.getElementById('print-button')?.addEventListener('click', () => workspace.print());
   const themeButton = document.getElementById('theme-button') as HTMLButtonElement;
   let choiceIndex = 0;
   themeButton.addEventListener('click', () => {

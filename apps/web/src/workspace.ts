@@ -8,7 +8,7 @@
  * suite drives it under jsdom with the real engine and renderer.
  */
 
-import { EditorState } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
@@ -36,12 +36,45 @@ import {
   VIRTUALISE_THRESHOLD_BYTES,
   type BlockVirtualiser,
 } from './block-virtualiser.js';
+import type { RevealScope } from './live-view/liveView.js';
+import { createFormattingToolbar, formatting } from './formatting.js';
+import { editingExtensions, hydrateDirection } from './editing.js';
+import type { AssetSink } from './assets.js';
+import { buildStandaloneHtml, createFrontmatterPanel, parseFrontmatter } from './frontmatter.js';
+
 
 export interface WorkspaceOptions {
   engine: MarkdownEngine;
   container: HTMLElement;
   storage?: StorageProvider;
   highlighter?: SyntaxHighlighter;
+  /** View a document with no remembered choice opens in. Default 'split'. */
+  defaultView?: DocumentView;
+  /**
+   * Live view reveal scope (ADR-0027, PRD v2 Q1 still open — the author picks
+   * the default). 'element' shows markers for the element under the cursor,
+   * 'block' for the whole line. Default 'element'.
+   */
+  liveScope?: RevealScope;
+  /**
+   * Attach the GFM formatting toolbar above the editor and its shortcut
+   * keymap (onemark-76u.4). The mode matrix (ADR-0025 appendix) grants it to
+   * Notes; shells opt in here.
+   */
+  formatting?: boolean;
+  /**
+   * Editing features (onemark-76u.8 find/replace, spellcheck, RTL/bidi;
+   * onemark-76u.6 slash menu and tables; onemark-76u.7 asset paste). The
+   * heavy modules load lazily on first use — the Viewer entry never pays
+   * for them. The mode matrix grants these to Notes; shells opt in here.
+   */
+  editing?: boolean;
+  /**
+   * Where pasted/dropped image bytes go (onemark-76u.7). Without a sink,
+   * image paste is inert (no broken links) while HTML-to-markdown paste
+   * still works.
+   */
+  assets?: AssetSink;
   /**
    * Off-main-thread render seam (perf ladder rungs 1+2, ADR-0019/0022): given
    * a source and the resolved theme, return rendered-but-UNSANITISED
@@ -70,6 +103,29 @@ export interface Workspace {
   currentRef(): DocumentRef | undefined;
   isDirty(): boolean;
   previewHtml(): string;
+  /** The active view of the document. */
+  view(): DocumentView;
+  /**
+   * Switch the view. The cursor, the editor and preview scroll positions and
+   * the document text survive the switch; the choice is remembered per
+   * document and restored when that document reopens.
+   */
+  setView(view: DocumentView): void;
+  /**
+   * Change the Live reveal scope (a setting per the mode matrix). Takes
+   * effect immediately when the Live view is active, and is remembered for
+   * the next switch into it.
+   */
+  setLiveScope(scope: RevealScope): void;
+  /** The CodeMirror view — the seam for toolbar wiring and editor-state tests. */
+  editor(): EditorView;
+  /**
+   * Standalone HTML of the current preview (onemark-76u.9): the sanitised
+   * body plus the theme CSS, in one file. Caller downloads it.
+   */
+  exportHtml(): Promise<string>;
+  /** Print the preview (PDF via the browser's print dialog, print CSS). */
+  print(): void;
   destroy(): void;
 }
 
@@ -80,6 +136,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   const { engine, container, highlighter } = options;
   const storage: StorageProvider | undefined = options.storage;
   const debounceMs = options.debounceMs ?? 150;
+  const defaultView: DocumentView = options.defaultView ?? 'split';
+  let liveScope: RevealScope = options.liveScope ?? 'element';
 
   container.classList.add('onemark-workspace');
   const editorPane = document.createElement('div');
@@ -129,6 +187,17 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     void hydrateMermaid(previewPane);
   }
 
+  /** Swap point for the Live view extension (ADR-0027), filled on demand. */
+  const liveCompartment = new Compartment();
+  /** Swap point for the markdown parser config (Lezer extensions, 76u.11). */
+  const langCompartment = new Compartment();
+
+  // View state (onemark-76u.2). The choice is remembered per document and
+  // restored when that document reopens.
+  let view: DocumentView = defaultView;
+  const viewByDoc = new Map<string, DocumentView>();
+  let savedPreviewScroll = 0;
+
   async function renderPreview(source: string): Promise<void> {
     const theme = document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light';
     if (options.renderHtml) {
@@ -156,6 +225,41 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       });
       mountUnits(sanitiseUnits(unsafeBlocks));
     }
+    }
+    await hydrateMermaid(previewPane);
+    // RTL/bidi (onemark-76u.8): app-level hydration on the rendered DOM —
+    // the renderer's output stays byte-exact for the fidelity gates.
+    hydrateDirection(previewPane);
+    refreshFrontmatter(source);
+  }
+
+  // Frontmatter panel (onemark-76u.9): exists only while the document has a
+  // closed frontmatter block; rows re-sync on outside changes, never while
+  // the writer edits the panel itself.
+  let frontmatterPanel: { el: HTMLElement; refresh: () => void } | null = null;
+  function refreshFrontmatter(source: string): void {
+    const has = parseFrontmatter(source) !== null;
+    if (has && !frontmatterPanel && options.editing) {
+      frontmatterPanel = createFrontmatterPanel(
+        () => editorView.state.doc.toString(),
+        (next) =>
+          editorView.dispatch({
+            changes: { from: 0, to: editorView.state.doc.length, insert: next },
+            selection: { anchor: frontmatterPanelAnchor(next) },
+          }),
+      );
+      editorPane.prepend(frontmatterPanel.el);
+    } else if (has && frontmatterPanel) {
+      frontmatterPanel.refresh();
+    } else if (!has && frontmatterPanel) {
+      frontmatterPanel.el.remove();
+      frontmatterPanel = null;
+    }
+  }
+  function frontmatterPanelAnchor(next: string): number {
+    // Park the cursor at the end of the frontmatter block after a panel edit.
+    const end = next.indexOf('\n---', 4);
+    return end < 0 ? 0 : end + 1;
   }
 
   const editorView = new EditorView({
@@ -165,8 +269,20 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       lineNumbers(),
       highlightActiveLine(),
       history(),
+      // Formatting shortcuts must win over the defaults (onemark-76u.4).
+      ...(options.formatting ? [formatting()] : []),
+      // Editing features (76u.8): spellcheck + dir=auto always active when
+      // opted in; the find panel itself loads lazily on Mod-F.
+      ...(options.editing ? editingExtensions(options.assets) : []),
       keymap.of([...defaultKeymap, ...historyKeymap]),
-      markdown({ base: markdownLanguage }),
+      // The markdown parser sits in a compartment so the Live view can add
+      // the alert/math/footnote/emoji Lezer extensions when it loads
+      // (onemark-76u.11) — the base config stays extension-free for the
+      // static Viewer entry.
+      langCompartment.of(markdown({ base: markdownLanguage })),
+      // The Live view (ADR-0027) plugs in here when the view switches to
+      // 'live'; empty in every other view so the code stays out of the way.
+      liveCompartment.of([]),
       EditorView.updateListener.of((update) => {
         if (!update.docChanged) return;
         dirty = true;
@@ -188,6 +304,13 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     }, debounceMs);
   }
 
+  // The formatting toolbar sits above the editor (onemark-76u.4); it needs
+  // the view, so it is prepended here, after the view exists.
+  if (options.formatting) {
+    editorPane.classList.add('has-formatting-bar');
+    editorPane.prepend(createFormattingToolbar(editorView));
+  }
+
   // Proportional scroll sync (task 1.16). The AST carries exact positions for
   // a future precise mapping; v1 keeps panes aligned by scroll fraction.
   function bindScrollSync(from: HTMLElement, to: HTMLElement): () => void {
@@ -202,17 +325,81 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   }
   const unbindScroll = bindScrollSync(editorPane, previewPane);
 
+  // Live view wiring (ADR-0027). The module — and the Lezer extensions for
+  // alerts/math/footnotes/emoji (onemark-76u.11) — are dynamically imported
+  // on the first switch into 'live' so the Viewer entry (default Read/Split)
+  // never pays for them — the M6 bundle gate counts only eager chunks. The
+  // compartments swap the extensions in and out without touching editor state.
+  let liveWanted = false;
+  let liveModule: typeof import('./live-view/liveView.js') | undefined;
+  let extensionsOn = false;
+  function setLiveActive(active: boolean): void {
+    liveWanted = active;
+    if (active) {
+      if (!liveModule) {
+        void Promise.all([
+          import('./live-view/liveView.js'),
+          import('./live-view/extensions.js'),
+        ]).then(([lv, ext]) => {
+          liveModule = lv;
+          if (!liveWanted) return;
+          const effects = [
+            liveCompartment.reconfigure([...lv.liveView(liveScope), lv.liveViewTheme]),
+          ];
+          if (!extensionsOn) {
+            extensionsOn = true;
+            effects.push(
+              langCompartment.reconfigure(
+                markdown({ base: markdownLanguage, extensions: ext.liveMarkdownExtension }),
+              ),
+            );
+          }
+          editorView.dispatch({ effects });
+        });
+      } else {
+        // Already loaded (a scope change or a re-entry): swap immediately.
+        editorView.dispatch({
+          effects: liveCompartment.reconfigure([...liveModule.liveView(liveScope), liveModule.liveViewTheme]),
+        });
+      }
+    } else if (liveModule) {
+      editorView.dispatch({ effects: liveCompartment.reconfigure([]) });
+    }
+  }
+
+  /**
+   * Apply a view: toggle pane visibility and carry the preview scroll across
+   * the hidden gap. Panes stay in the DOM (never recreated), so the editor's
+   * cursor and undo history survive every switch for free. Hiding an element
+   * can reset its scroll in real browsers, so the preview position is saved
+   * while visible and restored the moment it comes back.
+   */
+  function applyView(next: DocumentView): void {
+    if (!DOCUMENT_VIEWS.includes(next)) throw new Error(`unknown view: ${next}`);
+    const previewVisible = next === 'read' || next === 'split';
+    if (!previewVisible) savedPreviewScroll = previewPane.scrollTop;
+    editorPane.classList.toggle('onemark-hidden', next === 'read');
+    previewPane.classList.toggle('onemark-hidden', next === 'source' || next === 'live');
+    container.dataset['view'] = next;
+    if (previewVisible) previewPane.scrollTop = savedPreviewScroll;
+    setLiveActive(next === 'live');
+  }
+
+  applyView(view);
+
   const workspace: Workspace = {
-    async openDocument(ref: DocumentRef): Promise<void> {
-      if (!storage) throw new Error('no storage attached');
-      const content = await storage.read(ref);
-      editorView.dispatch({
-        changes: { from: 0, to: editorView.state.doc.length, insert: content },
-      });
-      current = ref;
-      dirty = false;
-      await renderPreview(content);
-    },
+  async openDocument(ref: DocumentRef): Promise<void> {
+    if (!storage) throw new Error('no storage attached');
+    const content = await storage.read(ref);
+    editorView.dispatch({
+      changes: { from: 0, to: editorView.state.doc.length, insert: content },
+    });
+    current = ref;
+    dirty = false;
+    view = viewByDoc.get(ref.id) ?? defaultView;
+    applyView(view);
+    await renderPreview(content);
+  },
 
     setDocumentText(text: string): void {
       editorView.dispatch({
@@ -249,6 +436,57 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       // Virtualised panes hold a window of the document, not the document;
       // the contract promises the document (export, integration tests).
       return virtualiser ? virtualiser.fullHtml : previewPane.innerHTML;
+    },
+
+    view(): DocumentView {
+      return view;
+    },
+
+    setView(next: DocumentView): void {
+      applyView(next);
+      view = next;
+      if (current) viewByDoc.set(current.id, next);
+    },
+
+    setLiveScope(scope: RevealScope): void {
+      liveScope = scope;
+      // Only touch the editor when Live is actually active; a pending import
+      // reads `liveScope` when it resolves, so it picks this value up too.
+      if (liveWanted && liveModule) {
+        editorView.dispatch({
+          effects: liveCompartment.reconfigure([
+            ...liveModule.liveView(liveScope),
+            liveModule.liveViewTheme,
+          ]),
+        });
+      }
+    },
+
+    editor(): EditorView {
+      return editorView;
+    },
+
+    async exportHtml(): Promise<string> {
+      let css = '';
+      try {
+        const link = document.getElementById('theme-active') as HTMLLinkElement | null;
+        const rules = link?.sheet?.cssRules;
+        if (rules) css = [...rules].map((r) => r.cssText).join('\n');
+      } catch {
+        // Cross-origin or unavailable sheet: export unstyled rather than fail.
+      }
+      const firstHeading = previewPane.querySelector('h1');
+      const frontmatter = parseFrontmatter(editorView.state.doc.toString());
+      const title =
+        frontmatter?.find((p) => p.key === 'title')?.value ??
+        firstHeading?.textContent ??
+        current?.name ??
+        'export';
+      return buildStandaloneHtml(previewPane.innerHTML, css, title);
+    },
+
+    print(): void {
+      window.print();
     },
 
     destroy(): void {

@@ -10,8 +10,60 @@ body { display: flex; flex-direction: column; font-family: system-ui, sans-serif
 .onemark-toolbar-spacer { flex: 1; }
 .onemark-status { color: #59636e; font-size: 12px; }
 
+/* View switcher (onemark-76u.2): a segmented control, one button per view. */
+.onemark-view-switcher { display: inline-flex; gap: 2px; }
+.onemark-view-switcher button {
+  border: 1px solid #d1d9e0; background: transparent; padding: 2px 10px;
+  font: inherit; font-size: 12px; cursor: pointer; color: inherit;
+}
+.onemark-view-switcher button:first-child { border-radius: 6px 0 0 6px; }
+.onemark-view-switcher button:last-child { border-radius: 0 6px 6px 0; }
+.onemark-view-switcher button + button { border-left: none; }
+.onemark-view-switcher button[data-active] { background: #d1d9e0; font-weight: 600; }
+
 #app { flex: 1; min-height: 0; }
 .onemark-workspace { display: flex; height: 100%; min-height: 0; }
 .onemark-editor-pane { flex: 1 1 50%; overflow: hidden; border-right: 1px solid #d1d9e0; }
 .onemark-editor-pane .cm-editor { height: 100%; }
+/* With a formatting bar (onemark-76u.4) the pane stacks bar + editor. */
+.onemark-editor-pane.has-formatting-bar { display: flex; flex-direction: column; }
+.onemark-editor-pane.has-formatting-bar .cm-editor { flex: 1; min-height: 0; }
+.onemark-formatting-bar {
+  display: flex; gap: 2px; align-items: stretch;
+  padding: 4px 8px; border-bottom: 1px solid #d1d9e0; flex: none;
+}
+.onemark-formatting-bar button {
+  border: none; background: transparent; color: inherit;
+  min-width: 32px; min-height: 32px; padding: 0 8px;
+  font: inherit; font-size: 13px; cursor: pointer; border-radius: 6px;
+  touch-action: manipulation;
+}
+.onemark-formatting-bar button:hover { background: #d1d9e0; }
+.onemark-formatting-bar button:focus-visible { outline: 2px solid #0969da; outline-offset: 1px; }
+.onemark-formatting-bar button[data-action='bold'] { font-weight: 700; }
+.onemark-formatting-bar button[data-action='italic'] { font-style: italic; }
+.onemark-formatting-bar button[data-action='code'] { font-family: ui-monospace, monospace; font-size: 12px; }
+
+/* PDF via the browser's print dialog (onemark-76u.9): chrome goes away, the
+   rendered preview is the page — from any view. */
+@media print {
+  .onemark-toolbar, .onemark-editor-pane { display: none !important; }
+  .onemark-preview-pane, .onemark-workspace[data-view='live'] .onemark-preview-pane {
+    display: block !important;
+    flex: 1 1 100% !important;
+    overflow: visible !important;
+    height: auto !important;
+    border: none !important;
+  }
+}
 .onemark-preview-pane { flex: 1 1 50%; overflow: auto; padding: 16px 24px; box-sizing: border-box; }
+
+/* Views (onemark-76u.2): one pane or both. The data-view attribute carries
+   the state for future per-view styling; .onemark-hidden does the layout. */
+.onemark-hidden { display: none !important; }
+.onemark-workspace[data-view='read'] .onemark-preview-pane,
+.onemark-workspace[data-view='source'] .onemark-editor-pane,
+.onemark-workspace[data-view='live'] .onemark-editor-pane { flex: 1 1 100%; }
+/* Live is a document, not a code editor: no gutter, no active-line chrome. */
+.onemark-workspace[data-view='live'] .cm-gutters { display: none; }
+.onemark-workspace[data-view='live'] .cm-content { font-family: system-ui, sans-serif; }
