@@ -163,6 +163,18 @@ async function boot(): Promise<void> {
   });
 
   document.getElementById('save-button')?.addEventListener('click', () => void workspace.save());
+  // Export (onemark-76u.9): standalone HTML download; PDF is the print dialog.
+  document.getElementById('export-button')?.addEventListener('click', () => {
+    void workspace.exportHtml().then((html) => {
+      const blob = new Blob([html], { type: 'text/html' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${workspace.currentRef()?.name?.replace(/\.md$/i, '') ?? 'export'}.html`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+  });
+  document.getElementById('print-button')?.addEventListener('click', () => workspace.print());
   const themeButton = document.getElementById('theme-button') as HTMLButtonElement;
   let choiceIndex = 0;
   themeButton.addEventListener('click', () => {

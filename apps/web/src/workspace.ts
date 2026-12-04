@@ -30,6 +30,7 @@ import type { RevealScope } from './live-view/liveView.js';
 import { createFormattingToolbar, formatting } from './formatting.js';
 import { editingExtensions, hydrateDirection } from './editing.js';
 import type { AssetSink } from './assets.js';
+import { buildStandaloneHtml, createFrontmatterPanel, parseFrontmatter } from './frontmatter.js';
 
 /**
  * The four views of one document (ADR-0025: views are not modes). Read is the
@@ -109,6 +110,13 @@ export interface Workspace {
   setLiveScope(scope: RevealScope): void;
   /** The CodeMirror view — the seam for toolbar wiring and editor-state tests. */
   editor(): EditorView;
+  /**
+   * Standalone HTML of the current preview (onemark-76u.9): the sanitised
+   * body plus the theme CSS, in one file. Caller downloads it.
+   */
+  exportHtml(): Promise<string>;
+  /** Print the preview (PDF via the browser's print dialog, print CSS). */
+  print(): void;
   destroy(): void;
 }
 
@@ -166,6 +174,36 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     // RTL/bidi (onemark-76u.8): app-level hydration on the rendered DOM —
     // the renderer's output stays byte-exact for the fidelity gates.
     hydrateDirection(previewPane);
+    refreshFrontmatter(source);
+  }
+
+  // Frontmatter panel (onemark-76u.9): exists only while the document has a
+  // closed frontmatter block; rows re-sync on outside changes, never while
+  // the writer edits the panel itself.
+  let frontmatterPanel: { el: HTMLElement; refresh: () => void } | null = null;
+  function refreshFrontmatter(source: string): void {
+    const has = parseFrontmatter(source) !== null;
+    if (has && !frontmatterPanel && options.editing) {
+      frontmatterPanel = createFrontmatterPanel(
+        () => editorView.state.doc.toString(),
+        (next) =>
+          editorView.dispatch({
+            changes: { from: 0, to: editorView.state.doc.length, insert: next },
+            selection: { anchor: frontmatterPanelAnchor(next) },
+          }),
+      );
+      editorPane.prepend(frontmatterPanel.el);
+    } else if (has && frontmatterPanel) {
+      frontmatterPanel.refresh();
+    } else if (!has && frontmatterPanel) {
+      frontmatterPanel.el.remove();
+      frontmatterPanel = null;
+    }
+  }
+  function frontmatterPanelAnchor(next: string): number {
+    // Park the cursor at the end of the frontmatter block after a panel edit.
+    const end = next.indexOf('\n---', 4);
+    return end < 0 ? 0 : end + 1;
   }
 
   const editorView = new EditorView({
@@ -368,6 +406,29 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
 
     editor(): EditorView {
       return editorView;
+    },
+
+    async exportHtml(): Promise<string> {
+      let css = '';
+      try {
+        const link = document.getElementById('theme-active') as HTMLLinkElement | null;
+        const rules = link?.sheet?.cssRules;
+        if (rules) css = [...rules].map((r) => r.cssText).join('\n');
+      } catch {
+        // Cross-origin or unavailable sheet: export unstyled rather than fail.
+      }
+      const firstHeading = previewPane.querySelector('h1');
+      const frontmatter = parseFrontmatter(editorView.state.doc.toString());
+      const title =
+        frontmatter?.find((p) => p.key === 'title')?.value ??
+        firstHeading?.textContent ??
+        current?.name ??
+        'export';
+      return buildStandaloneHtml(previewPane.innerHTML, css, title);
+    },
+
+    print(): void {
+      window.print();
     },
 
     destroy(): void {

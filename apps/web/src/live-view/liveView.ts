@@ -37,6 +37,9 @@ import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { type EditorState, type Range } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 
+import { TaskWidget } from './extensions.js';
+import { taskWidgetKeymap } from './widgets.js';
+
 export type RevealScope = 'element' | 'block';
 
 /** Elements whose marker children are hidden while the selection is elsewhere. */
@@ -119,15 +122,17 @@ function selectionTouches(state: EditorState, from: number, to: number, scope: R
 
 /**
  * The atomic ranges of a decoration set: exactly the replace (hidden-marker)
- * ranges, derived by identity from the same set — no second copy of the
- * marker-detection logic. Line and mark decorations stay out: they wrap
- * visible text and must stay movable.
+ * ranges and the widget ranges (ADR-0032 task checkboxes), derived from the
+ * same set — no second copy of the marker-detection logic. Line and mark
+ * decorations stay out: they wrap visible text and must stay movable.
  */
 export function atomicRangesOf(set: DecorationSet): DecorationSet {
   const out: Range<Decoration>[] = [];
   const it = set.iter();
   while (it.value) {
-    if (it.value === hide) out.push(hide.range(it.from, it.to));
+    if (it.value === hide || (it.value.spec as { widget?: unknown }).widget) {
+      out.push(it.value.range(it.from, it.to));
+    }
     it.next();
   }
   return Decoration.set(out, true);
@@ -175,20 +180,38 @@ export function buildLiveDecorations(
 
         // GitHub alerts (onemark-76u.11): decoration-only — a blockquote
         // whose first line opens with `> [!KIND]`. The kind colours the
-        // quote's lines; the tag hides off-cursor (the `>` stays raw until
-        // onemark-76u.13 decides quote bars).
+        // quote's lines; the tag hides off-cursor. ADR-0032: alerts keep
+        // their colored bar; plain quotes get the neutral ol-quote bar.
         if (name === 'Blockquote') {
           const first = state.doc.lineAt(node.from);
           const m = /^(\s*>[ \t]?)\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/.exec(first.text);
-          if (!m) return;
-          const kind = m[2]!.toLowerCase();
           const lastLine = state.doc.lineAt(Math.max(node.from, node.to - 1)).number;
-          for (let n = first.number; n <= lastLine; n++) {
-            out.push(Decoration.line({ class: `ol-alert ol-alert-${kind}` }).range(state.doc.line(n).from));
+          if (m) {
+            const kind = m[2]!.toLowerCase();
+            for (let n = first.number; n <= lastLine; n++) {
+              out.push(Decoration.line({ class: `ol-alert ol-alert-${kind}` }).range(state.doc.line(n).from));
+            }
+            if (!selectionTouches(state, node.from, node.to, 'block')) {
+              const tagFrom = first.from + m[1]!.length;
+              out.push(hide.range(tagFrom, tagFrom + (m[0].length - m[1]!.length)));
+            }
+            return;
           }
-          if (!selectionTouches(state, node.from, node.to, 'block')) {
-            const tagFrom = first.from + m[1]!.length;
-            out.push(hide.range(tagFrom, tagFrom + (m[0].length - m[1]!.length)));
+          for (let n = first.number; n <= lastLine; n++) {
+            out.push(Decoration.line({ class: 'ol-quote' }).range(state.doc.line(n).from));
+          }
+          return;
+        }
+
+        // Task checkboxes (ADR-0032): the TaskMarker range ([ ]/[x]) is
+        // replaced by a real checkbox widget; clicking it rewrites exactly
+        // the box character (widgets.ts). The marker is atomic, so cursor
+        // and selection never land inside it. Bullets and tables stay raw.
+        if (name === 'TaskMarker') {
+          if (node.to > node.from) {
+            const text = state.sliceDoc(node.from, node.to);
+            const checked = text !== '[ ]';
+            out.push(Decoration.replace({ widget: new TaskWidget(checked, node.from), block: false }).range(node.from, node.to));
           }
           return;
         }
@@ -289,9 +312,12 @@ export function liveView(scope: RevealScope = 'element') {
   return [
     plugin,
     // Arrow keys, double-click, deletion and selection edges treat each
-    // hidden marker as one unit. Returns the plugin's own set, so the
-    // atomic ranges always match what is on screen.
+    // hidden marker (and each checkbox widget) as one unit. Returns the
+    // plugin's own set, so the atomic ranges always match what is on screen.
     EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atomic ?? Decoration.none),
+    // Mod-L toggles the task state of the cursor line (ADR-0032 keyboard
+    // parity with the checkbox click); falls through outside task markers.
+    taskWidgetKeymap(),
   ];
 }
 
@@ -321,4 +347,7 @@ export const liveViewTheme = EditorView.baseTheme({
   '.ol-alert-important': { borderColor: '#8250df' },
   '.ol-alert-warning': { borderColor: '#9a6700' },
   '.ol-alert-caution': { borderColor: '#cf222e' },
+  // ADR-0032: plain quote bar (alerts keep their colored ol-alert border).
+  '.ol-quote': { borderLeft: '.25em solid #848b98', padding: '2px 10px', margin: '2px 0' },
+  '.onemark-task-box input': { verticalAlign: 'middle', margin: '0 3px 0 0', accentColor: '#0969da' },
 });

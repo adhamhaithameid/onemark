@@ -43,6 +43,19 @@ body { display: flex; flex-direction: column; font-family: system-ui, sans-serif
 .onemark-formatting-bar button[data-action='bold'] { font-weight: 700; }
 .onemark-formatting-bar button[data-action='italic'] { font-style: italic; }
 .onemark-formatting-bar button[data-action='code'] { font-family: ui-monospace, monospace; font-size: 12px; }
+
+/* PDF via the browser's print dialog (onemark-76u.9): chrome goes away, the
+   rendered preview is the page — from any view. */
+@media print {
+  .onemark-toolbar, .onemark-editor-pane { display: none !important; }
+  .onemark-preview-pane, .onemark-workspace[data-view='live'] .onemark-preview-pane {
+    display: block !important;
+    flex: 1 1 100% !important;
+    overflow: visible !important;
+    height: auto !important;
+    border: none !important;
+  }
+}
 .onemark-preview-pane { flex: 1 1 50%; overflow: auto; padding: 16px 24px; box-sizing: border-box; }
 
 /* Views (onemark-76u.2): one pane or both. The data-view attribute carries

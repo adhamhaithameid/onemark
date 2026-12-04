@@ -20,7 +20,10 @@
  * agreement gate (`markdownLanguage.parser.configure`), and in tests.
  */
 
-import { Emoji, type InlineContext, type MarkdownConfig, type MarkdownExtension } from '@lezer/markdown';
+import { Emoji, TaskList, type InlineContext, type MarkdownConfig, type MarkdownExtension } from '@lezer/markdown';
+import { WidgetType } from '@codemirror/view';
+
+import { toggleTaskMarkerAt } from './widgets.js';
 
 /** Space, per the lezer markdown `space()` helper's set. */
 function isSpace(ch: number): boolean {
@@ -120,5 +123,49 @@ const FootnoteDefinition: MarkdownConfig = {
   ],
 };
 
+/**
+ * The checkbox widget over a `TaskMarker` range (ADR-0032). Rendering is a
+ * real `<input type=checkbox>`; clicking it rewrites exactly the ` `/`x`
+ * character through widgets.ts's toggle (toDOM receives the live view, so
+ * the handler needs no global). Failing DOM still leaves the raw `[ ]`
+ * text in the document — fail safe per ADR-0027.
+ */
+export class TaskWidget extends WidgetType {
+  constructor(readonly checked: boolean, readonly pos: number) {
+    super();
+  }
+
+  override eq(other: TaskWidget): boolean {
+    return other.checked === this.checked && other.pos === this.pos;
+  }
+
+  override toDOM(view: import('@codemirror/view').EditorView): HTMLElement {
+    const wrap = document.createElement('span');
+    wrap.className = 'onemark-task-box';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = this.checked;
+    input.setAttribute('aria-label', 'Task complete');
+    input.addEventListener('click', (e) => {
+      e.preventDefault();
+      // Toggle through the one-character command (widgets.ts).
+      toggleTaskMarkerAt(view, this.pos);
+    });
+    wrap.append(input);
+    return wrap;
+  }
+
+  override ignoreEvent(): boolean {
+    return false;
+  }
+}
+
 /** The bundle the Live view configures everywhere (editor, gate, tests). */
-export const liveMarkdownExtension: MarkdownExtension = [Emoji, InlineMath, FootnoteReference, FootnoteDefinition];
+export const liveMarkdownExtension: MarkdownExtension = [
+  Emoji,
+  InlineMath,
+  FootnoteReference,
+  FootnoteDefinition,
+  // ADR-0032: task checkboxes are widgets; TaskMarker drives them.
+  TaskList,
+];
