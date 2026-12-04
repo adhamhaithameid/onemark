@@ -65,11 +65,17 @@ describe('Tauri capability set (TM-001, TM-010)', () => {
   });
 
   it('keeps the fs command set minimal', () => {
+    // The four tree-operation grants (mkdir/rename/copy-file/watch) joined
+    // with the storage-v2 integration (onemark-g61.9); remove stays out.
     const fs = identifiers.filter((id) => id.startsWith('fs:')).sort();
     expect(fs).toEqual([
+      'fs:allow-copy-file',
+      'fs:allow-mkdir',
       'fs:allow-read-dir',
       'fs:allow-read-text-file',
+      'fs:allow-rename',
       'fs:allow-stat',
+      'fs:allow-watch',
       'fs:allow-write-text-file',
     ]);
   });
