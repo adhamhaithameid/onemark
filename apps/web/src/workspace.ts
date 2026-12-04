@@ -42,6 +42,13 @@ import { editingExtensions, hydrateDirection } from './editing.js';
 import type { AssetSink } from './assets.js';
 import { buildStandaloneHtml, createFrontmatterPanel, parseFrontmatter } from './frontmatter.js';
 
+/**
+ * The four views of one document (ADR-0025: views are not modes). Read is the
+ * GitHub-exact render, Source the raw editor, Split both panes, and Live the
+ * inline decorated editor (ADR-0027).
+ */
+export type DocumentView = 'read' | 'source' | 'split' | 'live';
+const DOCUMENT_VIEWS: readonly DocumentView[] = ['read', 'source', 'split', 'live'];
 
 export interface WorkspaceOptions {
   engine: MarkdownEngine;
@@ -224,7 +231,6 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         softBreakAsBr: true,
       });
       mountUnits(sanitiseUnits(unsafeBlocks));
-    }
     }
     await hydrateMermaid(previewPane);
     // RTL/bidi (onemark-76u.8): app-level hydration on the rendered DOM —
