@@ -48,16 +48,3 @@ describe('IdbWorkspaceStore specifics', () => {
   });
 });
 
-describe('DesktopWorkspaceStore stub (onemark-o26)', () => {
-  it('every method rejects: the desktop adapter is not implemented yet', async () => {
-    const store = new DesktopWorkspaceStore();
-    await expect(store.list()).rejects.toThrow(/not implemented/);
-    await expect(store.get('id')).rejects.toThrow(/not implemented/);
-    await expect(
-      store.add({ name: 'N', root: { provider: 'folder', handle: '/tmp/n' } }),
-    ).rejects.toThrow(/not implemented/);
-    await expect(store.rename('id', 'N')).rejects.toThrow(/not implemented/);
-    await expect(store.markOpened('id')).rejects.toThrow(/not implemented/);
-    await expect(store.remove('id')).rejects.toThrow(/not implemented/);
-  });
-});

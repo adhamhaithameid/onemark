@@ -156,12 +156,17 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<TreeEntryDto>) -> std::io::Resul
 }
 
 /// Recursive folder copy for `duplicatePath` (the fs plugin copies files
-/// only). Refuses to write onto an existing target — the provider picked a
-/// free name first; a second occupant means a race and we fail closed.
+/// only). Both paths are root-relative and pass through
+/// [`verify_tree_path`] first — the command is invocable from the webview,
+/// so it must not trust an absolute path (TM-010 defence in depth).
+/// Refuses to write onto an existing target — the provider picked a free
+/// name first; a second occupant means a race and we fail closed.
 #[tauri::command]
-pub fn copy_dir(from: &str, to: &str) -> Result<(), String> {
-    let source = PathBuf::from(from);
-    let target = PathBuf::from(to);
+pub fn copy_dir(root: &str, from: &str, to: &str) -> Result<(), String> {
+    let from_canon = verify_tree_path(root, from)?;
+    let to_canon = verify_tree_path(root, to)?;
+    let source = PathBuf::from(&from_canon);
+    let target = PathBuf::from(&to_canon);
     if !source.is_dir() {
         return Err(format!("not a folder: {from}"));
     }
@@ -342,15 +347,11 @@ mod tests {
         fs::write(root.join("src/a.md"), "A").expect("file");
         fs::write(root.join("src/inner/b.md"), "B").expect("file");
 
-        copy_dir(
-            str(&root.join("src")),
-            str(&root.join("src (2)")),
-        )
-        .expect("copy must succeed");
+        copy_dir(str(&root), "src", "src (2)").expect("copy must succeed");
         assert_eq!(fs::read_to_string(root.join("src (2)/a.md")).unwrap(), "A");
         assert_eq!(fs::read_to_string(root.join("src (2)/inner/b.md")).unwrap(), "B");
 
-        let occupied = copy_dir(str(&root.join("src")), str(&root.join("src (2)")));
+        let occupied = copy_dir(str(&root), "src", "src (2)");
         assert!(occupied.is_err(), "an occupied target must be refused");
         let _ = fs::remove_dir_all(&root);
     }
@@ -359,9 +360,23 @@ mod tests {
     fn refuses_to_copy_a_missing_or_file_source() {
         let root = temp_dir("copy-dir-bad");
         fs::write(root.join("file.md"), "x").expect("file");
-        assert!(copy_dir(str(&root.join("missing")), str(&root.join("y"))).is_err());
-        assert!(copy_dir(str(&root.join("file.md")), str(&root.join("y"))).is_err());
+        assert!(copy_dir(str(&root), "missing", "y").is_err());
+        assert!(copy_dir(str(&root), "file.md", "y").is_err());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refuses_copy_paths_that_escape_the_root() {
+        let base = temp_dir("copy-dir-escape");
+        let root = base.join("vault");
+        let outside = base.join("outside");
+        fs::create_dir_all(root.join("src")).expect("root");
+        fs::create_dir_all(&outside).expect("outside dir");
+        assert!(copy_dir(str(&root), "../outside", "stolen").is_err());
+        assert!(!root.join("stolen").exists(), "nothing may be copied in");
+        assert!(copy_dir(str(&root), "src", "../../stolen").is_err());
+        assert!(!outside.join("src").exists(), "nothing may be copied out");
+        let _ = fs::remove_dir_all(&base);
     }
 
     // --- trash_path ---

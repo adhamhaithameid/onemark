@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/capability/2",
   "identifier": "default",
-  "description": "M2 capability set: core window/IPC, folder picking (dialog) and folder read/write (fs). Files are scoped at runtime to what the user picks through the dialog — no broad filesystem access. Opener (onemark-5bw.6): external links the reader confirmed in the preview, restricted to http/https/mailto — no path opening, no tel.",
+  "description": "M2 capability set: core window/IPC, folder picking (dialog) and folder read/write (fs). Files are scoped at runtime to what the user picks through the dialog — no broad filesystem access. Tree operations (onemark-g61.9): mkdir/rename/copy-file/watch join the set; copy_dir/trash_path/verify_tree_path/list_tree are the app's own Rust commands (not plugin permissions) and re-verify containment in Rust. Opener (onemark-5bw.6): external links the reader confirmed in the preview, restricted to http/https/mailto — no path opening, no tel.",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -11,6 +11,10 @@
     "fs:allow-write-text-file",
     "fs:allow-remove",
     "fs:allow-stat",
+    "fs:allow-mkdir",
+    "fs:allow-rename",
+    "fs:allow-copy-file",
+    "fs:allow-watch",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

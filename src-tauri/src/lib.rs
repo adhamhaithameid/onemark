@@ -13,6 +13,7 @@
 
 use onemark_engine::{parse_to_json, ParseOptions};
 
+pub mod appdata;
 pub mod folder_tree;
 
 #[tauri::command]
@@ -179,6 +180,8 @@ pub fn run() {
             greet,
             parse_markdown,
             verify_path_in_root,
+            appdata::appdata_read,
+            appdata::appdata_write,
             folder_tree::verify_tree_path,
             folder_tree::trash_path,
             folder_tree::list_tree,
