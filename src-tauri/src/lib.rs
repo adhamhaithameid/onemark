@@ -27,6 +27,56 @@ fn parse_markdown(source: &str) -> Result<serde_json::Value, String> {
     serde_json::from_str(&json).map_err(|e| format!("engine emitted invalid JSON: {e}"))
 }
 
+/// The native menu table (onemark-4mr.5): `(group, command id, accelerator)`.
+/// Pure data, so the accelerators test headless. The ids are the SAME
+/// vocabulary the web shortcut registry defines
+/// (`apps/web/src/shell/shortcuts.ts`); every item is forwarded to the
+/// webview as an `onemark://menu` event carrying the id, and the web
+/// dispatch runs it — one command map for web and desktop.
+/// `CmdOrCtrl` maps to Cmd on macOS and Ctrl on Windows/Linux, which is the
+/// platform-correct behaviour the PRD asks for.
+/// Human labels for the menu ids (kept in step with the TS registry's
+/// `MENU_COMMANDS` labels).
+const MENU_LABELS: &[(&str, &str)] = &[
+    ("new-tab", "New Tab"),
+    ("open-folder", "Open Folder…"),
+    ("save", "Save"),
+    ("show-source", "Show Source Pane"),
+    ("show-preview", "Show Preview Pane"),
+    ("toggle-theme", "Toggle Theme"),
+    ("bold", "Bold"),
+    ("italic", "Italic"),
+    ("code", "Code"),
+    ("heading", "Heading"),
+    ("list", "List"),
+    ("quote", "Quote"),
+    ("quick-open", "Quick Open"),
+    ("commands", "Command Palette"),
+];
+
+fn menu_spec() -> Vec<(&'static str, &'static str, &'static str)> {
+    vec![
+        // File
+        ("File", "new-tab", "CmdOrCtrl+N"),
+        ("File", "open-folder", "CmdOrCtrl+O"),
+        ("File", "save", "CmdOrCtrl+S"),
+        // View
+        ("View", "show-source", "CmdOrCtrl+Alt+1"),
+        ("View", "show-preview", "CmdOrCtrl+Alt+2"),
+        ("View", "toggle-theme", "CmdOrCtrl+L"),
+        // Format — inserts GFM syntax through the web formatter
+        ("Format", "bold", "CmdOrCtrl+B"),
+        ("Format", "italic", "CmdOrCtrl+I"),
+        ("Format", "code", "CmdOrCtrl+E"),
+        ("Format", "heading", "CmdOrCtrl+Alt+H"),
+        ("Format", "list", "CmdOrCtrl+Shift+L"),
+        ("Format", "quote", "CmdOrCtrl+Shift+K"),
+        // Help (About is a predefined item, added in the builder)
+        ("Help", "quick-open", "CmdOrCtrl+P"),
+        ("Help", "commands", "CmdOrCtrl+Shift+P"),
+    ]
+}
+
 /// TM-005/TM-006 (onemark-g61.8) backstop behind the TypeScript segment
 /// validator (`assertSafeFileName` in `@onemark/storage`, which runs first and
 /// owns the full rule table: NFC, reserved device names, trailing dot/space,
@@ -147,9 +197,15 @@ pub fn run() {
         // the CodeMirror source pane (webview text editing routes through the
         // menu's action targets).
         .setup(|app| {
+            use std::collections::BTreeMap;
+            use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
+
+            // Task 2.5 + onemark-4mr.5: Edit (macOS text-editing actions) and
+            // Window stay native predefined items; File/View/Format/Help are
+            // built from `menu_spec` for every desktop OS and forwarded to
+            // the webview, where the TS shortcut dispatch runs the ids.
             #[cfg(target_os = "macos")]
             {
-                use tauri::menu::{MenuBuilder, PredefinedMenuItem, SubmenuBuilder};
                 let edit = SubmenuBuilder::new(app, "Edit")
                     .undo()
                     .redo()
@@ -165,12 +221,49 @@ pub fn run() {
                     .close_window()
                     .build()?;
                 let menu = MenuBuilder::new(app)
-                    .item(&PredefinedMenuItem::about(app, None, None)?)
                     .item(&edit)
                     .item(&window)
                     .build()?;
                 app.set_menu(menu)?;
             }
+
+            let mut groups: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
+            for (group, id, accelerator) in menu_spec() {
+                groups.entry(group).or_default().push((id, accelerator));
+            }
+            let mut items = Vec::new();
+            for (group, entries) in groups {
+                let mut submenu = SubmenuBuilder::new(app, group);
+                for (id, accelerator) in entries {
+                    let label = MENU_LABELS
+                        .iter()
+                        .find(|(i, _)| *i == id)
+                        .map(|(_, l)| *l)
+                        .unwrap_or(id);
+                    let item = MenuItemBuilder::with_id(id, label)
+                        .accelerator(accelerator)
+                        .build(app)?;
+                    submenu = submenu.item(&item);
+                }
+                items.push(submenu.build()?);
+            }
+            let help = SubmenuBuilder::new(app, "Help")
+                .item(&PredefinedMenuItem::about(app, None, None)?)
+                .build()?;
+            let mut menu = MenuBuilder::new(app);
+            for item in &items {
+                menu = menu.item(item);
+            }
+            let menu = menu.item(&help).build()?;
+            app.set_menu(menu)?;
+
+            // Every custom item lands in the webview as `onemark://menu`.
+            use tauri::{Emitter, Manager};
+            app.on_menu_event(|app, event| {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.emit("onemark://menu", event.id().0.clone());
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -419,5 +512,69 @@ mod path_verification {
             "a symlinked root must canonicalise first: {result:?}"
         );
         let _ = fs::remove_dir_all(&base);
+    }
+}
+
+#[cfg(test)]
+mod menu_spec_tests {
+    //! onemark-4mr.5: the native menu table is pure data so the accelerators
+    //! are testable headless. The webview listens on `onemark://menu` and
+    //! runs the SAME command ids the TS registry defines
+    //! (`apps/web/src/shell/shortcuts.ts`).
+
+    use super::menu_spec;
+
+    #[test]
+    fn every_desktop_group_is_present() {
+        let spec = menu_spec();
+        for group in ["File", "View", "Format", "Help"] {
+            assert!(
+                spec.iter().any(|(g, _, _)| *g == group),
+                "menu must contain a {group} group"
+            );
+        }
+    }
+
+    #[test]
+    fn core_commands_carry_the_right_accelerators() {
+        let spec = menu_spec();
+        let accel = |id: &str| {
+            spec.iter()
+                .find(|(_, i, _)| *i == id)
+                .map(|(_, _, a)| *a)
+                .unwrap_or_else(|| panic!("missing accelerator for {id}"))
+        };
+        assert_eq!(accel("save"), "CmdOrCtrl+S");
+        assert_eq!(accel("new-tab"), "CmdOrCtrl+N");
+        assert_eq!(accel("open-folder"), "CmdOrCtrl+O");
+        assert_eq!(accel("commands"), "CmdOrCtrl+Shift+P");
+        assert_eq!(accel("quick-open"), "CmdOrCtrl+P");
+    }
+
+    #[test]
+    fn format_commands_match_the_ts_registry_bindings() {
+        let spec = menu_spec();
+        let accel = |id: &str| {
+            spec.iter()
+                .find(|(_, i, _)| *i == id)
+                .map(|(_, _, a)| *a)
+                .unwrap_or_else(|| panic!("missing accelerator for {id}"))
+        };
+        assert_eq!(accel("bold"), "CmdOrCtrl+B");
+        assert_eq!(accel("italic"), "CmdOrCtrl+I");
+        assert_eq!(accel("code"), "CmdOrCtrl+E");
+        assert_eq!(accel("heading"), "CmdOrCtrl+Alt+H");
+        assert_eq!(accel("list"), "CmdOrCtrl+Shift+L");
+        assert_eq!(accel("quote"), "CmdOrCtrl+Shift+K");
+    }
+
+    #[test]
+    fn ids_are_unique_across_groups() {
+        let spec = menu_spec();
+        let mut ids: Vec<&str> = spec.iter().map(|(_, i, _)| *i).collect();
+        ids.sort_unstable();
+        let len = ids.len();
+        ids.dedup();
+        assert_eq!(ids.len(), len, "menu command ids must be unique");
     }
 }

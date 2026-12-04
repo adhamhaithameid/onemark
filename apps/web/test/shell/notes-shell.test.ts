@@ -19,6 +19,7 @@ import {
   type PaletteCommand,
 } from '../../src/shell/notes-shell.js';
 import type { KV } from '../../src/shell/mode.js';
+import { MemoryTreeStorage } from '../../src/shell/tree-fake.js';
 
 let engine: MarkdownEngine;
 let highlighter: SyntaxHighlighter;
@@ -333,8 +334,8 @@ describe('command palette (onemark-4mr.4)', () => {
     handle.destroy();
     ws.destroy();
     root.remove();
-  });
-});
+  });});
+
 
 describe('outline, word count, reading time (onemark-4mr.6)', () => {
   const DOC = ['# Alpha', '', 'intro para', '', '## Beta', '', 'more text here', ''].join('\n');
@@ -468,5 +469,63 @@ describe('settings panel (onemark-4mr.7)', () => {
     handle.destroy();
     ws.destroy();
     root.remove();
+  });});
+
+
+describe('folder tree in the notes shell (onemark-4mr.2)', () => {
+  async function makeShellWithTree() {
+    const tree = new MemoryTreeStorage();
+    await tree.createFolder('notes');
+    await tree.createFile('notes/plan.md', '# Plan\n');
+    const shell = await makeShell();
+    shell.handle.destroy();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const handle = await mountNotesShell({
+      workspace: shell.ws,
+      storage: shell.storage,
+      root,
+      kv: shell.kv,
+      onSwitchMode: shell.onSwitchMode,
+      engine,
+      outlineDebounceMs: 0,
+      tree,
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    return { ...shell, handle, root, tree };
+  }
+
+  it('renders the tree instead of the flat list and opens files into tabs', async () => {
+    const { handle, ws, root } = await makeShellWithTree();
+    expect(document.querySelector('.om-tree')).toBeTruthy();
+    expect(document.querySelector('.om-sidebar-list')?.getAttribute('hidden') !== null).toBe(true);
+    // Top-level folders start collapsed: expand before opening the file.
+    (document.querySelector('.om-tree-item[data-path="notes"]') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 10));
+    const plan = document.querySelector('.om-tree-item[data-path="notes/plan.md"]') as HTMLButtonElement;
+    expect(plan).toBeTruthy();
+    plan.click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ws.tabs().map((t) => t.title)).toContain('plan.md');
+    handle.destroy();
+    ws.destroy();
+    root.remove();
+  });
+  it('renders a formatting bar whose buttons insert GFM syntax (onemark-4mr.8)', async () => {
+    const { ws, handle, root } = await makeShellWithTree();
+    const bar = document.querySelector('.om-formatbar') as HTMLElement;
+    expect(bar).toBeTruthy();
+    const bold = [...bar.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Bold') as HTMLButtonElement;
+    expect(bold).toBeTruthy();
+    const active = ws.tabs().find((t) => t.active)!.id;
+    ws.setDocumentText('a word here\n');
+    ws.placeCursor(active, 2);
+    ws.dispatchSelectionRange(active, 4);
+    bold.click();
+    expect(ws.tabState(active)!.text).toContain('a **word** here');
+    handle.destroy();
+    ws.destroy();
+    root.remove();
   });
 });
+

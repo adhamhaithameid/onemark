@@ -235,3 +235,31 @@ describe('spellcheck setting (onemark-4mr.7)', () => {
     ws.destroy();
   });
 });
+
+describe('GFM insert seam (onemark-4mr.8 formatting bar)', () => {
+  it('wraps the selection with GFM markers', async () => {
+    const { ws, storage } = await makeWorkspace();
+    const a = await storage.put({ name: 'g.md', content: 'hello bold world\n' });
+    await ws.openInTab(a.ref);
+    const tab = ws.tabs()[0]!.id;
+    ws.placeCursor(tab, 6); // after "hello "
+    ws.dispatchSelectionRange(tab, 4); // selects "bold"
+    ws.insertGfm('bold');
+    const state = ws.tabState(tab)!;
+    expect(state.text).toContain('hello **bold** world');
+    ws.destroy();
+  });
+
+  it('prefixes the current line for block syntax', async () => {
+    const { ws, storage } = await makeWorkspace();
+    const a = await storage.put({ name: 'h.md', content: 'line one\n' });
+    await ws.openInTab(a.ref);
+    const tab = ws.tabs()[0]!.id;
+    ws.placeCursor(tab, 3);
+    ws.insertGfm('list');
+    expect(ws.tabState(tab)!.text).toContain('- line one');
+    ws.insertGfm('heading');
+    expect(ws.tabState(tab)!.text).toContain('## - line one');
+    ws.destroy();
+  });
+});

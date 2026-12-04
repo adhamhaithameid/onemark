@@ -18,6 +18,8 @@ import {
   type KV,
 } from './shell/mode.js';
 import { loadSettings, type Settings } from './shell/settings.js';
+import { wireSwipeDrawer } from './shell/touch.js';
+import { MENU_COMMANDS, detectPlatform, matchesShortcut } from './shell/shortcuts.js';
 import type { NotesShellHandle, PaletteCommand } from './shell/notes-shell.js';
 
 const THEME_CYCLE: ThemeChoice[] = ['system', 'light', 'dark'];
@@ -258,6 +260,68 @@ async function boot(): Promise<void> {
     if (sidebar && toolbar) sidebar.style.top = `${toolbar.offsetHeight}px`;
     document.body.classList.toggle('om-sidebar-open');
   });
+
+  // Touch drawers (onemark-4mr.8): edge-swipe opens the library, a leftward
+  // swipe inside it closes. The gesture classifier is pure and tested.
+  wireSwipeDrawer(document.body, () => document.body.classList.contains('om-sidebar-open'), (action) => {
+    if (mode !== 'notes') return;
+    document.body.classList.toggle('om-sidebar-open', action === 'open-drawer');
+  });
+
+  // ── Shortcut dispatch (onemark-4mr.5): one registry for web keydowns and
+  // the native menu's `onemark://menu` events. quick-open/commands stay in
+  // the Notes shell's own handler. ─────────────────────────────────────────
+  const platform = detectPlatform();
+  const FORMAT_KINDS = ['bold', 'italic', 'code', 'heading', 'list', 'quote'] as const;
+  function runCommand(id: string): boolean {
+    switch (id) {
+      case 'save':
+        void workspace.save();
+        return true;
+      case 'new-tab':
+        workspace.newTab();
+        return true;
+      case 'toggle-theme':
+        themeButton.click();
+        return true;
+      case 'show-source':
+        setPane('split');
+        return true;
+      case 'show-preview':
+        setPane('preview');
+        return true;
+      case 'open-folder':
+        if (storage.capabilities.canOpenFolder) void (storage as TauriFolderStorage).openFolder();
+        return true;
+      case 'quick-open':
+      case 'commands':
+        return false; // the Notes shell owns the palette keys
+      default:
+        if ((FORMAT_KINDS as readonly string[]).includes(id)) {
+          workspace.insertGfm(id as (typeof FORMAT_KINDS)[number]);
+          return true;
+        }
+        return false;
+    }
+  }
+  document.addEventListener('keydown', (e) => {
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+    for (const { id } of MENU_COMMANDS) {
+      if (matchesShortcut(e, id, platform)) {
+        if (runCommand(id)) e.preventDefault();
+        return;
+      }
+    }
+  });
+  if (IN_TAURI) {
+    // Native menu items (src-tauri) emit their command id; the webview runs
+    // it through the same dispatch.
+    const { listen } = await import('@tauri-apps/api/event');
+    await listen<string>('onemark://menu', (event) => {
+      runCommand(String(event.payload));
+    });
+  }
 
   function setPane(pane: 'split' | 'preview'): void {
     document.body.dataset['pane'] = pane;

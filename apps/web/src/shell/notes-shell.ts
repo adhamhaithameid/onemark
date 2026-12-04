@@ -13,6 +13,8 @@
 import { MODE_CONFIGS, type KV } from './mode.js';
 import { GFM_OPTIONS, walk, type MarkdownEngine, type MarkdownNode } from '@onemark/engine';
 import { loadSettings, saveSettings, type Settings } from './settings.js';
+import { createTreeView, type TreeViewHandle } from './tree-view.js';
+import type { TreeStorageProvider } from './tree-types.js';
 import type { DocumentRef, StorageProvider } from '@onemark/storage';
 import type { SessionTab, Workspace } from '../workspace.js';
 
@@ -56,6 +58,14 @@ export interface NotesShellOptions {
   outlineDebounceMs?: number;
   /** Wired by the entry: applies a settings change to the app (onemark-4mr.7). */
   onSettingsChange?: (change: Partial<Settings>) => void;
+  /**
+   * Folder-tree provider (onemark-4mr.2, the storage-v2 contract). When
+   * attached, the sidebar renders the virtualised tree instead of the flat
+   * list; opening a file goes through the same workspace tabs.
+   */
+  tree?: TreeStorageProvider;
+  /** Fired after tree mutations so the entry can refresh its own views. */
+  onChanged?: () => void;
 }
 
 export interface NotesShellHandle {
@@ -110,6 +120,36 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
   }
   sidebar.append(list, empty);
   root.append(sidebar);
+
+  // ── Folder tree (onemark-4mr.2): rendered when the caller attaches a
+  //    TreeStorageProvider (the v2 contract; the local fake stands in until
+  //    the storage-v2 merge). The flat list stays for plain providers. ─────
+  let treeHandle: TreeViewHandle | undefined;
+  if (options.tree) {
+    list.hidden = true;
+    empty.hidden = true;
+    const treeContainer = document.createElement('div');
+    treeContainer.className = 'om-tree-container';
+    sidebar.append(treeContainer);
+    treeHandle = createTreeView({
+      tree: options.tree,
+      kv,
+      container: treeContainer,
+      onOpen: (entry) => {
+        // Pre-merge (g61.4): the tree provider owns reads, so the tab opens
+        // as a snapshot; save-back lands with the real provider.
+        void options
+          .tree!.read(entry)
+          .then((content) => workspace.openSnapshot({ ...entry, id: entry.path }, content))
+          .then(() => options.onChanged?.());
+      },
+      onChanged: () => {
+        void refreshLibrary();
+        options.onChanged?.();
+      },
+    });
+    void treeHandle.refresh();
+  }
 
   // ── Outline (onemark-4mr.6): AST headings of the active tab. Clicking an
   //    entry puts the caret on the heading line and scrolls the preview. ──
@@ -194,6 +234,31 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
   const statusText = document.createElement('span');
   statusbar.append(statusText);
   root.append(statusbar);
+
+  // ── Formatting bar (onemark-4mr.8): phone Notes chrome above the status
+  //    bar; every button drives the workspace's GFM insert seam. ──────────
+  const formatbar = document.createElement('div');
+  formatbar.className = 'om-formatbar';
+  formatbar.hidden = true;
+  const GFM_BUTTONS: Array<{ kind: 'bold' | 'italic' | 'code' | 'heading' | 'list' | 'quote'; label: string; title: string }> = [
+    { kind: 'bold', label: 'B', title: 'Bold' },
+    { kind: 'italic', label: 'I', title: 'Italic' },
+    { kind: 'code', label: '</>', title: 'Code' },
+    { kind: 'heading', label: 'H2', title: 'Heading' },
+    { kind: 'list', label: '•', title: 'List' },
+    { kind: 'quote', label: '❝', title: 'Quote' },
+  ];
+  for (const { kind, label, title } of GFM_BUTTONS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'om-formatbar-item';
+    button.textContent = label;
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    button.addEventListener('click', () => workspace.insertGfm(kind));
+    formatbar.append(button);
+  }
+  root.append(formatbar);
 
   function updateStatusbar(): void {
     const active = workspace.tabs().find((tab) => tab.active);
@@ -522,6 +587,8 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
       palette.remove();
       settingsPanel.remove();
       statusbar.remove();
+      formatbar.remove();
+      treeHandle?.destroy();
       delete root.dataset['mode'];
     },
   };

@@ -39,6 +39,18 @@ body[data-mode='notes'] {
     / auto 1fr;
 }
 
+/* Phone Notes adds the formatting bar above the status bar (onemark-4mr.8). */
+@media (max-width: 767px) {
+  body[data-mode='notes'] {
+    grid-template:
+      'toolbar toolbar' auto
+      'sidebar app' 1fr
+      'formatbar formatbar' auto
+      'statusbar statusbar' auto
+      / auto 1fr;
+  }
+}
+
 :focus-visible {
   outline: var(--om-focus-ring-width) solid var(--om-focus-ring);
   outline-offset: var(--om-focus-ring-offset);
@@ -404,6 +416,131 @@ body[data-mode='notes'] {
   color: var(--om-text-muted);
 }
 
+/* ── Folder tree (onemark-4mr.2) — virtualised rows over a spacer ─────── */
+.om-tree {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.om-tree-viewport {
+  position: relative;
+  min-height: 100%;
+}
+
+.om-tree-spacer {
+  position: relative;
+}
+
+.om-tree-row {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+.om-tree-row.om-tree-label {
+  padding: var(--om-space-2) var(--om-space-2) var(--om-space-1);
+  font-size: var(--om-font-size-xs);
+  font-weight: var(--om-weight-semibold);
+  letter-spacing: var(--om-letter-spacing-wide);
+  text-transform: uppercase;
+  color: var(--om-text-muted);
+}
+
+.om-tree-item {
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-1);
+  width: 100%;
+  height: var(--om-control-sm);
+  padding: 0 var(--om-space-2);
+  border: none;
+  border-radius: var(--om-radius-sm);
+  background: transparent;
+  color: var(--om-text);
+  font:
+    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  transition: var(--om-transition-colors);
+}
+
+.om-tree-item:hover {
+  background: var(--om-surface-raised);
+}
+
+.om-tree-item--active {
+  background: var(--om-surface);
+  font-weight: var(--om-weight-medium);
+}
+
+.om-tree-item--fav .om-tree-name::before {
+  content: '★ ';
+  color: var(--om-primary);
+}
+
+.om-tree-arrow {
+  flex: none;
+  color: var(--om-text-subtle);
+  font-size: 10px;
+}
+
+.om-tree-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.om-tree-rename {
+  width: 100%;
+  height: var(--om-control-sm);
+  border: var(--om-border-width-thin) solid var(--om-primary);
+  border-radius: var(--om-radius-sm);
+  background: var(--om-surface-raised);
+  color: var(--om-text);
+  font:
+    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
+  padding: 0 var(--om-space-2);
+  box-sizing: border-box;
+}
+
+.om-tree-menu {
+  position: fixed;
+  z-index: var(--om-z-modal);
+  width: 200px;
+  padding: var(--om-space-1);
+  background: var(--om-surface-raised);
+  border: var(--om-border-width-thin) solid var(--om-border);
+  border-radius: var(--om-radius-md);
+  box-shadow: var(--om-shadow-md);
+  display: flex;
+  flex-direction: column;
+}
+
+.om-tree-menu-item {
+  height: var(--om-control-sm);
+  border: none;
+  border-radius: var(--om-radius-sm);
+  background: transparent;
+  color: var(--om-text);
+  font:
+    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
+  text-align: left;
+  padding: 0 var(--om-space-3);
+  cursor: pointer;
+}
+
+.om-tree-menu-item:hover:not([disabled]) {
+  background: var(--om-surface);
+}
+
+.om-tree-menu-item[disabled] {
+  color: var(--om-text-subtle);
+  cursor: default;
+  opacity: var(--om-opacity-disabled);
+}
+
 /* ── Settings panel (onemark-4mr.7) — same family as the palette ──────── */
 .om-settings {
   position: fixed;
@@ -620,6 +757,63 @@ body[data-editor-width='comfortable'] .onemark-preview-pane > * {
 
   .onemark-preview-pane {
     padding: var(--om-space-4);
+  }
+}
+
+/* ── Formatting bar (onemark-4mr.8) — phone Notes chrome ──────────────── */
+.om-formatbar {
+  display: none;
+}
+
+[data-mode='notes'] .om-formatbar {
+  grid-area: formatbar;
+  display: none; /* phone-only; the media query below turns it on */
+}
+
+@media (max-width: 767px) {
+  [data-mode='notes'] .om-formatbar {
+    display: flex;
+    align-items: center;
+    gap: var(--om-space-1);
+    padding: var(--om-space-1) var(--om-space-2);
+    background: var(--om-surface);
+    border-top: var(--om-border-width-thin) solid var(--om-border);
+  }
+}
+
+.om-formatbar-item {
+  flex: 1;
+  height: var(--om-control-md);
+  border: none;
+  border-radius: var(--om-radius-sm);
+  background: transparent;
+  color: var(--om-text);
+  font:
+    var(--om-weight-medium) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
+  cursor: pointer;
+}
+
+.om-formatbar-item:active {
+  background: var(--om-surface);
+}
+
+/* ── Touch targets (onemark-4mr.8): 44px minimum on coarse pointers ────── */
+@media (pointer: coarse) {
+  .onemark-toolbar button,
+  .om-tab,
+  .om-tab-new,
+  .om-sidebar-item,
+  .om-outline-item,
+  .om-palette-item,
+  .om-tree-item,
+  .om-tree-menu-item,
+  .om-formatbar-item {
+    min-height: 44px;
+  }
+
+  .onemark-toolbar button,
+  .om-tab-new {
+    min-width: 44px;
   }
 }
 

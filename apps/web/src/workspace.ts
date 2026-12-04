@@ -77,6 +77,12 @@ export interface Workspace {
   openDocument(ref: DocumentRef): Promise<void>;
   /** Opens ref as its own tab (activating an existing tab for the same ref). */
   openInTab(ref: DocumentRef): Promise<TabSummary>;
+  /**
+   * Opens a content snapshot as a tab (onemark-4mr.2 tree files before the
+   * storage-v2 merge): display-only ref-less tab, so save stays a no-op
+   * until the tree provider owns writes (onemark-g61.4).
+   */
+  openSnapshot(entry: DocumentRef, content: string): Promise<TabSummary>;
   /** A fresh untitled tab (the Notes shell "+" button). */
   newTab(): TabSummary;
   activateTab(id: string): void;
@@ -93,6 +99,15 @@ export interface Workspace {
   setTabScroll(id: string, scrollTop: number): void;
   /** Toggles the browser spellcheck attribute on every tab's editor content (onemark-4mr.7). */
   setSpellcheck(on: boolean): void;
+  /**
+   * Inserts GFM syntax around the active tab's selection — the seam the
+   * touch formatting bar drives (onemark-4mr.8). Inline kinds wrap the
+   * selection; block kinds prefix the current line. Test seam:
+   * dispatchSelectionRange.
+   */
+  insertGfm(kind: 'bold' | 'italic' | 'code' | 'heading' | 'list' | 'quote'): void;
+  /** Test seam: selects [anchor, anchor+length) in one tab. */
+  dispatchSelectionRange(id: string, length: number): void;
   /**
    * Puts the caret on `line` (1-based) and scrolls the tab's editor so the
    * line is centred (onemark-4mr.6 outline navigation).
@@ -126,6 +141,8 @@ const TAB_CLOSE_CLASS = 'om-tab-close';
 interface Tab {
   id: string;
   ref: DocumentRef | undefined;
+  /** Display title for ref-less tabs (tree snapshots, onemark-4mr.2). */
+  title?: string;
   dirty: boolean;
   view: EditorView;
   /** Wrapper that owns visibility — CodeMirror's base theme forces
@@ -176,7 +193,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   function summaryOf(tab: Tab): TabSummary {
     return {
       id: tab.id,
-      title: tab.ref?.name ?? 'Untitled',
+      title: tab.ref?.name ?? tab.title ?? 'Untitled',
       dirty: tab.dirty,
       active: isActive(tab),
     };
@@ -409,6 +426,28 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       return summaryOf(tab);
     },
 
+    async openSnapshot(entry: DocumentRef, content: string): Promise<TabSummary> {
+      const reuse = reusableEmptyTab();
+      let tab: Tab;
+      if (reuse) {
+        reuse.view.dispatch({
+          changes: { from: 0, to: reuse.view.state.doc.length, insert: content },
+        });
+        reuse.title = entry.name;
+        tab = reuse;
+      } else {
+        tab = makeTab(content, undefined);
+        tab.title = entry.name;
+        tabs.push(tab);
+      }
+      tab.ref = undefined;
+      tab.dirty = false;
+      setActive(tab);
+      notifyTabsChanged();
+      await renderPreview(content);
+      return summaryOf(tab);
+    },
+
     newTab(): TabSummary {
       const tab = makeTab('', undefined);
       tabs.push(tab);
@@ -484,6 +523,42 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     setSpellcheck(on: boolean): void {
       editorSpellcheck = on;
       for (const tab of tabs) tab.view.contentDOM.setAttribute('spellcheck', String(on));
+    },
+
+    dispatchSelectionRange(id: string, length: number): void {
+      const tab = tabById(id);
+      if (!tab) return;
+      const anchor = tab.view.state.selection.main.anchor;
+      tab.view.dispatch({ selection: { head: anchor + length, anchor } });
+    },
+
+    insertGfm(kind): void {
+      const tab = tabById(activeId);
+      if (!tab) return;
+      const state = tab.view.state;
+      const range = state.selection.main;
+      const inline: Record<string, [string, string]> = {
+        bold: ['**', '**'],
+        italic: ['_', '_'],
+        code: ['`', '`'],
+      };
+      if (kind in inline) {
+        const [before, after] = inline[kind]!;
+        const selected = state.sliceDoc(range.from, range.to);
+        tab.view.dispatch({
+          changes: { from: range.from, to: range.to, insert: `${before}${selected}${after}` },
+          selection: { head: range.from + before.length + selected.length + after.length, anchor: range.from + before.length },
+        });
+        return;
+      }
+      // Block kinds prefix the line under the cursor (idempotent enough for
+      // v1: the bar is a shortcut, not an editor command suite).
+      const line = state.doc.lineAt(range.head);
+      const prefix = kind === 'heading' ? '## ' : kind === 'list' ? '- ' : '> ';
+      tab.view.dispatch({
+        changes: { from: line.from, to: line.from, insert: prefix },
+        selection: { anchor: range.head + prefix.length },
+      });
     },
 
     scrollToLine(id: string, line: number): void {
