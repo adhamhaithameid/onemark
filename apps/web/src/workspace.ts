@@ -16,8 +16,10 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import type { MarkdownEngine, MarkdownNode } from '@onemark/engine';
 import { GFM_OPTIONS } from '@onemark/engine';
 import {
-  renderToSafeHtml,
-  sanitiseBlocks,
+  renderToUnsafeBlocks,
+  sanitiseHtml,
+  joinBlocks,
+  groupStraddlingBlocks,
   hydrateMathInHtml,
   hydrateMermaid,
   collectFenceLanguages,
@@ -27,6 +29,13 @@ import type { DocumentRef, StorageProvider } from '@onemark/storage';
 
 import { applyTheme, type ThemeChoice } from './theme.js';
 import { attachPreviewLinkPolicy } from './link-policy.js';
+import {
+  intersectionObserverAvailable,
+  mountVirtualisedBlocks,
+  shouldVirtualise,
+  VIRTUALISE_THRESHOLD_BYTES,
+  type BlockVirtualiser,
+} from './block-virtualiser.js';
 
 export interface WorkspaceOptions {
   engine: MarkdownEngine;
@@ -45,6 +54,12 @@ export interface WorkspaceOptions {
   /** Tests pass 0 to skip debounce waits. Default 150 ms (task 1.15). */
   debounceMs?: number;
   prefersDark?: boolean;
+  /**
+   * Preview HTML bytes above which the pane virtualises (perf ladder rung 4,
+   * onemark-7et.2). Default {@linkcode VIRTUALISE_THRESHOLD_BYTES}; tests
+   * inject a small value to exercise the path without a huge document.
+   */
+  virtualiseThresholdBytes?: number;
 }
 
 export interface Workspace {
@@ -80,6 +95,39 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
 
   let current: DocumentRef | undefined;
   let dirty = false;
+  // Rung 4 (onemark-7et.2): set when the preview virtualises; the DOM then
+  // holds a window of blocks while previewHtml() must still serve the whole
+  // document (export and the integration contract read it).
+  let virtualiser: BlockVirtualiser | undefined;
+  const virtualiseThreshold = options.virtualiseThresholdBytes ?? VIRTUALISE_THRESHOLD_BYTES;
+
+  /**
+   * Sanitised mount units: straddling raw-HTML groups stay atomic (ADR-0023 —
+   * sanitiseHtml per group, joined, is exactly what sanitiseBlocks does), and
+   * each unit is the smallest HTML the preview can mount alone.
+   */
+  function sanitiseUnits(unsafeBlocks: string[]): string[] {
+    return groupStraddlingBlocks(unsafeBlocks).map((group) => sanitiseHtml(joinBlocks(group)));
+  }
+
+  function mountUnits(units: string[]): void {
+    const total = units.reduce((sum, unit) => sum + unit.length, 0);
+    virtualiser?.destroy();
+    virtualiser = undefined;
+    if (shouldVirtualise(total, virtualiseThreshold) && intersectionObserverAvailable()) {
+      virtualiser = mountVirtualisedBlocks(previewPane, units, {
+        // Math hydrates at string level just before its unit mounts — the
+        // same sanitise-then-hydrate order the whole-document path uses.
+        prepare: (unit) => hydrateMathInHtml(unit),
+        mounted: (slot) => {
+          void hydrateMermaid(slot);
+        },
+      });
+      return;
+    }
+    previewPane.innerHTML = hydrateMathInHtml(joinBlocks(units));
+    void hydrateMermaid(previewPane);
+  }
 
   async function renderPreview(source: string): Promise<void> {
     const theme = document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light';
@@ -87,8 +135,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       // Worker path: parse+render+highlight happened off-thread; sanitise the
       // blocks (chunked, linear) and hydrate math here, on the main thread's
       // complete DOM (fail-closed).
-      const blocks = await options.renderHtml(source, theme);
-      previewPane.innerHTML = hydrateMathInHtml(sanitiseBlocks(blocks));
+      mountUnits(sanitiseUnits(await options.renderHtml(source, theme)));
     } else {
       const ast: MarkdownNode = await engine.parse(source, GFM_OPTIONS);
       if (highlighter) {
@@ -98,9 +145,17 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         // enhancement, never a failed render.
         await highlighter.ensureLanguages(collectFenceLanguages(ast)).catch(() => {});
       }
-      previewPane.innerHTML = renderToSafeHtml(ast, highlighter ? { highlighter, theme } : {});
+      // The unsafe-blocks path mirrors renderToSafeHtml's forced options; the
+      // sanitise+hydrate happens in mountUnits, per block above the threshold
+      // and whole-document below it.
+      const unsafeBlocks = renderToUnsafeBlocks(ast, {
+        ...(highlighter ? { highlighter, theme } : {}),
+        urlPolicy: true,
+        headingAnchors: true,
+        softBreakAsBr: true,
+      });
+      mountUnits(sanitiseUnits(unsafeBlocks));
     }
-    await hydrateMermaid(previewPane);
   }
 
   const editorView = new EditorView({
@@ -191,10 +246,14 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     },
 
     previewHtml(): string {
-      return previewPane.innerHTML;
+      // Virtualised panes hold a window of the document, not the document;
+      // the contract promises the document (export, integration tests).
+      return virtualiser ? virtualiser.fullHtml : previewPane.innerHTML;
     },
 
     destroy(): void {
+      virtualiser?.destroy();
+      virtualiser = undefined;
       unbindLinks();
       unbindScroll();
       editorView.destroy();

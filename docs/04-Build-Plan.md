@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Revised | 2026-08-16 |
+| Revised | 2026-11-19 — v2: M5 (Notes mode) added per [ADR-0025](adr/0025-two-app-modes-viewer-and-notes.md) |
 | Constraint | Solo · bandwidth varies from zero to full-time |
 
 ---
@@ -11,7 +11,7 @@
 
 1. **Every milestone is independently shippable and usable.** No milestone leaves the project in a half-refactored state — bandwidth is unpredictable and a three-week gap must never land mid-surgery.
 2. **The riskiest thing goes first inside each milestone.** If the WASM round-trip doesn't work, nothing else matters, so it is task one.
-3. **Anything not required by the done-line ([PRD §5.1](02-PRD.md)) is deferred.** No exceptions, no "while I'm in here".
+3. **Anything not required by the done-line ([PRD §5.1](02-PRD.md)) is deferred.** No exceptions, no "while I'm in here". Since v2 the rule is per mode: Viewer answers to §5.1, Notes answers to [PRD v2](07-PRD-v2-two-modes.md).
 
 > Effort estimates below are **full-time-equivalent** and deliberately rough. With variable bandwidth, treat them as ordering information, not dates.
 
@@ -136,13 +136,34 @@
 
 ---
 
-## v2 candidates — *not scheduled, not promised*
+## M5 · Notes mode — *the file manager and live writing* (v2)
 
-Ordered by expected value, all deferred until v1 ships and gets used daily:
+**Not scheduled, not promised** — starts only after the author signs off the v2 scope reviews
 
-1. **Inline live preview** (CodeMirror 6 decorations, Obsidian-style) — costs a permanent second parser (Lezer)
+Adds a second mode beside the Viewer, per [ADR-0025](adr/0025-two-app-modes-viewer-and-notes.md) (modes), [ADR-0026](adr/0026-rust-core-tauri-ui-confirmed.md) (Rust core stays), [ADR-0027](adr/0027-live-view-lezer-decorations.md) (Live view over the Lezer tree). Requirements and budgets: [PRD v2](07-PRD-v2-two-modes.md). The Viewer gates never loosen — the `viewer-mode` CI job (onemark-xhu.5) blocks on them.
+
+| # | Task | Verify |
+|---|---|---|
+| 5.1 | Notes shell loads lazily; the Viewer entry stays ≤ 2 MB gzipped | bundle gate on both entries |
+| 5.2 | Library: folder workspaces, tree with create/rename/move/duplicate/delete (trash on desktop), favourites + recents in app data | WorkspaceStore + tree CRUD contract suite (onemark-g61) |
+| 5.3 | Tabs with dirty markers, restored at launch | tab suite; relaunch restores open tabs |
+| 5.4 | Quick open (Cmd+P) in a 10,000-file workspace | p95 ≤ 50 ms — QuickOpenIndex (onemark-g61.7), gated in CI |
+| 5.5 | Autosave (temp file, then rename) + recovery within 1 s of a `kill -9` | crash-recovery harness |
+| 5.6 | Live view (decorations over the Lezer tree) ships in Notes | Lezer/comrak agreement gate ≥ 99% blocks ([ADR-0027](adr/0027-live-view-lezer-decorations.md)) |
+| 5.7 | Mode switch keeps document, cursor, scroll; launch rules (file open → Viewer) | mode-switcher suite (onemark-4mr) |
+| 5.8 | Reload on external change: clean tab reloads, dirty tab asks | watch-core suite (onemark-g61.5) |
+
+**Done when the v2 done-line sentence is literally true:** *the author keeps a folder of notes open across launches, switches modes without losing the document, cursor or scroll position, and writes in Live view without losing a character after a crash.*
+
+---
+
+## Deferred candidates — *not scheduled, not promised*
+
+Ordered by expected value, all deferred. The first v2 candidate was promoted; the rest wait.
+
+1. ~~**Inline live preview** (CodeMirror 6 decorations, Obsidian-style)~~ — **promoted into M5** as the Live view, decided and built as decorations over the existing Lezer tree, not a second markdown parser ([ADR-0027](adr/0027-live-view-lezer-decorations.md))
 2. **Obsidian dialect profile + switch** — the original two-engine idea, done correctly as one engine with profiles
-3. **Search across documents**
+3. **Search across documents** — Notes "Should" rank ([PRD v2](07-PRD-v2-two-modes.md)); the QuickOpen index (onemark-g61.7) is its foundation
 4. **Native Swift Apple app** consuming the same AST (ADR-0005 keeps this open)
 5. **Print / PDF export**
 6. **Replace `comrak` with a from-scratch parser** behind the same interface — the deep-learning payoff of ADR-0002, with a working reference to diff against
@@ -158,3 +179,4 @@ Ordered by expected value, all deferred until v1 ships and gets used daily:
 | M2 · macOS | 🟡 **2.1–2.7 done** — shell compiles, native comrak + determinism proven in-shell, FolderStorage (dialog/fs, persisted folder), Edit/Window menus, `.md` associations, file watching, corpus determinism in CI ([ADR-0020](adr/0020-tauri-v2-spike-gonogo.md)). Remaining: 2.8 signing/notarization (author Apple Developer ID) + first interactive desktop run (`cargo tauri dev`) |
 | M3 · Windows + Linux | ⬜ not started |
 | M4 · Mobile | ⬜ not started |
+| M5 · Notes mode (v2) | ⬜ not started — Live view and library core landed behind the `onemark-76u`/`onemark-g61` beads; the Notes shell itself is not built. Scope: [PRD v2](07-PRD-v2-two-modes.md) |

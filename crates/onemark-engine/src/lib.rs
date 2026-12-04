@@ -162,6 +162,7 @@ pub fn parse(source: &str, options: &ParseOptions) -> MarkdownNode {
     let arena = Arena::new();
     let comrak_options = to_comrak_options(options);
     let root = comrak::parse_document(&arena, source, &comrak_options);
+    recover_swallowed_links(&arena, root, source, options);
     let lines = LineIndex::new(source);
     convert(root, &lines)
 }
@@ -180,13 +181,19 @@ pub fn render_to_html(source: &str, options: &ParseOptions) -> String {
     let arena = Arena::new();
     let comrak_options = to_comrak_options(options);
     let root = comrak::parse_document(&arena, source, &comrak_options);
+    recover_swallowed_links(&arena, root, source, options);
     let mut out = String::new();
     comrak::format_html(root, &comrak_options, &mut out)
         .expect("formatting into a String cannot fail");
     out
 }
 
-fn to_comrak_options(options: &ParseOptions) -> comrak::Options<'static> {
+/// The comrak option table for `options`. `#[doc(hidden)]`: this leaks the
+/// comrak type past the crate boundary on purpose, for the render-spike
+/// example (onemark-7et.1) to time parse and render as separate stages.
+/// Product callers stay on `parse` / `render_to_html` and never see comrak.
+#[doc(hidden)]
+pub fn to_comrak_options(options: &ParseOptions) -> comrak::Options<'static> {
     let Dialect::Gfm = options.dialect;
     let ext = options.extensions;
 
@@ -204,6 +211,132 @@ fn to_comrak_options(options: &ParseOptions) -> comrak::Options<'static> {
     // GitHub emits heading anchors; the renderer owns that, so the parser stays quiet.
     o.extension.header_ids = None;
     o
+}
+
+/// Recovers the links that comrak's math attention swallowed (onemark-czp).
+///
+/// comrak pairs `$` signs BEFORE inline brackets resolve, so
+/// `[$http service](https://docs.angularjs.org/api/ng/service/$http)` becomes
+/// a bogus math span that spans the `](` and no link is formed. GitHub's
+/// tokenizer resolves the brackets instead. When an inline container holds a
+/// dollar-math node whose literal contains `](` — real LaTeX never does — the
+/// container's source slice is re-parsed with the math extension off and its
+/// inline children replace the container's. Brackets win, exactly as on
+/// github.com. The demotion belt in `describe` stays for anything this pass
+/// bails on, so the product can never render a broken math span.
+fn recover_swallowed_links<'a>(
+    arena: &'a Arena<'a>,
+    root: &'a AstNode<'a>,
+    source: &str,
+    options: &ParseOptions,
+) {
+    // Inline containers that may hold a mis-tokenised math span. Table cells
+    // are deliberately excluded: their sourcepos slice carries the `|`
+    // delimiters, so re-parsing it would re-read the pipes as text. The
+    // demotion belt in `describe` handles cells.
+    fn holds_inlines(v: &NodeValue) -> bool {
+        matches!(v, NodeValue::Paragraph | NodeValue::Heading(_))
+    }
+
+    // Collect containers first: splicing mutates the tree, so the scan must
+    // not walk a tree that changes under it. Iterative on purpose — the parse
+    // tree's depth is attacker-controlled and the wasm32 stack is 1 MB.
+    let mut containers: Vec<&AstNode> = Vec::new();
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        if holds_inlines(&node.data.borrow().value) && has_swallowed_math(node) {
+            containers.push(node);
+        }
+        for child in node.children() {
+            stack.push(child);
+        }
+    }
+    if containers.is_empty() {
+        return;
+    }
+
+    let lines = LineIndex::new(source);
+    let mut reparse_options = to_comrak_options(options);
+    reparse_options.extension.math_dollars = false;
+
+    for container in containers {
+        let sp = container.data.borrow().sourcepos;
+        let start = lines.offset(sp.start.line, sp.start.column);
+        // comrak's end column is inclusive.
+        let end = lines.offset(sp.end.line, sp.end.column) + 1;
+        let slice = if start < end && end <= source.len() {
+            match source.get(start..end) {
+                Some(s) => s,
+                None => continue,
+            }
+        } else {
+            continue;
+        };
+
+        let reparsed = comrak::parse_document(arena, slice, &reparse_options);
+        // Exactly one block holding inline children: anything else means the
+        // slice split differently than the original parse — leave the
+        // container alone and let the demotion belt handle it.
+        let block = match reparsed.first_child() {
+            Some(b) if b.next_sibling().is_none() && b.first_child().is_some() => b,
+            _ => continue,
+        };
+
+        let slice_start_line = sp.start.line;
+        let slice_start_col = sp.start.column;
+        let old: Vec<&AstNode> = container.children().collect();
+        for child in old {
+            child.detach();
+        }
+        let new_children: Vec<&AstNode> = block.children().collect();
+        for new_child in &new_children {
+            shift_sourcepos(new_child, slice_start_line - 1, slice_start_col - 1);
+        }
+        container.extend(new_children);
+    }
+}
+
+/// True when the subtree holds a dollar-math node whose literal captured link
+/// syntax (`](`) — the signature of comrak's mis-tokenisation.
+fn has_swallowed_math<'a>(node: &'a AstNode<'a>) -> bool {
+    let mut stack = vec![node];
+    while let Some(n) = stack.pop() {
+        if let NodeValue::Math(m) = &n.data.borrow().value {
+            if m.dollar_math && m.literal.contains("](") {
+                return true;
+            }
+        }
+        for child in n.children() {
+            stack.push(child);
+        }
+    }
+    false
+}
+
+/// Shifts re-parsed source positions back into the parent document's frame:
+/// slice line 1 maps to `line_delta + 1`, and slice-line-1 columns gain
+/// `col_delta`. The AST's positions stay usable for scroll sync (M1.16).
+fn shift_sourcepos<'a>(node: &'a AstNode<'a>, line_delta: usize, col_delta: usize) {
+    let mut stack = vec![node];
+    while let Some(n) = stack.pop() {
+        {
+            let mut data = n.data.borrow_mut();
+            let sp = &mut data.sourcepos;
+            sp.start.line += line_delta;
+            sp.end.line += line_delta;
+            // Columns shift only for positions that sit on the slice's first
+            // line; a node may start and end on different lines.
+            if sp.start.line == line_delta + 1 {
+                sp.start.column += col_delta;
+            }
+            if sp.end.line == line_delta + 1 {
+                sp.end.column += col_delta;
+            }
+        }
+        for child in n.children() {
+            stack.push(child);
+        }
+    }
 }
 
 /// Byte offsets of the start of every line, so a 1-based line/column pair can be
@@ -454,9 +587,22 @@ fn describe(value: &NodeValue) -> Described {
         }
 
         NodeValue::Math(m) => {
-            attrs.insert("display".into(), AttrValue::Bool(m.display_math));
-            attrs.insert("dollars".into(), AttrValue::Bool(m.dollar_math));
-            ("math", Some(m.literal.clone()))
+            // Math tokenisation must not swallow link syntax (onemark-7et.3).
+            // comrak's math attention pairs `$` signs before brackets resolve,
+            // so `[$x service](…/$x)` can produce a math span whose literal
+            // contains the `](` it consumed — GitHub renders the link and no
+            // math at all. Real LaTeX never contains `](`, so a dollar-math
+            // literal carrying it is a mis-tokenisation: demote it back to its
+            // raw source text. (Link recovery is comrak's inline precedence,
+            // tracked separately.)
+            if m.dollar_math && m.literal.contains("](") {
+                let fence = if m.display_math { "$$" } else { "$" };
+                ("text", Some(format!("{fence}{0}{fence}", m.literal)))
+            } else {
+                attrs.insert("display".into(), AttrValue::Bool(m.display_math));
+                attrs.insert("dollars".into(), AttrValue::Bool(m.dollar_math));
+                ("math", Some(m.literal.clone()))
+            }
         }
 
         NodeValue::MultilineBlockQuote(_) => ("block_quote", None),

@@ -4,6 +4,7 @@
 |---|---|
 | Originated | 2026-06-02 |
 | This revision | 2026-08-16 |
+| Amended | **2026-11-19 — v2 scope (ADR-0025/0026/0027): Notes mode joins Viewer mode.** See the amendment note below. |
 | Status | Approved |
 
 ---
@@ -11,6 +12,8 @@
 ## The one sentence
 
 > **GitHub-identical Markdown rendering, offline, on every device — because GitHub's fidelity currently only exists inside github.com.**
+
+> **v2 amendment:** OneMark is now two modes sharing one core. **Viewer** keeps the whole v1 scope and every v1 non-goal. **Notes** adds a file manager, tabs, and writing that feels like a document — the original "not a note app" position is lifted for the Notes shell only. Decisions: [ADR-0025](adr/0025-two-app-modes-viewer-and-notes.md) (modes), [ADR-0026](adr/0026-rust-core-tauri-ui-confirmed.md) (Rust core confirmed), [ADR-0027](adr/0027-live-view-lezer-decorations.md) (Live view). Scope detail: [PRD v2](07-PRD-v2-two-modes.md).
 
 ## The origin
 
@@ -43,7 +46,7 @@ This project is **not** primarily a market opportunity. It is, in ranked order:
 3. A portfolio artifact
 4. Something strangers may find useful
 
-Goal 4 is a consequence, never a driver. Naming this openly is what keeps the scope honest: a product chasing users would add sync, accounts and a plugin marketplace. OneMark does not, and the non-goals list in the PRD is binding.
+Goal 4 is a consequence, never a driver. Naming this openly is what keeps the scope honest: a product chasing users would add sync, accounts and a plugin marketplace. OneMark does not, and the non-goals list in the PRD is binding — as amended for Notes mode by [ADR-0025](adr/0025-two-app-modes-viewer-and-notes.md).
 
 ## Audience
 
@@ -51,7 +54,7 @@ Goal 4 is a consequence, never a driver. Naming this openly is what keeps the sc
 
 **Secondary: developers** who write GFM and want to see it correctly without pushing first.
 
-**Not targeted:** general note-takers, students seeking a study tool, prose writers. Those audiences license infinite features.
+**Not targeted:** general note-takers, students seeking a study tool, prose writers *as a market*. Those audiences license infinite features. The v2 Notes mode ([ADR-0025](adr/0025-two-app-modes-viewer-and-notes.md)) serves the author's own notes with tabs and folders — deliberately scoped: no graph view, no backlinks, no tag database, no PKM ambitions.
 
 ## The ambition, stated plainly
 
