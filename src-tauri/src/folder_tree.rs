@@ -106,11 +106,10 @@ pub fn trash_path(root: &str, rel_path: &str) -> Result<(), String> {
 /// file system, and a crash before the rename leaves the temp for the
 /// journal replay.
 #[tauri::command]
-pub fn rename_path_replace(root: &str, rel_from: &str, rel_to: &str) -> Result<(), String> {
-    let from = verify_tree_path(root, rel_from)?;
-    let to = verify_tree_path(root, rel_to)?;
-    std::fs::rename(&from, &to)
-        .map_err(|e| format!("cannot rename {rel_from:?} over {rel_to:?}: {e}"))
+pub fn rename_path_replace(root: &str, from: &str, to: &str) -> Result<(), String> {
+    let from = verify_tree_path(root, from)?;
+    let to = verify_tree_path(root, to)?;
+    std::fs::rename(&from, &to).map_err(|e| format!("cannot rename over the target: {e}"))
 }
 
 /// One recursive walk of `root`, reporting every entry with its kind.
