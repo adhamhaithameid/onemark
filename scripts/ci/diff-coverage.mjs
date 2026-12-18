@@ -60,8 +60,14 @@ for (const line of diff.split('\n')) {
   for (let n = start; n < start + count; n++) set.add(n);
 }
 
-// Only source files count as executable change surface.
+// Only source files count as executable change surface: the packages and
+// apps that carry a coverage report. CI scripts, the fidelity harness and
+// the benchmarks run under their own gates, never under vitest coverage, so
+// counting them reports 0% for lines that no report can see. The predicate
+// was wider than this contract until 2026-12-18: the gate stayed green only
+// while fewer than 20 such lines changed.
 const isSource = (path) =>
+  /^(packages|apps)\//.test(path) &&
   /\.(ts|tsx|mjs)$/.test(path) &&
   !/\.d\.ts$/.test(path) &&
   !/(^|\/)(test|tests|e2e|dist|coverage)\//.test(path) &&

@@ -7,9 +7,10 @@
  * HTML fragments, and raw byte soup. A failure here is a real sanitiser bug:
  * write the failing input to a unit test, do not weaken these invariants.
  *
- * Bounded by design: ~1200 cases total, well under 30s, so it can live in
- * the default gate and in CI without blowing the budget. The deeper fuzzing
- * lives in the cargo-fuzz targets (fuzz/); this file covers the TS layer.
+ * Bounded by design: ~1200 cases total, about 12 s, so it can live in the
+ * default gate. The deeper fuzzing lives in the cargo-fuzz targets (fuzz/);
+ * this file covers the TS layer. CI raises the case count through
+ * FAST_CHECK_NUM_RUNS; the per-test timeout scales with it.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -100,33 +101,57 @@ function para(text: string): MarkdownNode {
 const domAvailable = typeof DOMParser !== 'undefined';
 /** CI raises the case count (FAST_CHECK_NUM_RUNS) without touching the file. */
 const numRuns = Number(process.env.FAST_CHECK_NUM_RUNS ?? 400);
+/** 30 s covers the default 400 cases per property; the budget scales with the count. */
+const timeoutMs = 30_000 * Math.max(1, numRuns / 400);
+
+const TURN_EVERY = 50;
+let casesSinceTurn = 0;
+
+/**
+ * Gives the event loop one real turn every TURN_EVERY cases, which keeps the
+ * heap flat. jsdom frees a parsed document only in a FinalizationRegistry
+ * cleanup, and V8 runs that cleanup as a task, never as a microtask.
+ * fast-check gives no turn, so without this each case kept its documents:
+ * the heap passed 500 MB at 4000 cases (measured 2026-12-18). The cost per
+ * case still grows with the number of cases, for a different reason: see
+ * the note on FAST_CHECK_NUM_RUNS in security.yml.
+ */
+async function turnEventLoop(): Promise<void> {
+  casesSinceTurn += 1;
+  if (casesSinceTurn < TURN_EVERY) return;
+  casesSinceTurn = 0;
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
 
 describe.runIf(domAvailable)('sanitiser invariants under fuzz (onemark-5bw.3)', () => {
-  it('markdown-ish documents render inert', { timeout: 30_000 }, () => {
+  it('markdown-ish documents render inert', { timeout: timeoutMs }, async () => {
     const render = (doc: string): string => renderToSafeHtml(para(doc));
-    fc.assert(
-      fc.property(markdownDoc, (doc) => {
+    await fc.assert(
+      fc.asyncProperty(markdownDoc, async (doc) => {
         expectInert(render(doc));
         // Sanitising raw HTML through the same profile stays inert too.
         expectInert(sanitiseHtml(doc));
+        await turnEventLoop();
       }),
       { numRuns },
     );
   });
 
-  it('html soup sanitises inert', { timeout: 30_000 }, () => {
-    fc.assert(
-      fc.property(htmlSoup, (soup) => {
+  it('html soup sanitises inert', { timeout: timeoutMs }, async () => {
+    await fc.assert(
+      fc.asyncProperty(htmlSoup, async (soup) => {
         expectInert(sanitiseHtml(soup));
+        await turnEventLoop();
       }),
       { numRuns },
     );
   });
 
-  it('byte soup sanitises inert', { timeout: 30_000 }, () => {
-    fc.assert(
-      fc.property(byteSoup, (soup) => {
+  it('byte soup sanitises inert', { timeout: timeoutMs }, async () => {
+    await fc.assert(
+      fc.asyncProperty(byteSoup, async (soup) => {
         expectInert(sanitiseHtml(soup));
+        await turnEventLoop();
       }),
       { numRuns },
     );

@@ -72,7 +72,10 @@ mod tests {
     #[test]
     fn round_trips_a_document_and_answers_none_when_missing() {
         let dir = temp_dir("round-trip");
-        assert_eq!(read_appdata_file(&dir, "workspaces.json").expect("read"), None);
+        assert_eq!(
+            read_appdata_file(&dir, "workspaces.json").expect("read"),
+            None
+        );
         write_appdata_file(&dir, "workspaces.json", "{\"version\":1}").expect("write");
         assert_eq!(
             read_appdata_file(&dir, "workspaces.json").expect("read"),
@@ -86,14 +89,25 @@ mod tests {
         let base = temp_dir("mkdir");
         let dir = base.join("AppData/OneMark"); // does not exist yet
         write_appdata_file(&dir, "workspaces.json", "{}").expect("write must create the dir");
-        assert_eq!(read_appdata_file(&dir, "workspaces.json").expect("read"), Some("{}".to_string()));
+        assert_eq!(
+            read_appdata_file(&dir, "workspaces.json").expect("read"),
+            Some("{}".to_string())
+        );
         let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn refuses_names_that_could_leave_app_data() {
         let dir = temp_dir("hostile");
-        for name in ["", "..", "../escape.json", "a/b.json", "..\\escape.json", "C:o.json", "bad\0.json"] {
+        for name in [
+            "",
+            "..",
+            "../escape.json",
+            "a/b.json",
+            "..\\escape.json",
+            "C:o.json",
+            "bad\0.json",
+        ] {
             assert!(
                 read_appdata_file(&dir, name).is_err(),
                 "read must refuse {name:?}"
@@ -103,7 +117,10 @@ mod tests {
                 "write must refuse {name:?}"
             );
         }
-        assert!(fs::read_dir(&dir).expect("dir").count() == 0, "nothing was written");
+        assert!(
+            fs::read_dir(&dir).expect("dir").count() == 0,
+            "nothing was written"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }
