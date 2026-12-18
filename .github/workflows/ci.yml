@@ -100,6 +100,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: ./scripts/build-wasm.sh
 
+      # The renderer's default suite includes the theme screenshot gate
+      # (onemark-x50), which needs a real Chromium. Without it the unit and
+      # coverage gates failed on every run (first real Actions run, 2026-12-18).
+      - name: Install Chromium
+        run: pnpm --filter @onemark/renderer exec playwright install chromium --with-deps
+
       # Every gate always runs (continue-on-error) and writes
       # build/ci/results/<name>; the determine-result step fails the job when
       # any failing gate missed its pass. Ported from Organization-name-temp/
@@ -145,11 +151,17 @@ jobs:
       - name: Determine result
         run: bash scripts/ci/aggregate.sh
 
+      # Also carries any baseline the screenshot gate generates for a platform
+      # that has none yet: commit it from this artifact. Inside a `|` block a
+      # `#` line is content, so this note stays above the key.
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ci-gates
-          path: build/ci
+          path: |
+            build/ci
+            packages/renderer/test/__screenshots__
+          if-no-files-found: ignore
 
       - name: PR report
         if: always()
@@ -276,6 +288,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: ./scripts/build-wasm.sh
 
+      # Before the suites, not only before E2E: the renderer's default suite
+      # includes the theme screenshot gate (onemark-x50). Both workspace
+      # packages get an install so either Playwright version has its build.
+      - name: Install Chromium
+        run: |
+          pnpm --filter @onemark/renderer exec playwright install chromium --with-deps
+          pnpm --filter @onemark/web exec playwright install chromium --with-deps
+
       # CommonMark (652) and GFM (22) conformance at the AST layer.
       - name: Engine conformance suites
         run: pnpm --filter @onemark/engine test
@@ -301,8 +321,7 @@ jobs:
       - name: Bundle budget gate (M6)
         run: node scripts/check-bundle.mjs
 
-      # The 5 shipped E2E flows against the built app in real Chromium.
-      - name: Install Chromium
-        run: pnpm --filter @onemark/web exec playwright install chromium --with-deps
+      # The 5 shipped E2E flows against the built app in real Chromium
+      # (Chromium is installed above, before the renderer suite).
       - name: E2E Viewer flows
         run: pnpm --filter @onemark/web test:e2e

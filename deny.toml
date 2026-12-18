@@ -32,7 +32,6 @@ ignore = [
   { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained; transitive of tauri's Linux portal stack; expires 2027-05-19" },
   { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained; transitive of tauri's Linux portal stack; expires 2027-05-19" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained; transitive of tauri's Linux portal stack; expires 2027-05-19" },
-  { id = "RUSTSEC-2026-0594", reason = "chrono private-cookie nonces in forked processes; chrono is transitive via tauri which has not adopted the 0.18 line; no webview cookie usage in this app; expires 2027-06-18 (added 2026-12-18, first real security.yml run)" },
 ]
 
 [licenses]

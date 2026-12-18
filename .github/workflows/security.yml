@@ -34,8 +34,9 @@ jobs:
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
         with:
           # Pinned like the actions below it: a floating tool brought a config
-          # schema change that broke the gate (2026-12-18). The advisory
-          # database is fetched at run time and does not depend on this pin.
+          # schema change that broke the gate (2026-12-18). This is the latest
+          # release on that date. The advisory database is fetched at run time
+          # and does not depend on this pin.
           tool: cargo-audit@0.23.0
       - name: Audit ${{ matrix.root }} lockfile
         working-directory: ${{ matrix.root == 'src-tauri' && 'src-tauri' || '.' }}
@@ -54,8 +55,9 @@ jobs:
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
         with:
           # Pinned: deny.toml and its licence-file hashes are verified against
-          # this version. 0.21 already rejected keys the 0.20 config used.
-          tool: cargo-deny@0.21.0
+          # this version (0.22.3, 2026-12-18). It also reports ignores that an
+          # update would fix, which 0.21 could not see.
+          tool: cargo-deny@0.22.3
       - name: Check ${{ matrix.root }} policy
         # One policy file at the repo root covers both roots. `--manifest-path`
         # is a global flag (cargo-deny 0.21 rejects it after the `check`
@@ -124,6 +126,12 @@ jobs:
         run: |
           host="$(rustc +nightly -vV | sed -n 's/^host: //p')"
           echo "FUZZ_TARGET=$host" >> "$GITHUB_ENV"
+      # `corpus/` is the writable, gitignored growth directory. A fresh
+      # checkout has none, and libFuzzer refuses a missing corpus directory
+      # (first run with the right target, 2026-12-18).
+      - name: Create the corpus directory
+        working-directory: fuzz
+        run: mkdir -p corpus
       # `+nightly` overrides the pinned rust-toolchain.toml: -Zsanitizer is
       # nightly-only, and the repo deliberately pins stable for builds.
       # The committed seeds (fuzz/seeds) prime both targets with real

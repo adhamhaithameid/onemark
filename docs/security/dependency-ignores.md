@@ -36,7 +36,6 @@ tracking bead is a policy violation.
 | RUSTSEC-2026-0371 | `zbus_names` | `zbus` (Linux portal stack) | 2027-05-19 |
 | RUSTSEC-2026-0370 | `zvariant` | `zbus` (Linux portal stack) | 2027-05-19 |
 | RUSTSEC-2026-0372 | `zvariant_derive` | `zbus` (Linux portal stack) | 2027-05-19 |
-| RUSTSEC-2026-0594 | `chrono` | `tauri` (cookie nonces) | 2027-06-18 |
 
 **Why ignoring is sound (reviewed 2026-11-19, `onemark-5bw.3`):** every
 crate arrives only as a transitive of Tauri's own dependency tree. None is
@@ -44,16 +43,16 @@ reachable from untrusted input in the shell — the commands take strings and
 paths through the IPC boundary, and the `fs`/`dialog` plugins own the raw
 I/O. The fix belongs to Tauri's dependency graph, not ours.
 
-**RUSTSEC-2026-0594 (added 2026-12-18, first real Actions run of
-`security.yml`):** chrono < 0.18.3 — private-cookie nonces can repeat in
-forked processes. The patched line (0.18) is a new version series Tauri has
-not adopted; `serde_json` and `url` advisories from the same run were fixed
-by lockfile updates, not ignored. This app keeps no cookies in the webview,
-so the nonce path is unreachable. The same run reported `serde`, `serde_core`
-and `serde_derive` 1.0.229, and `pin-project-lite` 0.2.17, as yanked. Both
+**Resolved by update, not ignored (2026-12-18, first real Actions run of
+`security.yml`):** the run reported RUSTSEC-2026-0594 on `cookie` < 0.18.3
+(private-cookie nonces can repeat in forked processes), transitive via
+`tauri`. `cargo update -p cookie` in `src-tauri` moved it to 0.18.4, so no
+ignore exists for it. An earlier draft of this note named `chrono` as the
+crate; that was wrong. The same run reported `serde`, `serde_core` and
+`serde_derive` 1.0.229, and `pin-project-lite` 0.2.17, as yanked. Both
 `cargo audit` and `cargo deny` fail on a yanked crate. All three lockfiles
-moved to serde 1.0.230 and `pin-project-lite` 0.2.19 on 2026-12-18. That was
-a lockfile update, not an ignore.
+moved to serde 1.0.230 and `pin-project-lite` 0.2.19. No advisory ignore is
+in force for a vulnerability; the table above lists only unmaintained crates.
 
 **Licences of the repo's own crates (2026-12-18):** `onemark-engine` and
 `onemark-wasm` declare PolyForm Noncommercial by file, because crates.io
@@ -88,8 +87,9 @@ The failure is the reminder. On that date, whoever picks up the gate must:
   verified locally).
 - Renews and removals happen in the same commit as the register update, so
   the register never drifts from the policy file.
-- `security.yml` pins `cargo-audit`, `cargo-deny` and `cargo-fuzz` to fixed
-  versions. `deny.toml` and its licence-file hash are verified against
-  `cargo-deny` 0.21.0. Update the pin and the policy file together.
+- `security.yml` pins `cargo-audit` 0.23.0, `cargo-deny` 0.22.3 and
+  `cargo-fuzz` 0.13.2, the latest releases on 2026-12-18. `deny.toml` and its
+  licence-file hash are verified against `cargo-deny` 0.22.3. Update a pin
+  and the policy file together.
 - The licence-file hash in `deny.toml` is the value `cargo-deny` prints in
   its `gather-failure` warning when the clarify entry does not match.

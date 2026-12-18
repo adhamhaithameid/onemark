@@ -1,9 +1,7 @@
 # cargo-audit configuration for the src-tauri root. Same discipline as the
 # workspace root: dated exceptions, registered in
 # docs/security/dependency-ignores.md.
+# RUSTSEC-2026-0594 (cookie < 0.18.3, transitive via tauri) left this list on
+# 2026-12-18: `cargo update -p cookie` fixed it, so no ignore remains.
 [advisories]
-ignore = [
-    # RUSTSEC-2026-0594 (chrono < 0.18.3): transitive via tauri; no webview
-    # cookie usage in this app. Review on expiry (2027-06-18).
-    "RUSTSEC-2026-0594",
-]
+ignore = []

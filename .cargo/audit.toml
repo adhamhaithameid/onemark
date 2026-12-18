@@ -1,11 +1,6 @@
-# cargo-audit configuration. Vulnerabilities fail the gate; the entries
-# below are dated exceptions registered in docs/security/dependency-ignores.md
+# cargo-audit configuration. Vulnerabilities fail the gate; the list below
+# holds dated exceptions registered in docs/security/dependency-ignores.md
 # (the onemark-k0p discipline: dated expiry, reason, review procedure).
+# It is empty: fix by lockfile update first, ignore only with a register entry.
 [advisories]
-ignore = [
-    # RUSTSEC-2026-0594 (chrono < 0.18.3: private-cookie nonces repeat in
-    # forked processes). chrono arrives transitively via tauri, which has not
-    # adopted the 0.18 line; this app uses no webview cookies. Review on
-    # expiry (2027-06-18) or when tauri bumps chrono.
-    "RUSTSEC-2026-0594",
-]
+ignore = []
