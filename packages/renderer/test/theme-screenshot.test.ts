@@ -18,9 +18,11 @@
  *
  * Baselines are per platform (`<theme>.<platform>.baseline.png`). Text
  * metrics and font raster differ between macOS and Linux, so the pixels of
- * one platform cannot arbitrate the other. A missing baseline is generated.
- * In CI that run fails until the file is committed, so a new platform never
- * passes on a baseline that nobody reviewed.
+ * one platform cannot arbitrate the other. Locally, the first run writes a
+ * missing baseline and the developer commits it. In CI, a missing baseline
+ * fails the run, and the image is written as `<theme>.<platform>.generated.png`
+ * (the ci-gates artifact carries it), so no run passes on an image that
+ * nobody reviewed.
  */
 
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -77,11 +79,16 @@ describe('theme screenshots vs committed baselines (ADR-0015 layer 3)', () => {
       mkdirSync(baselineDir, { recursive: true });
       const baselinePath = join(baselineDir, `${theme}.${platform}.baseline.png`);
       if (!existsSync(baselinePath)) {
+        if (process.env.CI) {
+          // Never under the baseline name: a gate that retries would then
+          // pass on an image that nobody reviewed. The ci-gates artifact
+          // carries the generated file; commit it under the baseline name.
+          const generatedPath = join(baselineDir, `${theme}.${platform}.generated.png`);
+          writeBaseline(generatedPath, shot);
+          throw new Error(`no ${platform} baseline for ${theme}: ${generatedPath} was generated; commit it as ${theme}.${platform}.baseline.png`);
+        }
         writeBaseline(baselinePath, shot);
         console.warn(`baseline generated (commit it): ${baselinePath}`);
-        if (process.env.CI) {
-          throw new Error(`no ${platform} baseline for ${theme}: ${baselinePath} was generated; commit it`);
-        }
         return;
       }
 

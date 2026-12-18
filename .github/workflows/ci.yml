@@ -151,9 +151,10 @@ jobs:
       - name: Determine result
         run: bash scripts/ci/aggregate.sh
 
-      # Also carries any baseline the screenshot gate generates for a platform
-      # that has none yet: commit it from this artifact. Inside a `|` block a
-      # `#` line is content, so this note stays above the key.
+      # Also carries any `<theme>.<platform>.generated.png` that the
+      # screenshot gate writes for a platform without a baseline: look at it
+      # and commit it under the .baseline.png name. Inside a `|` block a `#`
+      # line is content, so this note stays above the key.
       - uses: actions/upload-artifact@v4
         if: always()
         with:
