@@ -58,4 +58,19 @@ describe('settings store (onemark-4mr.7)', () => {
     kv.setItem(SETTINGS_KEY, 'not json at all');
     expect(loadSettings(kv)).toEqual(DEFAULT_SETTINGS);
   });
+
+  it('round-trips the live-view marker style (Q1: Obsidian or Typora)', () => {
+    const kv = memoryKV();
+    expect(loadSettings(kv).liveStyle).toBe('element');
+    saveSettings(kv, { liveStyle: 'block' });
+    expect(loadSettings(kv)).toEqual({ ...DEFAULT_SETTINGS, liveStyle: 'block' });
+    saveSettings(kv, { liveStyle: 'element' });
+    expect(loadSettings(kv).liveStyle).toBe('element');
+  });
+
+  it('rejects an unknown live style instead of trusting the blob', () => {
+    const kv = memoryKV();
+    kv.setItem(SETTINGS_KEY, JSON.stringify({ liveStyle: 'wysiwyg' }));
+    expect(loadSettings(kv)).toEqual(DEFAULT_SETTINGS);
+  });
 });

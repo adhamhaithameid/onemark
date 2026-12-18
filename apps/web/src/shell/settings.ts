@@ -20,6 +20,13 @@ export interface Settings {
   defaultMode: AppMode;
   /** Browser spellcheck on the editor content. */
   spellcheck: boolean;
+  /**
+   * Live-view marker style (ADR-0027; Q1 answered 2026-12-18: both ship, the
+   * author picks per session). 'element' = Obsidian-style — markers show for
+   * the element under the cursor; 'block' = Typora-style — markers show for
+   * the whole line.
+   */
+  liveStyle: 'element' | 'block';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -28,6 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   editorWidth: 'wide',
   defaultMode: 'viewer',
   spellcheck: false,
+  liveStyle: 'element',
 };
 
 export const SETTINGS_KEY = 'onemark.settings';
@@ -36,6 +44,7 @@ const THEMES: ReadonlySet<string> = new Set(['system', 'light', 'dark']);
 const FONTS: ReadonlySet<string> = new Set(['system', 'serif', 'mono']);
 const WIDTHS: ReadonlySet<string> = new Set(['wide', 'comfortable']);
 const MODES: ReadonlySet<string> = new Set(['viewer', 'notes']);
+const LIVE_STYLES: ReadonlySet<string> = new Set(['element', 'block']);
 
 export function loadSettings(kv: KV): Settings {
   const raw = kv.getItem(SETTINGS_KEY);
@@ -60,6 +69,9 @@ export function loadSettings(kv: KV): Settings {
       ? (stored['defaultMode'] as Settings['defaultMode'])
       : DEFAULT_SETTINGS.defaultMode,
     spellcheck: typeof stored['spellcheck'] === 'boolean' ? stored['spellcheck'] : DEFAULT_SETTINGS.spellcheck,
+    liveStyle: LIVE_STYLES.has(stored['liveStyle'] as string)
+      ? (stored['liveStyle'] as Settings['liveStyle'])
+      : DEFAULT_SETTINGS.liveStyle,
   };
 }
 
