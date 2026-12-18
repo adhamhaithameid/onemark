@@ -62,6 +62,25 @@ allow = [
 # still logged here each time the count grows.
 confidence-threshold = 0.93
 
+# The repo's own crates carry the project licence by FILE (crates.io rejects
+# the LicenseRef SPDX form — onemark-7et.5), and cargo-deny's text matcher
+# does not recognise PolyForm Noncommercial (confidence 0.08 against the 0.93
+# threshold), so it reports them unlicensed. Each entry names one crate and
+# pins the exact licence file by content hash; the gate still fails if
+# LICENSE.md changes without a fresh review, and an unlicensed dependency is
+# still denied. Found in the first real security.yml run (2026-12-18).
+[[licenses.clarify]]
+name = "onemark-engine"
+version = "*"
+expression = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+license-files = [{ path = "../../LICENSE.md", hash = 0x8e47c99d }]
+
+[[licenses.clarify]]
+name = "onemark-wasm"
+version = "*"
+expression = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+license-files = [{ path = "../../LICENSE.md", hash = 0x8e47c99d }]
+
 [bans]
 # Duplicate major versions of the same crate bloat the binary and widen the
 # audit surface; start at warn so the first report tells us what we carry,
@@ -78,5 +97,6 @@ unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = []
 
-# The workspace is not covered by these sections; they apply to dependencies
-# pulled from crates.io as recorded in Cargo.lock.
+# The advisories and sources sections apply to dependencies pulled from
+# crates.io as recorded in Cargo.lock. The bans and licences sections also see
+# the repo's own crates, which is why they carry licences above.

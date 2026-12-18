@@ -49,9 +49,19 @@ I/O. The fix belongs to Tauri's dependency graph, not ours.
 forked processes. The patched line (0.18) is a new version series Tauri has
 not adopted; `serde_json` and `url` advisories from the same run were fixed
 by lockfile updates, not ignored. This app keeps no cookies in the webview,
-so the nonce path is unreachable. `serde/serde_derive/serde_core` 1.0.229
-yanked warnings are informational (the 0.229 line was re-published as
-1.0.230+; the next lockfile refresh should pick it up).
+so the nonce path is unreachable. The same run reported `serde`, `serde_core`
+and `serde_derive` 1.0.229, and `pin-project-lite` 0.2.17, as yanked. Both
+`cargo audit` and `cargo deny` fail on a yanked crate. All three lockfiles
+moved to serde 1.0.230 and `pin-project-lite` 0.2.19 on 2026-12-18. That was
+a lockfile update, not an ignore.
+
+**Licences of the repo's own crates (2026-12-18):** `onemark-engine` and
+`onemark-wasm` declare PolyForm Noncommercial by file, because crates.io
+rejects the `LicenseRef-` SPDX form (bead `onemark-7et.5`). `cargo-deny`
+cannot recognise that licence text and reported both crates as unlicensed.
+`deny.toml` now has one `[[licenses.clarify]]` entry for each crate. Each
+entry names the crate and pins `LICENSE.md` by content hash. If `LICENSE.md`
+changes, the gate fails until the hash is reviewed and updated.
 
 ## What happens on 2027-05-19
 
@@ -78,3 +88,8 @@ The failure is the reminder. On that date, whoever picks up the gate must:
   verified locally).
 - Renews and removals happen in the same commit as the register update, so
   the register never drifts from the policy file.
+- `security.yml` pins `cargo-audit`, `cargo-deny` and `cargo-fuzz` to fixed
+  versions. `deny.toml` and its licence-file hash are verified against
+  `cargo-deny` 0.21.0. Update the pin and the policy file together.
+- The licence-file hash in `deny.toml` is the value `cargo-deny` prints in
+  its `gather-failure` warning when the clarify entry does not match.

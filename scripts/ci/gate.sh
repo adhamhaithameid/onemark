@@ -134,7 +134,13 @@ case "$name" in
       PATH="$HOME/.cargo/bin:$PATH" run ./scripts/build-wasm.sh || rc=1
     fi
     if [ "$rc" -eq 0 ]; then
-      run corepack pnpm --filter @onemark/web build && node scripts/check-bundle.mjs 2>&1 | tee -a "$log" || rc=1
+      run corepack pnpm --filter @onemark/web build || rc=1
+    fi
+    if [ "$rc" -eq 0 ]; then
+      # Separate runs on purpose: piping the check through tee returned tee's
+      # exit status, so an over-budget bundle could not fail this gate
+      # (found 2026-12-18). `run` logs and keeps the real status.
+      run node scripts/check-bundle.mjs || rc=1
     fi
     [ "$rc" -eq 0 ] && finish pass || finish fail
     ;;
@@ -148,16 +154,16 @@ case "$name" in
       run corepack pnpm --filter @onemark/web build || rc=1
       # The playwright webServer spawn trips the local corepack shim's version
       # check (found 2026-12-18), so this gate starts the preview server
-      # itself. Locally reuseExistingServer attaches to it; CI runners keep
-      # the workflow-owned pnpm and playwright starts its own server.
-      (cd apps/web && corepack pnpm run dev:preview > "../../$log" 2>&1 &)
+      # itself. OM_E2E_SERVER=external makes the Playwright config reuse it:
+      # in CI the config otherwise refuses a busy port (first real run).
+      (cd apps/web && corepack pnpm run dev:preview >> "../../$log" 2>&1 &)
       for _ in $(seq 1 30); do
         curl -sf -o /dev/null http://localhost:4173/ && break
         sleep 1
       done
       run corepack pnpm --filter @onemark/web exec playwright install chromium --with-deps || rc=1
       if [ "$rc" -eq 0 ]; then
-        run corepack pnpm --filter @onemark/web test:e2e || rc=1
+        OM_E2E_SERVER=external run corepack pnpm --filter @onemark/web test:e2e || rc=1
       fi
       lsof -ti tcp:4173 | xargs kill -9 2>/dev/null || true
     fi
