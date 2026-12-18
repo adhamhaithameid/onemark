@@ -55,62 +55,19 @@ jobs:
       - name: Tests (src-tauri)
         run: cargo test --manifest-path src-tauri/Cargo.toml --workspace -- --nocapture
 
-  web:
-    name: Web — WASM build, round-trip gate, TypeScript
+  gates:
+    name: Gates — always-run, aggregated (the sis-backend pattern)
     runs-on: ubuntu-latest
+    env:
+      # Diff-scoped gates compare against the PR base; pushes compare to master.
+      CHANGE_TARGET: ${{ github.event.pull_request.base.ref || 'master' }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.97.1"
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-bindgen-cli@0.2.127
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.28.2
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      # If this fails, the architecture does not hold. Nothing else matters.
-      - name: Build the engine for WebAssembly
-        run: ./scripts/build-wasm.sh
-
-      - name: Report artefact size
-        run: ls -lh packages/engine/wasm/*/*.wasm
-
-      - run: pnpm -r typecheck
-
-      # Deep-module boundaries (packages/README.md): entry points are the only
-      # way into a package; no cycles. Blocks coupling before it compiles.
-      - name: Module boundary gate
-        run: pnpm lint:boundaries
-
-      # Includes the M0.3 round-trip gate, the NFR-6 determinism assertions, the
-      # CommonMark/GFM conformance suites, the XSS corpus and the robustness
-      # suite (pathological nesting must not trap the wasm module).
-      - run: pnpm -r test
-
-      # M6 gate: initial payload < 2 MB gzipped (ADR-0012-era budget; see
-      # scripts/check-bundle.mjs). Blocks CI, and deploy.yml re-runs it so a
-      # bundle regression can never reach Pages.
-      - name: Build the web app
-        run: pnpm --filter @onemark/web build
-      - name: Bundle budget gate (M6)
-        run: node scripts/check-bundle.mjs
-
-  e2e:
-    name: E2E — app flows in real Chromium
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+          # Full history: diff-coverage computes git merge-base against the
+          # target branch; a shallow clone breaks that.
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: "1.97.1"
@@ -129,10 +86,63 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: ./scripts/build-wasm.sh
-      - run: pnpm --filter @onemark/web build
-      - run: pnpm --filter @onemark/web exec playwright install chromium --with-deps
-      - name: E2E app flows
-        run: pnpm --filter @onemark/web test:e2e
+
+      # Every gate always runs (continue-on-error) and writes
+      # build/ci/results/<name>; the determine-result step fails the job when
+      # any failing gate missed its pass. Ported from Organization-name-temp/
+      # sis-backend (.woodpecker.yml + scripts/ci/gate.sh) on the author's
+      # instruction to share one CI/CD pipeline across the org's repos.
+      - name: gate — unit
+        continue-on-error: true
+        timeout-minutes: 20
+        run: bash scripts/ci/gate.sh unit
+      - name: gate — typecheck
+        continue-on-error: true
+        timeout-minutes: 10
+        run: bash scripts/ci/gate.sh typecheck
+      - name: gate — type-coverage
+        continue-on-error: true
+        timeout-minutes: 15
+        run: bash scripts/ci/gate.sh type-coverage
+      - name: gate — coverage
+        continue-on-error: true
+        timeout-minutes: 15
+        run: bash scripts/ci/gate.sh coverage
+      - name: gate — diff-coverage
+        continue-on-error: true
+        timeout-minutes: 10
+        run: bash scripts/ci/gate.sh diff-coverage
+      - name: gate — boundaries
+        continue-on-error: true
+        timeout-minutes: 5
+        run: bash scripts/ci/gate.sh boundaries
+      - name: gate — bundle
+        continue-on-error: true
+        timeout-minutes: 10
+        run: bash scripts/ci/gate.sh bundle
+      - name: gate — e2e
+        continue-on-error: true
+        timeout-minutes: 15
+        run: bash scripts/ci/gate.sh e2e
+      - name: warning gate — mutation (promote to failing after tuning)
+        continue-on-error: true
+        timeout-minutes: 12
+        run: bash scripts/ci/gate.sh mutation
+
+      - name: Determine result
+        run: bash scripts/ci/aggregate.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-gates
+          path: build/ci
+
+      - name: PR report
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/ci/pr-report.mjs
 
   browser-security:
     name: Security — real browser engines

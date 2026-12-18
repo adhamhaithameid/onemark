@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+// The PR report step (the sis-backend github-report.php port): aggregates
+// build/ci/results into one markdown comment on the pull request. Comments
+// dedupe on a marker; on non-PR runs the report prints to stdout instead of
+// posting.
+//
+// Env: GITHUB_TOKEN, GITHUB_REPOSITORY ("owner/repo"), PR_NUMBER (Actions
+// provides it on pull_request events) or CHANGE_ID.
+import { readFileSync } from 'node:fs';
+
+const out = 'build/ci';
+const FAILING = ['unit', 'typecheck', 'type-coverage', 'coverage', 'diff-coverage', 'boundaries', 'bundle', 'e2e'];
+const WARNING = ['rust', 'mutation'];
+const MARKER = '<!-- onemark-ci-gates-report -->';
+
+const icon = { pass: '✅', fail: '❌', warn: '⚠️' };
+function result(name) {
+  try {
+    return readFileSync(`${out}/results/${name}`, 'utf8').trim();
+  } catch {
+    return 'missing';
+  }
+}
+
+const status = (() => {
+  try { return readFileSync(`${out}/status`, 'utf8').trim(); } catch { return 'UNKNOWN'; }
+})();
+
+const rows = [];
+for (const name of [...FAILING, ...WARNING]) {
+  const kind = FAILING.includes(name) ? 'gate' : 'warning';
+  const r = result(name);
+  const verdict = r === 'missing' ? '⬜ never ran' : (icon[r] ?? r);
+  rows.push(`| ${name} (${kind}) | ${verdict} |`);
+}
+
+const warnings = (() => {
+  try { return readFileSync(`${out}/warnings.txt`, 'utf8').trim(); } catch { return ''; }
+})();
+
+const sha = process.env.GITHUB_SHA ?? 'local';
+let body = `${MARKER}\n## CI gates — ${status === 'SUCCESS' ? '✅ SUCCESS' : status === 'FAILURE' ? '❌ FAILURE' : status}\n\n`;
+body += `Commit ${sha}\n\n| Gate | Result |\n|---|---|\n${rows.join('\n')}\n`;
+if (warnings) body += `\n<details><summary>Warnings</summary>\n\n\`\`\`\n${warnings}\n\`\`\`\n</details>\n`;
+
+const repo = process.env.GITHUB_REPOSITORY;
+const token = process.env.GITHUB_TOKEN;
+const prNumber = process.env.PR_NUMBER ?? process.env.CHANGE_ID ?? '';
+
+async function main() {
+  if (!repo || !token || !prNumber) {
+    console.log(body);
+    console.log('(no repository/token/PR — printed instead of posted)');
+    return;
+  }
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'User-Agent': 'onemark-ci-report',
+    'Content-Type': 'application/json',
+    Accept: 'application/vnd.github+json',
+  };
+  const api = (path) => `https://api.github.com/repos/${repo}${path}`;
+  // Dedupe: find our previous comment and update it in place.
+  const list = await (await fetch(api(`/issues/${prNumber}/comments?per_page=100`), { headers })).json();
+  const existing = Array.isArray(list) ? list.find((c) => c.body?.includes(MARKER)) : undefined;
+  const payload = JSON.stringify({ body });
+  if (existing) {
+    await fetch(api(`/issues/comments/${existing.id}`), { method: 'PATCH', headers, body: payload });
+    console.log(`report updated on comment ${existing.id}`);
+  } else {
+    await fetch(api(`/issues/${prNumber}/comments`), { method: 'POST', headers, body: payload });
+    console.log(`report posted on PR ${prNumber}`);
+  }
+}
+
+await main();
