@@ -1,0 +1,8 @@
+{
+  "files": {
+    "crates/onemark-wasm/src/lib.rs": {
+      "name": "WASM boundary",
+      "description": "wasm-bindgen boundary over the engine (tech spec §5): parse_to_json (Design A) and render_to_html (Design B), plus engine_id/engine_version so an AST can be traced to the build that made it — the browser gets the native engine's output byte-identically (NFR-6)."
+    }
+  }
+}

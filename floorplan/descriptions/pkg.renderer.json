@@ -1,0 +1,96 @@
+{
+  "files": {
+    "packages/renderer/spikes/render-spike.driver.ts": {
+      "name": "Render spike driver",
+      "description": "Drives the TypeScript render pipeline over the spike corpus the way production runs it, and compares tag sequences against the Rust spike's output."
+    },
+    "packages/renderer/test/allowlist.test.ts": {
+      "name": "Sanitiser allowlist tests",
+      "description": "Pins that the allowlist is actually enforced (DOMPurify's USE_PROFILES once overwrote it): disallowed elements and attributes are removed, and every element the renderer emits survives."
+    },
+    "packages/renderer/test/browser-security.test.ts": {
+      "name": "Real-browser security tests",
+      "description": "Runs the whole corpus through real browser engines, not jsdom: sanitised output must be inert and the unsanitised corpus must trip the violation detector."
+    },
+    "packages/renderer/test/chunked.test.ts": {
+      "name": "Chunked render tests",
+      "description": "Pins perf-ladder rung 2: renderToUnsafeBlocks plus joinBlocks reproduce the whole-document render byte-for-byte, and sanitiseBlocks never produces a third output."
+    },
+    "packages/renderer/test/commonmark.test.ts": {
+      "name": "CommonMark conformance tests",
+      "description": "Runs the CommonMark suite through the shipping render path (engine to AST to our renderer) and gates metric M3."
+    },
+    "packages/renderer/test/footnotes.test.ts": {
+      "name": "Footnote markup tests",
+      "description": "Pins footnote markup against GitHub's own shape from the golden corpus, including the documented divergence of one backref where GitHub emits two."
+    },
+    "packages/renderer/test/gfm.test.ts": {
+      "name": "GFM conformance tests",
+      "description": "Gates metric M4 at 100% of the GFM extension cases upstream actually runs; the two cases cmark-gfm disables are reported but never gated."
+    },
+    "packages/renderer/test/highlight.test.ts": {
+      "name": "Highlighting tests",
+      "description": "Pins Shiki output: token spans with tk-* classes survive the sanitiser, unknown languages fall back to plain escaping, and no network request is ever made."
+    },
+    "packages/renderer/test/issue-links.test.ts": {
+      "name": "Issue link tests",
+      "description": "Pins the issue-link policy: bare autolinked GitHub issue and pull URLs shorten their text to owner/repo#N, while explicit links and bare #123 stay untouched."
+    },
+    "packages/renderer/test/linkedom.test.ts": {
+      "name": "Partial DOM tests",
+      "description": "Pins fail-closed sanitisation on partial DOMs: linkedom makes renderToSafeHtml throw, happy-dom is refused outright, and a complete DOM still sanitises with no false positive."
+    },
+    "packages/renderer/test/markup.test.ts": {
+      "name": "GitHub markup tests",
+      "description": "Pins GitHub alert div structures, heading anchors with user-content ids and slug dedup, emoji shortcodes and frontmatter display, all surviving the sanitiser unchanged."
+    },
+    "packages/renderer/test/math.test.ts": {
+      "name": "Math tests",
+      "description": "Pins KaTeX hydration after sanitisation: placeholders stay inert on the unsafe path, hostile LaTeX renders with no script vectors, and no network request is made."
+    },
+    "packages/renderer/test/mermaid-browser.test.ts": {
+      "name": "Mermaid browser tests",
+      "description": "Real-Chromium proof that mermaid hydrates to SVG fully offline — any non-file:// fetch fails the test — and that strict security level strips foreignObject HTML labels."
+    },
+    "packages/renderer/test/mermaid.test.ts": {
+      "name": "Mermaid placeholder tests",
+      "description": "Pins that mermaid fences ship as inert language-mermaid code blocks with escaped source that survive sanitisation unchanged, while ordinary fences are left alone."
+    },
+    "packages/renderer/test/remote-images.test.ts": {
+      "name": "Remote image tests",
+      "description": "Pins the remote-image policy: isRemoteUrl classification, referrerpolicy=no-referrer on emitted http(s) images to blunt tracker pings, and the remoteImages=block mode that drops src."
+    },
+    "packages/renderer/test/sanitize.property.test.ts": {
+      "name": "Sanitiser fuzz tests",
+      "description": "Property-based fuzzing: generated markdown-ish, HTML-soup and byte-soup documents must all render inert through the shipping sanitisation path."
+    },
+    "packages/renderer/test/sanitize.test.ts": {
+      "name": "XSS corpus tests",
+      "description": "The NFR-2 security gate: every vector in the XSS corpus renders inert, verified structurally by parsing the output, and the unsanitised path is shown to let them through."
+    },
+    "packages/renderer/test/semantic.test.ts": {
+      "name": "Semantic HTML tests",
+      "description": "Pins NFR-4: headings, lists, quotes, rules, code blocks and images come out as real elements, not div soup, so screen readers see structure."
+    },
+    "packages/renderer/test/text-robustness.test.ts": {
+      "name": "Text robustness tests",
+      "description": "Pins P5: byte-order marks, CRLF, bidirectional text, CJK, ZWJ emoji sequences, combining marks and control characters render without mangling or executable output."
+    },
+    "packages/renderer/test/theme-screenshot.test.ts": {
+      "name": "Theme screenshot tests",
+      "description": "ADR-0015 layer 3: Chromium screenshots the reference fixture in each vendored theme and pixel-diffs it against committed baselines."
+    },
+    "packages/renderer/test/theme.test.ts": {
+      "name": "Vendored CSS tests",
+      "description": "Pins the vendored GitHub CSS structurally and against github-markdown-css@5.8.1 reference values, and that every url() is a data: URI so the themes stay offline."
+    },
+    "packages/renderer/test/url-policy.test.ts": {
+      "name": "URL policy tests",
+      "description": "Pins the URL scheme rule itself: executable schemes are refused even with evasive characters, raster data: images pass, and SVG or any data: link is refused."
+    },
+    "packages/renderer/vitest.config.ts": {
+      "name": "Renderer test config",
+      "description": "Vitest coverage config: gates all renderer sources at 60% lines and 55% branches."
+    }
+  }
+}

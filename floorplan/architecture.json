@@ -1,0 +1,266 @@
+{
+  "$schema": "floorplan/architecture@1",
+  "audience": "developers",
+  "project": {
+    "name": "OneMark",
+    "summary": "One app, two modes (Viewer and Notes) over one shared core: a GitHub-exact markdown engine plus a folder library. Ships as a web app, a macOS desktop shell (Tauri), and a static marketing site; fidelity against real GitHub is proven by a frozen golden corpus in CI.",
+    "entrypoints": [
+      "apps/web/src/main.ts",
+      "src-tauri/src/main.rs",
+      "apps/marketing/app/page.tsx",
+      "packages/engine/src/index.ts",
+      "crates/onemark-engine/src/lib.rs"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "web",
+      "label": "Web app",
+      "kind": "ui",
+      "summary": "The browser and desktop-webview app: Viewer mode (read one file GitHub-identically) and Notes mode (folders, tabs, live writing) over one shared core.",
+      "details": "Framework-free on purpose: CodeMirror 6 plus plain DOM. Shipped to GitHub Pages at /app/ and wrapped by the desktop shell.",
+      "paths": ["apps/web/**"],
+      "exclude": ["apps/web/public/themes/**"]
+    },
+    {
+      "id": "web.shell",
+      "label": "App shell",
+      "kind": "feature",
+      "parent": "web",
+      "summary": "Mode architecture (Viewer/Notes launch rules), the lazy Notes shell, settings, keyboard shortcuts, touch drawers and the library tree view.",
+      "paths": ["apps/web/src/shell/**"]
+    },
+    {
+      "id": "web.workspace",
+      "label": "Document workspace",
+      "kind": "feature",
+      "parent": "web",
+      "summary": "The tabbed document surface: one editor per tab, four views (Read/Source/Split/Live), the virtualised preview pipeline and the lazy Live view.",
+      "paths": ["apps/web/src/workspace.ts", "apps/web/src/workspace/**"]
+    },
+    {
+      "id": "web.features",
+      "label": "Document features",
+      "kind": "feature",
+      "parent": "web",
+      "summary": "Writing and reading features: formatting toolbar, editing commands (find/replace, slash menu, tables), asset paste, frontmatter panel, link policy, themes and the parse worker.",
+      "paths": ["apps/web/src/*.ts"]
+    },
+    {
+      "id": "web.tests",
+      "label": "Web tests",
+      "kind": "test",
+      "parent": "web",
+      "summary": "The jsdom integration suite (330 tests) plus the five Playwright E2E flows and the CI pin that guards the viewer-mode job.",
+      "paths": ["apps/web/test/**", "apps/web/e2e/**"]
+    },
+    {
+      "id": "packages",
+      "label": "Workspace packages",
+      "kind": "library",
+      "summary": "The shared TypeScript packages every app composes: the engine seam, the GitHub-exact renderer, the storage seams, the design tokens and the sync adapters.",
+      "paths": ["packages/**"],
+      "exclude": ["packages/*/coverage/**", "packages/engine/wasm/**"]
+    },
+    {
+      "id": "pkg.tests",
+      "label": "Package tests",
+      "kind": "test",
+      "parent": "packages",
+      "summary": "The per-package contract and integration suites: engine conformance, renderer parity/XSS corpus, storage contract suites.",
+      "paths": ["packages/*/test/**"]
+    },
+    {
+      "id": "pkg.engine",
+      "label": "Markdown engine",
+      "kind": "library",
+      "parent": "packages",
+      "summary": "The MarkdownEngine seam over the Rust engine's WASM build: parse markdown to the frozen AST contract, byte-identical native and web.",
+      "paths": ["packages/engine/**"]
+    },
+    {
+      "id": "pkg.renderer",
+      "label": "GitHub-exact renderer",
+      "kind": "library",
+      "parent": "packages",
+      "summary": "AST to GitHub-identical HTML: the safe/unsafe block pipeline, the fail-closed sanitiser, Shiki highlighting, KaTeX and Mermaid hydration, and the normalizer rules the parity gate runs on.",
+      "paths": ["packages/renderer/**"]
+    },
+    {
+      "id": "pkg.renderer.src",
+      "label": "Renderer implementation",
+      "kind": "library",
+      "parent": "pkg.renderer",
+      "summary": "The render pipeline, sanitiser, highlighter and hydration code, plus the vendored GitHub styles.",
+      "paths": ["packages/renderer/src/**", "packages/renderer/css/**"]
+    },
+    {
+      "id": "pkg.storage",
+      "label": "Storage seams",
+      "kind": "library",
+      "parent": "packages",
+      "summary": "Everything files and library state: the StorageProvider/TreeStorageProvider seams, OPFS and File System Access providers, atomic saves with a crash journal, workspace and library stores, quick-open index, full-text search and the watch coalescer.",
+      "paths": ["packages/storage/**"]
+    },
+    {
+      "id": "pkg.storage.src",
+      "label": "Storage implementation",
+      "kind": "library",
+      "parent": "pkg.storage",
+      "summary": "The providers, atomic-save journal, library stores, search index and watch coalescer behind the package's entry points.",
+      "paths": ["packages/storage/src/**"]
+    },
+    {
+      "id": "pkg.tokens",
+      "label": "Design tokens",
+      "kind": "library",
+      "parent": "packages",
+      "summary": "tokens.json is the single design source: generated CSS custom properties and typed TS, with contrast asserted by tests.",
+      "paths": ["packages/design-tokens/**"]
+    },
+    {
+      "id": "pkg.sync",
+      "label": "Sync adapters",
+      "kind": "library",
+      "parent": "packages",
+      "summary": "The opt-in sync v1 adapters (WebDAV engine, URL safety checks). No sync ships until the verifyInRoot wiring bead lands.",
+      "paths": ["packages/sync/**"]
+    },
+    {
+      "id": "rust.engine",
+      "label": "Rust engine (comrak)",
+      "kind": "library",
+      "summary": "crates/onemark-engine: comrak wrapped behind the AST contract, with the CommonMark/GFM conformance suites and the link-recovery fix as Rust tests.",
+      "paths": ["crates/onemark-engine/**"]
+    },
+    {
+      "id": "rust.wasm",
+      "label": "WASM boundary",
+      "kind": "library",
+      "summary": "crates/onemark-wasm: the wasm-bindgen boundary that makes the native engine's AST byte-identical in the browser (NFR-6).",
+      "paths": ["crates/onemark-wasm/**"]
+    },
+    {
+      "id": "desktop",
+      "label": "Desktop shell (Tauri)",
+      "kind": "ui",
+      "summary": "The Tauri v2 macOS shell: native menus and file associations, the recursive folder tree with OS trash and path verification, app-data persistence and file watching.",
+      "paths": ["src-tauri/**"]
+    },
+    {
+      "id": "quality",
+      "label": "Fidelity and benches",
+      "kind": "test",
+      "summary": "The machinery that proves GitHub-exactness: the frozen golden corpus, the parity harness and normalizer rules, plus the performance benchmark harness.",
+      "paths": ["fidelity/**", "bench/**"],
+      "exclude": ["fidelity/golden/**"]
+    },
+    {
+      "id": "sites",
+      "label": "Sites",
+      "kind": "ui",
+      "summary": "The published surfaces on GitHub Pages: the marketing site, the project dashboard (this hub) and the analytics worker that receives privacy-first events.",
+      "paths": ["apps/marketing/**", "apps/hub/**", "apps/analytics-worker/**"],
+      "exclude": ["apps/marketing/out/**", "apps/marketing/.next/**"]
+    },
+    {
+      "id": "ops",
+      "label": "Ops and tooling",
+      "kind": "infra",
+      "summary": "The CI/CD gates, the WASM build, bundle and marketing checks, perf arbitration, publishing and the fuzz targets.",
+      "paths": ["scripts/**", "fuzz/**"]
+    },
+    {
+      "id": "ext.pages",
+      "label": "GitHub Pages",
+      "kind": "external",
+      "summary": "Where the site, the app, the knowledge graph and the floorplan deploy.",
+      "hosts": ["adhamhaithameid.github.io"]
+    },
+    {
+      "id": "ext.githubapi",
+      "label": "GitHub API",
+      "kind": "external",
+      "summary": "POST /markdown rendered the golden corpus's expected HTML; the corpus is frozen, so the API is a historical oracle, never a runtime dependency.",
+      "hosts": ["api.github.com"]
+    }
+  ],
+  "edges": [
+    {
+      "from": "ops",
+      "to": "ext.pages",
+      "kind": "call",
+      "label": "deploys site + /app + /graph + /map",
+      "description": "deploy.yml builds the marketing site, the web app, and stages the graphify knowledge graph and the floorplan map, then publishes everything to Pages."
+    },
+    {
+      "from": "web",
+      "to": "desktop",
+      "kind": "rpc",
+      "label": "Tauri IPC commands",
+      "description": "Inside the desktop shell the app talks to Rust commands for folder trees, atomic writes, app data and watching; the web build never pulls them (dynamic imports)."
+    },
+    {
+      "from": "web",
+      "to": "ext.pages",
+      "kind": "data",
+      "label": "reads the deployed app",
+      "description": "The published build at /app/ is the same code the repository ships."
+    }
+  ],
+  "flows": [
+    {
+      "id": "open-a-file",
+      "title": "Opening a file (Viewer)",
+      "steps": [
+        { "node": "apps/web/src/main.ts", "note": "Boot picks storage (OPFS, File System Access, desktop folder tree or memory), warms the worker engine and mounts the workspace." },
+        { "node": "pkg.engine", "note": "The document is parsed to the frozen AST through the WASM engine — the same AST the native build produces." },
+        { "node": "pkg.renderer", "note": "The worker renders unsafe top-level blocks with Shiki highlighting; the main thread sanitises each straddling group (fail-closed) and hydrates math and mermaid." },
+        { "node": "web.workspace", "note": "The preview mounts whole or virtualised above 200 KB; the view (Read/Source/Split/Live) keeps cursor and scroll." }
+      ]
+    },
+    {
+      "id": "notes-write",
+      "title": "Writing in Notes (crash-safe)",
+      "steps": [
+        { "node": "web.shell", "note": "Notes mode lazily mounts the shell: library sidebar, tabs, quick open, palette, outline." },
+        { "node": "web.workspace", "note": "Edits land in the active tab's CodeMirror view; the shared preview re-renders debounced." },
+        { "node": "pkg.storage", "note": "Autosave writes a temp file then renames, journaling in app data so a crash recovers text typed up to a second before." },
+        { "node": "desktop", "note": "On macOS the writes go through the verified folder tree; deletes go to the OS trash and external changes reload clean tabs." }
+      ]
+    },
+    {
+      "id": "fidelity-gate",
+      "title": "Proving GitHub-exactness",
+      "steps": [
+        { "node": "quality", "note": "The frozen golden corpus (74 real documents, known-gaps tagged with reasons) is the reference." },
+        { "node": "rust.engine", "note": "The native engine dumps ASTs for the determinism check." },
+        { "node": "pkg.renderer", "note": "Rendered HTML is normalised (30 named rules) and diffed against GitHub's HTML — M5 parity must stay at 98% or better to merge." }
+      ]
+    },
+    {
+      "id": "ci-gates",
+      "title": "The CI pipeline",
+      "steps": [
+        { "node": "ops", "note": "The gates workflow runs unit, type-coverage, coverage, diff-coverage, boundaries, bundle and E2E — every gate always runs and the aggregation fails on any miss." },
+        { "node": "web.tests", "note": "330 jsdom integration tests plus the CI pin that keeps the viewer-mode tripwire blocking." },
+        { "node": "ext.pages", "note": "On master the deploy job re-runs the bundle budget and publishes the site." }
+      ]
+    }
+  ],
+  "tour": [
+    { "node": "web", "title": "What OneMark is", "note": "One app, two modes: read markdown GitHub-identically, or keep a folder of notes with tabs and live writing. Same core everywhere." },
+    { "node": "pkg.engine", "title": "The heart: comrak in Rust", "note": "Markdown parsing lives in Rust (comrak), exposed to the browser through WASM with a byte-identical AST contract." },
+    { "node": "pkg.renderer", "title": "GitHub-exact HTML", "note": "The renderer's output is diffed against real GitHub HTML on a frozen corpus — parity is measured, not assumed." },
+    { "node": "web.workspace", "title": "The document surface", "note": "Tabs of documents, four views per document, a virtualised preview, and a Live writing view with decorations over the syntax tree." },
+    { "node": "desktop", "title": "The macOS shell", "note": "Tauri wraps the same web app and adds real folders, trash, menus, file associations and watching." },
+    { "node": "quality", "title": "Why you can trust the output", "note": "Golden documents, a strict normalizer and the parity gate in CI are the reason rendering regressions cannot merge." }
+  ],
+  "ignore": [
+    "fidelity/golden/**",
+    "design/prototypes/**",
+    "apps/web/public/themes/**",
+    "graphify-out/**",
+    "floorplan/**"
+  ]
+}

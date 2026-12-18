@@ -1,0 +1,50 @@
+{
+  "updatedAt": "2026-12-18T17:30:00Z",
+  "tasks": [
+    {
+      "title": "Merge the v2 campaign branches",
+      "request": "Integrate the November v2 waves (app-shell, live-view, storage-v2, rust-render, ci-gates) into one integration branch",
+      "summary": "work/app-shell and work/renderer-gate merged by hand onto the merged line; the Notes shell, modes, palette and quick open now live on integration/v2 with every gate green.",
+      "items": [
+        { "ref": "apps/web/src/main.ts", "change": "changed", "note": "Now keeps the storage-v2 model (TauriFolderTree + atomic saves + journal) under the app-shell's mode architecture; open-folder goes through the desktop handle." },
+        { "ref": "apps/web/src/workspace.ts", "change": "changed", "note": "The structural merge: the tab spine composes the views, virtualised preview and lazy live view through per-tab compartments." }
+      ]
+    },
+    {
+      "title": "Split the workspace into small files",
+      "request": "Keep the project a modular monolith with small, easy-to-edit files",
+      "summary": "The 1041-line workspace module became a 534-line entry plus ten sibling modules under workspace/, each under 200 lines; four review bugs fixed test-first.",
+      "items": [
+        { "ref": "apps/web/src/workspace/editor-host.ts", "change": "new", "note": "One editor host per tab: hosts own visibility because CodeMirror's base theme forces display:flex, and the formatting toolbar hides with its tab." },
+        { "ref": "apps/web/src/workspace/preview.ts", "change": "new", "note": "The preview pipeline as its own module: sanitise per straddling group, mount whole or virtualised, previewHtml() always returns the whole document." },
+        { "ref": "apps/web/src/workspace/live.ts", "change": "new", "note": "The lazy live-view wiring: one dynamic import, per-tab compartments, so tabs created before the first Live switch still pick up the extensions." }
+      ]
+    },
+    {
+      "title": "Port the org CI pipeline",
+      "request": "Use the same CI/CD pipeline as sis-backend across the org's repos",
+      "summary": "One gate runner (scripts/ci/gate.sh), every gate always runs, aggregation fails on any miss, and each PR gets one deduplicated report comment.",
+      "items": [
+        { "ref": "scripts/ci/gate.sh", "change": "new", "note": "The sis-backend gate pattern adapted to onemark: unit, type-coverage, coverage, diff-coverage, boundaries, bundle, e2e; rust and mutation start as warnings." },
+        { "ref": "scripts/ci/diff-coverage.mjs", "change": "new", "note": "Line coverage on the lines a change adds vs the merge base; it immediately caught that apps/web had no coverage run." }
+      ]
+    },
+    {
+      "title": "Both Live-view styles, as a setting",
+      "request": "Keep the Obsidian style and the Typora style, switchable in settings",
+      "summary": "Q1 answered: liveStyle setting ('element' = Obsidian default, 'block' = Typora) in the Notes settings panel, routed through setLiveScope.",
+      "items": [
+        { "ref": "apps/web/src/shell/settings.ts", "change": "changed", "note": "The liveStyle field joined the validated settings blob; unknown values fall back to the default like every other field." }
+      ]
+    },
+    {
+      "title": "Publish the map, graph and dashboard",
+      "request": "Run floorplan and graphify and make the GitHub Pages site a dashboard for them plus the app",
+      "summary": "apps/hub/index.html is the new Pages root with cards for the app, the floorplan map, the graphify graph and the marketing site (now under /site/).",
+      "items": [
+        { "ref": "apps/hub/index.html", "change": "new", "note": "The dashboard: dark-first, onemark brand, one dominant action (open the app), generated artefacts one click away." },
+        { "ref": ".github/workflows/deploy.yml", "change": "changed", "note": "Stages hub at root, app at /app/, marketing at /site/, the graphify graph at /graph/ and the floorplan at /map/." }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,10 @@
   "version": 4,
   "routes": {
     "/": {
+      "routeType": "page",
+      "response": "complete",
+      "compute": "static",
+      "htmlSize": 47414,
       "experimentalBypassFor": [
         {
           "type": "header",
@@ -25,8 +29,40 @@
         "x-next-revalidate-tag-token"
       ]
     },
+    "/_global-error": {
+      "routeType": "page",
+      "response": "complete",
+      "compute": "static",
+      "htmlSize": 9048,
+      "experimentalBypassFor": [
+        {
+          "type": "header",
+          "key": "next-action"
+        },
+        {
+          "type": "header",
+          "key": "content-type",
+          "value": "multipart/form-data;.*"
+        }
+      ],
+      "initialRevalidateSeconds": false,
+      "srcRoute": "/_global-error",
+      "dataRoute": "/_global-error.rsc",
+      "allowHeader": [
+        "host",
+        "x-matched-path",
+        "x-prerender-revalidate",
+        "x-prerender-revalidate-if-generated",
+        "x-next-revalidated-tags",
+        "x-next-revalidate-tag-token"
+      ]
+    },
     "/_not-found": {
       "initialStatus": 404,
+      "routeType": "page",
+      "response": "complete",
+      "compute": "static",
+      "htmlSize": 10023,
       "experimentalBypassFor": [
         {
           "type": "header",
@@ -54,8 +90,8 @@
   "dynamicRoutes": {},
   "notFoundRoutes": [],
   "preview": {
-    "previewModeId": "25539fcfe370942d1a9877b6849d3dd6",
-    "previewModeSigningKey": "a54301089a07bcf34dafab0b9e0682cdb1dc01c55549d4870a2e465c82ce8d78",
-    "previewModeEncryptionKey": "d266b03080be1752c72a83af36463e6ddc6c9c5b11141f431d7cd84deb22af1a"
+    "previewModeId": "916cb7d49c55a797e1632988e73bf934",
+    "previewModeSigningKey": "40b4f771659ead8bd8730088695352e7dc5c42b27837efea41bc6ec7fa5af4c8",
+    "previewModeEncryptionKey": "aa33646f8c4b08345a6a33a70e6d63bea2bc9329efc3507530e3745c7349af73"
   }
 }

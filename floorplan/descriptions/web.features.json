@@ -1,0 +1,76 @@
+{
+  "files": {
+    "apps/web/src/assets.ts": {
+      "name": "Asset paste",
+      "description": "Writes pasted or dropped images to an assets/ folder and references them with relative links; converts clipboard HTML to markdown before it enters the document."
+    },
+    "apps/web/src/block-virtualiser.ts": {
+      "name": "Preview virtualisation",
+      "description": "Above the size threshold, mounts the preview as a window of top-level blocks, mounting and unmounting off-screen ones via IntersectionObserver."
+    },
+    "apps/web/src/csp.ts": {
+      "name": "Content-Security-Policy",
+      "description": "The web build's CSP string, one source of truth: Vite injects it as a meta tag and the security pins test asserts it directive for directive."
+    },
+    "apps/web/src/editing.ts": {
+      "name": "Editing features",
+      "description": "Writing accessibility: spellcheck and dir=auto on the editor, the lazy extension set (find/replace, slash menu), and direction stamping on preview blocks."
+    },
+    "apps/web/src/folder-open-options.ts": {
+      "name": "Folder picker options",
+      "description": "The options the app passes to the Tauri folder picker; single, non-recursive scope by omission (TM-006), pinned by the security test."
+    },
+    "apps/web/src/formatting.ts": {
+      "name": "Formatting toolbar",
+      "description": "GFM formatting commands — inline toggles, heading/quote/task prefixes, list continuation, smart indent — plus the toolbar of real, labelled buttons."
+    },
+    "apps/web/src/frontmatter.ts": {
+      "name": "Frontmatter and export",
+      "description": "Parses and rewrites flat frontmatter key/value pairs, builds the panel's labelled inputs, and builds the self-contained standalone HTML export."
+    },
+    "apps/web/src/link-policy.ts": {
+      "name": "Link click policy",
+      "description": "The preview's link rules in one table (decideLinkAction), installed as a delegated listener so every rendered anchor is covered, including anchors from raw HTML."
+    },
+    "apps/web/src/main.ts": {
+      "name": "App entry",
+      "description": "Composition root: picks storage (desktop folder tree, or OPFS with memory fallback), starts the worker engine, replays the crash journal, mounts the workspace, and wires modes, shortcuts, settings and drag/paste import."
+    },
+    "apps/web/src/parse.worker.ts": {
+      "name": "Render worker",
+      "description": "The Web Worker owning the WASM engine and Shiki: parses markdown and renders unsanitised top-level blocks off the UI thread; sanitisation stays on the main thread."
+    },
+    "apps/web/src/slash.ts": {
+      "name": "Slash menu",
+      "description": "The lazy block menu on '/': loaded on first trigger, opened at the cursor by editing.ts, filtering GFM block insertions as you type."
+    },
+    "apps/web/src/table.ts": {
+      "name": "Table editing",
+      "description": "GFM table commands — insert, add/delete row and column, Tab through cells — each rewriting the whole table block with padded, aligned columns."
+    },
+    "apps/web/src/tauri-folder-storage.ts": {
+      "name": "Folder storage (v1)",
+      "description": "Flat single-folder StorageProvider over a disk folder picked through the OS dialog; superseded by the v2 tree provider and kept until the shell switches."
+    },
+    "apps/web/src/tauri-folder-tree-adapter.ts": {
+      "name": "Desktop tree adapter",
+      "description": "Maps the FolderTreeAdapter seam onto the Tauri fs plugin and the four Rust commands, and provides the app-data journal store for crash recovery."
+    },
+    "apps/web/src/tauri-folder-tree.ts": {
+      "name": "Folder tree storage (v2)",
+      "description": "The recursive folder-tree StorageProvider over a real OS folder — watch, trash and copy go through the Rust commands — superseding the flat v1 provider."
+    },
+    "apps/web/src/theme.ts": {
+      "name": "Theme control",
+      "description": "Resolves the theme choice (system/light/dark), applies it to the document, and subscribes to system preference changes."
+    },
+    "apps/web/src/turndown.d.ts": {
+      "name": "Turndown types",
+      "description": "Hand-written type declaration for the turndown HTML-to-markdown library that asset paste uses."
+    },
+    "apps/web/src/worker-engine.ts": {
+      "name": "Worker engine handle",
+      "description": "Main-thread handle to the render worker: the MarkdownEngine parse seam plus renderUnsafeBlocks, matching requests to replies by id."
+    }
+  }
+}

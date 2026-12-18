@@ -1,0 +1,80 @@
+{
+  "files": {
+    "bench/test/perf-floor.test.ts": {
+      "name": "Perf floor gate",
+      "description": "Measures the shipping render path (parse to sanitised HTML) in jsdom against the ADR-0012 tiers — 100 KB under 100 ms, 1 MB under 500 ms, median of 7; the Node-side floor for perf-arbitrate.mjs's real-browser numbers."
+    },
+    "bench/transport.mjs": {
+      "name": "WASM transport benchmark",
+      "description": "JavaScript half of OQ-4: times the cost of the AST crossing the wasm-bindgen boundary and JSON.parse on the JS side (Design A) against a single HTML string (Design B)."
+    },
+    "fidelity/src/build-corpus.mjs": {
+      "name": "Corpus builder",
+      "description": "Turns the discovered candidate pool into the frozen, deterministic golden-corpus manifest and writes the corpus sources (task 1.9 / OQ-1)."
+    },
+    "fidelity/src/debug-classes.mjs": {
+      "name": "Difference classifier",
+      "description": "Classifies the first structural difference of every failing corpus document into pattern buckets, so systematic renderer bugs surface as classes instead of one-at-a-time triage."
+    },
+    "fidelity/src/debug-czp.mjs": {
+      "name": "First-difference reporter",
+      "description": "Debug harness that reports the first difference of a failing document using the real structuralDiff rules, with the camo-image rule (R3) applied."
+    },
+    "fidelity/src/debug-diff.mjs": {
+      "name": "Parallel tree walker",
+      "description": "Walks the normalized ours/theirs trees of one corpus document in parallel and prints the first differing paths."
+    },
+    "fidelity/src/debug-exc.mjs": {
+      "name": "Centered-div probe",
+      "description": "Hardcoded one-off probe: renders the excalidraw corpus document and prints the HTML slice around its centered div."
+    },
+    "fidelity/src/debug-kids.mjs": {
+      "name": "Body child dump",
+      "description": "Given a corpus id and child index, prints ours-versus-theirs JSON for that child of the document body."
+    },
+    "fidelity/src/debug-pre.mjs": {
+      "name": "Code block diff probe",
+      "description": "Compares the pre-block texts of our render against the golden for one corpus document and prints the differing blocks around the offset where they split."
+    },
+    "fidelity/src/debug-subtree.mjs": {
+      "name": "Subtree dump",
+      "description": "Dumps the ours/theirs subtrees at the first tag-level mismatch of a failing document, for triage."
+    },
+    "fidelity/src/debug-text.mjs": {
+      "name": "Pre text comparison",
+      "description": "Reports the pre-block counts and per-block differences between our render and the golden for a corpus document looked up in the manifest."
+    },
+    "fidelity/src/debug-true.mjs": {
+      "name": "Exact failure path",
+      "description": "Re-runs the structuralDiff comparison with path recording and prints the exact path where each differing document fails."
+    },
+    "fidelity/src/diff.mjs": {
+      "name": "Parity diff runner",
+      "description": "M5 runner (task 1.12): renders every corpus document with OneMark and compares it against the committed GitHub goldens after R1–R6 normalization, producing the parity rate."
+    },
+    "fidelity/src/discover-pool.mjs": {
+      "name": "Candidate pool discovery",
+      "description": "One-off GitHub discovery that built the candidate pool for the OQ-1 corpus (task 1.9)."
+    },
+    "fidelity/src/fetch-goldens.mjs": {
+      "name": "Golden fetcher",
+      "description": "Fetches GitHub's rendered HTML for each corpus document into the goldens directory; deliberately manual so goldens never change silently (task 1.10)."
+    },
+    "fidelity/src/normalize.mjs": {
+      "name": "HTML normalizer",
+      "description": "OQ-2 resolution: applies the R1–R6 rules that neutralise GitHub-side chrome such as heading anchors, dir attributes and camo images, then compares the simplified trees structurally."
+    },
+    "fidelity/src/spec.mjs": {
+      "name": "Spec corpora integrity check",
+      "description": "Verifies the vendored corpora are intact — 652 CommonMark cases, 22 gated GFM cases, 93 XSS vectors — and exits non-zero if any count drifted."
+    },
+    "fidelity/test/diff.test.mjs": {
+      "name": "Diff runner tests",
+      "description": "Offline tests of the M5 runner mechanics on a tiny fake corpus: normalized-equivalent documents compare equal, corrupted goldens do not, and an empty run rates 0."
+    },
+    "fidelity/test/normalize.test.mjs": {
+      "name": "Normalizer rule tests",
+      "description": "Tests each R1–R6 rule against the GitHub artifact it neutralises, and checks that anything outside the rules counts as a real difference."
+    }
+  }
+}

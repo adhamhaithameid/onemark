@@ -1,0 +1,116 @@
+{
+  "files": {
+    "apps/web/e2e/app.spec.ts": {
+      "name": "E2E app flows",
+      "description": "Playwright smoke over the built bundle: load, type-to-preview, theme toggle, paste import, and save/reopen through OPFS."
+    },
+    "apps/web/test/assets.test.ts": {
+      "name": "Asset paste tests",
+      "description": "Pins asset paste: deterministic file names, HTML-to-markdown conversion, the asset sinks and the paste dispatcher."
+    },
+    "apps/web/test/editing.test.ts": {
+      "name": "Editing tests",
+      "description": "Pins writing accessibility: spellcheck and direction attributes, the find/replace panel, and RTL text through editor and preview."
+    },
+    "apps/web/test/formatting.test.ts": {
+      "name": "Formatting tests",
+      "description": "Pins the formatting commands on a real editor: inline toggles, heading/quote/task prefixes, list continuation, smart indent, and the toolbar DOM."
+    },
+    "apps/web/test/frontmatter-export.test.ts": {
+      "name": "Frontmatter and export tests",
+      "description": "Pins frontmatter parsing and rewriting, the standalone HTML export, the panel inside the workspace, and the HTML/PDF export seams."
+    },
+    "apps/web/test/link-policy.test.ts": {
+      "name": "Link policy tests",
+      "description": "Pins the link rules table case by case and drives the delegated listener through real DOM events, including hostile bypass attempts."
+    },
+    "apps/web/test/live-view-agreement.test.ts": {
+      "name": "Live view agreement gate",
+      "description": "The CI agreement gate: the Live view's Lezer tree must agree with the comrak parse (the Read view's source of truth) over the frozen golden corpus."
+    },
+    "apps/web/test/live-view-extensions.test.ts": {
+      "name": "Live view extension tests",
+      "description": "Pins the four parser extensions — GitHub alerts, math, footnotes, emoji — styled in Live view, with ordinary markdown left intact."
+    },
+    "apps/web/test/live-view-widgets.test.ts": {
+      "name": "Live view widget tests",
+      "description": "Pins the ADR-0032 widget rules: the checkbox rewrites exactly the box character, quote bars are decorations, and the document text stays byte-exact."
+    },
+    "apps/web/test/live-view.test.ts": {
+      "name": "Live view tests",
+      "description": "Pins the Live view: the text is never modified, markers hide only away from the cursor, unsure links stay raw, frontmatter is untouched, plus the workspace wiring."
+    },
+    "apps/web/test/notes-perf-floor.test.ts": {
+      "name": "Notes perf floor tests",
+      "description": "Perf floor for Notes surfaces: a 10,000-entry tree must mount completely; the measured median is recorded, not gated."
+    },
+    "apps/web/test/preview-virtualisation.test.ts": {
+      "name": "Preview virtualisation tests",
+      "description": "Pins rung 4: above the ~200 KB threshold the preview mounts a window of blocks, while previewHtml() still returns the full document."
+    },
+    "apps/web/test/security-pins.test.ts": {
+      "name": "Security pins tests",
+      "description": "Pins the Tauri security posture: the CSP string, the folder-picker scope and other threat-model decisions (TM-001, TM-002, TM-006, TM-010)."
+    },
+    "apps/web/test/shell/mode.test.ts": {
+      "name": "Mode tests",
+      "description": "Pins the mode architecture: one shared core behind two shell compositions driven by capability flags, plus the launch and switch rules."
+    },
+    "apps/web/test/shell/notes-shell.test.ts": {
+      "name": "Notes shell tests",
+      "description": "Pins the Notes shell end to end: library, both palettes, tab-session persistence, the storage-degraded notice, outline and word count, settings, and the folder tree."
+    },
+    "apps/web/test/shell/settings.test.ts": {
+      "name": "Settings tests",
+      "description": "Pins settings load and save: theme, editor font and width, default mode and spellcheck, persisted through the injected KV store."
+    },
+    "apps/web/test/shell/shortcuts.test.ts": {
+      "name": "Shortcut tests",
+      "description": "Pins the shortcut registry: platform-correct accelerator strings and the matcher the shell's keydown handler uses."
+    },
+    "apps/web/test/shell/tabs.test.ts": {
+      "name": "Tabs tests",
+      "description": "Pins the tab model: open/close/reorder keep per-tab doc, selection, scroll and undo history, plus the spellcheck setting and GFM insert seam."
+    },
+    "apps/web/test/shell/touch.test.ts": {
+      "name": "Touch tests",
+      "description": "Pins the swipe classifier math and the GFM insert seam the bottom formatting bar drives."
+    },
+    "apps/web/test/shell/tree-view.test.ts": {
+      "name": "Tree view tests",
+      "description": "Pins the folder tree: the fake adapter's contract shapes, flatten and windowing math, keyboard operation, drag-to-move, favourites and the long-press menu."
+    },
+    "apps/web/test/slash.test.ts": {
+      "name": "Slash menu tests",
+      "description": "Pins the slash menu through real keystrokes: '/' opens, letters filter, arrows move, Enter accepts, Escape closes, and a mid-line '/' does nothing."
+    },
+    "apps/web/test/table.test.ts": {
+      "name": "Table tests",
+      "description": "Pins the table commands on a real editor: insert and add/delete rows and columns, each rewriting the whole block with padded, aligned pipes."
+    },
+    "apps/web/test/tauri-folder-storage.test.ts": {
+      "name": "Folder storage tests",
+      "description": "Pins the flat v1 FolderStorage provider against a fake of the Tauri fs and dialog plugin APIs."
+    },
+    "apps/web/test/tauri-folder-tree-adapter.test.ts": {
+      "name": "Tree adapter tests",
+      "description": "Pins the desktop adapter against a fake bridge: plugin-call mapping, the four Rust command invocations (root + relative), and the coalescing watcher feed."
+    },
+    "apps/web/test/tauri-folder-tree.test.ts": {
+      "name": "Folder tree tests",
+      "description": "Pins the v2 folder-tree provider headlessly against a fake adapter: path validation, guards, ordering and filtering; the Rust commands carry their own cargo tests."
+    },
+    "apps/web/test/viewer-mode-pin.test.ts": {
+      "name": "Viewer-mode CI pin",
+      "description": "Pins that the blocking viewer-mode CI job exists in ci.yml, so Notes work cannot degrade the Viewer."
+    },
+    "apps/web/test/workspace-views.test.ts": {
+      "name": "Workspace view tests",
+      "description": "Pins the four views: switching keeps the cursor and scroll position, and the choice is remembered per document."
+    },
+    "apps/web/test/workspace.test.ts": {
+      "name": "Workspace tests",
+      "description": "Integration pins: editor wiring, debounced live preview, save/reopen, theme switching, split view and the preview link policy, with real engine and memory storage."
+    }
+  }
+}

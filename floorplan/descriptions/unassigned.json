@@ -1,0 +1,8 @@
+{
+  "files": {
+    ".dependency-cruiser.cjs": {
+      "name": "Dependency rules",
+      "description": "dependency-cruiser config enforcing deep-module rules adapted to OneMark's layout: packages at packages/<name>/, apps at apps/<name>/."
+    }
+  }
+}

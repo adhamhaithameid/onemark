@@ -1,0 +1,76 @@
+{
+  "files": {
+    "packages/storage/test/atomic.test.ts": {
+      "name": "Atomic write tests",
+      "description": "Pins the write-temp-then-rename protocol: dot-suffixed sibling temps, journal entries with byte counts, failed writes leaving the target untouched, and the kill -9 window keeping the temp for recovery."
+    },
+    "packages/storage/test/contract.ts": {
+      "name": "Provider contract suite",
+      "description": "The StorageProvider and TreeStorageProvider contracts as runnable suites: every provider — memory, OPFS, File System Access, the Tauri folder provider — must pass both."
+    },
+    "packages/storage/test/fake-handle-root.ts": {
+      "name": "Fake directory handles",
+      "description": "Structural fake of the browser directory-handle surface (values, getFileHandle, getDirectoryHandle, removeEntry) so the OPFS and FSA providers run their suites outside a browser."
+    },
+    "packages/storage/test/fake-idb.ts": {
+      "name": "Fake IndexedDB",
+      "description": "In-memory fake of the indexedDB global so the workspace and library IDB stores run their contract suites outside a browser."
+    },
+    "packages/storage/test/fixtures.smoke.test.ts": {
+      "name": "Fixture generator tests",
+      "description": "Smoke-tests scripts/gen-fixtures.ts: each subcommand is deterministic and idempotent under --out, and the 100k-folder fixture refuses to materialise without --scale."
+    },
+    "packages/storage/test/fsa.test.ts": {
+      "name": "File System Access tests",
+      "description": "Pins FsaStorage specifics: the folder provider with no trash or watch, and pickFsaDirectory wrapping the OS picker and returning undefined on user cancel instead of throwing."
+    },
+    "packages/storage/test/library-contract.ts": {
+      "name": "Library contract suite",
+      "description": "The LibraryStore contract (favourites, pins, recents) as a runnable suite every store implementation must pass."
+    },
+    "packages/storage/test/library.test.ts": {
+      "name": "Library store tests",
+      "description": "Pins store specifics beyond the contract: the IDB store creates its object store on fresh install and survives relaunch; the memory store keeps recents beyond the read-time cap."
+    },
+    "packages/storage/test/memory.test.ts": {
+      "name": "Memory provider tests",
+      "description": "Runs both storage contract suites against MemoryStorage, the reference semantics."
+    },
+    "packages/storage/test/opfs.test.ts": {
+      "name": "OPFS provider tests",
+      "description": "Runs both storage contract suites against OpfsStorage over the shared handle fake, proving OPFS semantics outside a browser."
+    },
+    "packages/storage/test/search.test.ts": {
+      "name": "Search tests",
+      "description": "Pins QuickOpen ranking (exact name, prefix, boundary, subsequence, with tie-breaks and limits) and the full-text tokenizer and index behaviour."
+    },
+    "packages/storage/test/validate.test.ts": {
+      "name": "File name validation tests",
+      "description": "Direct rule table for assertSafeFileName: NFC normalisation, hostile-name rejections, and the 255-byte cap counted in UTF-8 bytes."
+    },
+    "packages/storage/test/watch-core.test.ts": {
+      "name": "Watch coalescer tests",
+      "description": "Pins the ignore rules (.git, node_modules, dot-directories at any depth) and coalescing: one batch per quiet period, latest event wins per path, deterministic order."
+    },
+    "packages/storage/test/web.test.ts": {
+      "name": "Web feature detection tests",
+      "description": "Pins detectWebStorageFeatures (Chromium reports both features, Safari OPFS-only, function identity not property presence) and the OPFS-tree and FSA-folder openers."
+    },
+    "packages/storage/test/workspace-contract.ts": {
+      "name": "Workspace contract suite",
+      "description": "The WorkspaceStore contract as a runnable suite every store implementation must pass."
+    },
+    "packages/storage/test/workspace-desktop.test.ts": {
+      "name": "Desktop workspace store tests",
+      "description": "Pins the desktop store over a fake app-data file: one versioned JSON document, relaunch survival including removals, and loud failure on corruption or an unknown version."
+    },
+    "packages/storage/test/workspace.test.ts": {
+      "name": "Workspace IDB tests",
+      "description": "Pins IdbWorkspaceStore specifics: fresh-install schema creation at the pinned version, reopen keeping the version, and open-failure propagation."
+    },
+    "packages/storage/vitest.config.ts": {
+      "name": "Storage test config",
+      "description": "Vitest coverage config: gates all storage sources at 85% lines and 80% branches."
+    }
+  }
+}

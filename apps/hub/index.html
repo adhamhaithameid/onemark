@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OneMark · Project dashboard</title>
+  <meta name="description" content="One app, two modes, one shared core: a GitHub-exact markdown engine plus a folder library. App, knowledge graph, codebase map and site." />
+  <script>
+    // Dark is the default; a saved choice wins and applies before first paint.
+    try {
+      const saved = localStorage.getItem('onemark-hub-theme');
+      if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+    } catch {
+      /* storage blocked: stay dark */
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #16100e;
+      --surface: #201816;
+      --surface-hover: #2a201d;
+      --text: #f2ece9;
+      --text-secondary: #b5a79f;
+      --accent: #c8412d;
+      --accent-strong: #e0684f;
+      --border: #352925;
+      --radius: 14px;
+      --font: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    }
+    [data-theme='light'] {
+      --bg: #faf7f5;
+      --surface: #ffffff;
+      --surface-hover: #f6ede9;
+      --text: #241a16;
+      --text-secondary: #6d5c54;
+      --accent: #c8412d;
+      --accent-strong: #a53119;
+      --border: #e8ddd7;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      transition: background-color 200ms ease, color 200ms ease;
+    }
+    .wrap {
+      max-width: 46rem;
+      margin: 0 auto;
+      padding: 4rem 1.5rem 3rem;
+    }
+    header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.75rem;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+    .tagline {
+      margin: 0.5rem 0 0;
+      font-size: 1rem;
+      font-weight: 400;
+      line-height: 1.5;
+      color: var(--text-secondary);
+      max-width: 34rem;
+    }
+    .toggle {
+      flex: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      font: inherit;
+      font-size: 0.875rem;
+      font-weight: 500;
+      min-height: 2rem;
+      padding: 0.25rem 0.75rem;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .toggle:hover { color: var(--text); border-color: var(--accent); }
+    .grid {
+      margin-top: 2.5rem;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+    .card {
+      display: block;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem 1.25rem 1.1rem;
+      text-decoration: none;
+      color: inherit;
+      transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+    }
+    .card:hover { background: var(--surface-hover); border-color: var(--accent); transform: translateY(-1px); }
+    .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .card h2 {
+      margin: 0;
+      font-size: 1.125rem;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+    .card p {
+      margin: 0.35rem 0 0;
+      font-size: 0.875rem;
+      font-weight: 400;
+      line-height: 1.45;
+      color: var(--text-secondary);
+    }
+    .card .where {
+      display: block;
+      margin-top: 0.7rem;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      color: var(--accent-strong);
+    }
+    .card.primary {
+      grid-column: 1 / -1;
+      background: linear-gradient(135deg, var(--accent) 0%, #9c3320 100%);
+      border-color: transparent;
+    }
+    .card.primary h2 { color: #fff; }
+    .card.primary p { color: rgba(255, 255, 255, 0.82); }
+    .card.primary .where { color: #ffd9cf; }
+    footer {
+      margin-top: 2.5rem;
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      font-size: 0.875rem;
+      color: var(--text-secondary);
+    }
+    footer a { color: var(--text-secondary); }
+    footer a:hover { color: var(--accent-strong); }
+    @media (max-width: 40rem) {
+      .wrap { padding: 3rem 1rem 2rem; }
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div>
+        <h1>OneMark</h1>
+        <p class="tagline">
+          One app, two modes, one shared core: a GitHub-exact markdown engine
+          plus a folder library. Everything below is generated from the
+          repository.
+        </p>
+      </div>
+      <button class="toggle" type="button" id="theme-toggle">Theme: dark</button>
+    </header>
+
+    <nav class="grid" aria-label="Project destinations">
+      <a class="card primary" href="./app/">
+        <h2>Open OneMark</h2>
+        <p>The app itself: read a file GitHub-identically, or keep a folder of notes with tabs, quick open and Live writing.</p>
+        <span class="where">/app</span>
+      </a>
+      <a class="card" href="./map/">
+        <h2>Codebase map</h2>
+        <p>An interactive floorplan: every subsystem, module and file named in plain language, with flows for the main jobs.</p>
+        <span class="where">/map · floorplan</span>
+      </a>
+      <a class="card" href="./graph/">
+        <h2>Knowledge graph</h2>
+        <p>The graphify map of the repository: nodes for modules and documents, communities detected, one HTML page.</p>
+        <span class="where">/graph · graphify</span>
+      </a>
+      <a class="card" href="./site/">
+        <h2>About the project</h2>
+        <p>What OneMark is, the fidelity promise, the roadmap and the standing constraints.</p>
+        <span class="where">/site · marketing</span>
+      </a>
+    </nav>
+
+    <footer>
+      <span>Local commits ahead of v0.1.0 · pushed to <code>integration/v2</code></span>
+      <a href="https://github.com/adhamhaithameid/onemark">github.com/adhamhaithameid/onemark</a>
+    </footer>
+  </main>
+
+  <script>
+    const button = document.getElementById('theme-toggle');
+    function label() {
+      const current = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+      button.textContent = `Theme: ${current}`;
+    }
+    button.addEventListener('click', () => {
+      const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem('onemark-hub-theme', next); } catch { /* storage blocked */ }
+      label();
+    });
+    label();
+  </script>
+</body>
+</html>

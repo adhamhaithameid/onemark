@@ -1,0 +1,40 @@
+{
+  "files": {
+    "crates/onemark-engine/examples/dump_corpus.rs": {
+      "name": "Corpus AST dumper",
+      "description": "Writes the native engine's AST JSON for every corpus document so the cross-build determinism check can compare it with the WASM/node output (NFR-6)."
+    },
+    "crates/onemark-engine/examples/dump_fixtures.rs": {
+      "name": "Fixture emitter",
+      "description": "Emits the AST fixtures the TypeScript contract tests and the desktop determinism test consume."
+    },
+    "crates/onemark-engine/examples/render_spike.rs": {
+      "name": "Rust-side render spike",
+      "description": "Standalone spike (onemark-7et.1) that parses and sanitises entirely on the Rust side, exploring a render path that never crosses the WASM boundary."
+    },
+    "crates/onemark-engine/examples/transport_bench.rs": {
+      "name": "Transport benchmark (Rust)",
+      "description": "Measures the Rust-side cost of Design A (AST JSON out) versus Design B (HTML out) on the 5 MB M1 budget document; the JS-side half lives in bench/transport.mjs."
+    },
+    "crates/onemark-engine/src/lib.rs": {
+      "name": "Markdown engine",
+      "description": "OneMark's markdown engine: wraps comrak behind the OneMark AST contract, emitting MarkdownNode JSON that deserialises straight into the TypeScript interface and never exposes a comrak type."
+    },
+    "crates/onemark-engine/tests/commonmark_spec.rs": {
+      "name": "CommonMark conformance tests",
+      "description": "Runs the CommonMark 0.31.2 spec suite against the engine with every GFM extension off, gating the parser at a 99% pass rate (metric M3)."
+    },
+    "crates/onemark-engine/tests/gfm.rs": {
+      "name": "GFM extension tests",
+      "description": "Checks GFM extension parsing at the AST contract, including table column alignments and the gated spec cases (PRD §6.1, metric M4)."
+    },
+    "crates/onemark-engine/tests/github.rs": {
+      "name": "GitHub parser feature tests",
+      "description": "Tests the GitHub-specific parser features from PRD §6.1, such as alerts parsing to typed alert nodes, plus the source positions scroll-sync depends on."
+    },
+    "crates/onemark-engine/tests/parse.rs": {
+      "name": "Engine seam tests",
+      "description": "Tests the public parse seam as realised in Rust, asserting only on the AST contract so a parser swap (ADR-0002) leaves them green; includes the non-recursive-conversion security property."
+    }
+  }
+}
