@@ -17,9 +17,18 @@ import { createTreeView, type TreeViewHandle } from './tree-view.js';
 import type { TreeStorageProvider } from './tree-types.js';
 import type { DocumentRef, StorageProvider, WorkspaceStore, OpfsDirectoryHandle } from '@onemark/storage';
 import { createWorkspacesSection } from './workspaces.js';
-import type { SessionTab, Workspace } from '../workspace.js';
+import type { SaveState, SessionTab, Workspace } from '../workspace.js';
 
 export const NOTES_SESSION_KEY = 'onemark.notes.session';
+
+/** Status words of the save state (onemark-b97). A clean tab says nothing. */
+const SAVE_STATE_TEXT: Record<SaveState, string> = {
+  idle: '',
+  pending: 'Unsaved changes',
+  saving: 'Saving…',
+  saved: 'Saved',
+  failed: 'Save failed',
+};
 
 /**
  * One action of the command palette (onemark-4mr.4). The entry injects the
@@ -265,6 +274,18 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
   statusbar.className = 'om-statusbar';
   const statusText = document.createElement('span');
   statusbar.append(statusText);
+
+  // Save state of the active tab (onemark-b97). The visible words are silent
+  // to assistive technology, because they change about once per second while
+  // the user types; the live region speaks a failed write and its recovery.
+  const saveText = document.createElement('span');
+  saveText.className = 'om-save-state';
+  saveText.dataset['state'] = 'idle';
+  saveText.setAttribute('aria-hidden', 'true');
+  const saveAnnouncement = document.createElement('span');
+  saveAnnouncement.className = 'om-visually-hidden';
+  saveAnnouncement.setAttribute('role', 'status');
+  statusbar.append(saveText, saveAnnouncement);
   root.append(statusbar);
 
   // ── Formatting bar (onemark-4mr.8): phone Notes chrome above the status
@@ -300,6 +321,12 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
     const chars = text.length;
     const minutes = Math.max(1, Math.round(words / 200));
     statusText.textContent = `${words} words · ${chars} chars · ${minutes} min read`;
+
+    const save = active?.saveState ?? 'idle';
+    saveText.dataset['state'] = save;
+    saveText.textContent = SAVE_STATE_TEXT[save];
+    if (save === 'failed') saveAnnouncement.textContent = 'Save failed. Your text is still in this tab.';
+    else if (save === 'saved' && saveAnnouncement.textContent !== '') saveAnnouncement.textContent = 'Saved.';
   }
 
   // ── Settings panel (onemark-4mr.7): theme, editor font, editor width,
