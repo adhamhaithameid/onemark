@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadNodeEngine } from '@onemark/engine/node';
 import { type MarkdownEngine } from '@onemark/engine';
 import { createSyntaxHighlighter, type SyntaxHighlighter } from '@onemark/renderer';
-import { MemoryStorage } from '@onemark/storage';
+import { MemoryStorage, type StorageProvider } from '@onemark/storage';
 
 import { createWorkspace, type Workspace } from '../../src/workspace.js';
 import {
@@ -39,15 +39,22 @@ function memoryKV(): KV {
 }
 
 async function makeShell(
-  storage = new MemoryStorage(),
+  storage: StorageProvider = new MemoryStorage(),
   kv = memoryKV(),
-  opts?: { storageDegraded?: boolean },
+  opts?: { storageDegraded?: boolean; autosave?: { intervalMs: number } },
 ) {
   document.body.replaceChildren();
   const container = document.createElement('div');
   const root = document.createElement('div');
   document.body.append(root, container);
-  const ws = createWorkspace({ engine, container, storage, highlighter, debounceMs: 0 });
+  const ws = createWorkspace({
+    engine,
+    container,
+    storage,
+    highlighter,
+    debounceMs: 0,
+    ...(opts?.autosave ? { autosave: opts.autosave } : {}),
+  });
   const onSwitchMode = vi.fn();
   const handle = await mountNotesShell({
     workspace: ws,
@@ -396,6 +403,44 @@ describe('outline, word count, reading time (onemark-4mr.6)', () => {
     expect(bar.textContent).toContain('3 words');
     expect(bar.textContent).toContain('14 chars');
     expect(bar.textContent).toContain('1 min read');
+    handle.destroy();
+    ws.destroy();
+  });
+
+  it('shows the save state of the active tab; only a failed save is spoken', async () => {
+    const inner = new MemoryStorage();
+    let failWrites = false;
+    const storage: StorageProvider = {
+      id: inner.id,
+      capabilities: inner.capabilities,
+      list: () => inner.list(),
+      read: (ref) => inner.read(ref),
+      put: (input) => (failWrites ? Promise.reject(new Error('disk full')) : inner.put(input)),
+      remove: (ref) => inner.remove(ref),
+    };
+    const seeded = await inner.put({ name: 'doc.md', content: 'start' });
+    const { handle, ws } = await makeShell(storage, memoryKV(), { autosave: { intervalMs: 30 } });
+    await ws.openInTab(seeded.ref);
+    const label = document.querySelector('.om-save-state') as HTMLElement;
+    const announcement = document.querySelector('.om-visually-hidden[role="status"]') as HTMLElement;
+    expect(label.dataset['state']).toBe('idle');
+
+    ws.setDocumentText('first change');
+    expect(label.dataset['state']).toBe('pending');
+    expect(label.textContent).toBe('Unsaved changes');
+    await vi.waitFor(() => expect(label.dataset['state']).toBe('saved'));
+    expect(announcement.textContent).toBe('');
+
+    failWrites = true;
+    ws.setDocumentText('second change');
+    await vi.waitFor(() => expect(label.dataset['state']).toBe('failed'));
+    expect(label.textContent).toBe('Save failed');
+    expect(announcement.textContent).toBe('Save failed. Your text is still in this tab.');
+
+    failWrites = false;
+    await ws.save();
+    expect(label.dataset['state']).toBe('saved');
+    expect(announcement.textContent).toBe('Saved.');
     handle.destroy();
     ws.destroy();
   });

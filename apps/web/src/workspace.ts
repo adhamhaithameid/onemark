@@ -4,10 +4,10 @@
  * Split view (task 1.15), debounced live preview, save to the recent-files
  * store (1.17), theme application (1.18), proportional scroll sync (1.16),
  * tabs (onemark-4mr.3), views (onemark-76u.2), formatting/editing/live-view
- * opt-ins (76u.4/6/7/8/11), preview virtualisation (7et.2) and the
- * frontmatter panel (76u.9). The implementation lives in `./workspace/` —
- * this entry point is the module's only public surface; tests and shells
- * import from here.
+ * opt-ins (76u.4/6/7/8/11), preview virtualisation (7et.2), the frontmatter
+ * panel (76u.9) and autosave (onemark-b97). The implementation lives in
+ * `./workspace/` — this entry point is the module's only public surface;
+ * tests and shells import from here.
  *
  * Framework-free on purpose — CodeMirror 6 plus a few DOM calls is the whole
  * UI. Everything here runs against injected dependencies so the integration
@@ -23,6 +23,7 @@ import type { DocumentRef, StorageProvider } from '@onemark/storage';
 
 import { createTabstrip, summaryOf } from './workspace/tabstrip.js';
 import { makeEditorHost } from './workspace/editor-host.js';
+import { createTabAutosave } from './workspace/autosave.js';
 import { applyView as applyViewToPanes, type ScrollBox } from './workspace/views.js';
 import { createLiveWiring } from './workspace/live.js';
 import { createPreviewRenderer, type PreviewRenderer } from './workspace/preview.js';
@@ -41,7 +42,9 @@ import {
 } from './workspace/tab-commands.js';
 import { exportSession, reopenClosedTab, restoreSession } from './workspace/session.js';
 import type {
+  AutosaveOptions,
   DocumentView,
+  SaveState,
   SessionTab,
   Tab,
   TabStateSnapshot,
@@ -51,7 +54,9 @@ import type {
 } from './workspace/types.js';
 
 export type {
+  AutosaveOptions,
   DocumentView,
+  SaveState,
   SessionTab,
   TabStateSnapshot,
   TabSummary,
@@ -112,6 +117,20 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   });
   const live = createLiveWiring(options.liveScope ?? 'element');
 
+  // Autosave (onemark-b97): one write queue per tab. A shell turns it on
+  // for Notes and off for the Viewer.
+  const tabAutosave = storage
+    ? createTabAutosave({
+        storage,
+        enabled: options.autosave !== undefined,
+        ...(options.autosave?.intervalMs !== undefined
+          ? { intervalMs: options.autosave.intervalMs }
+          : {}),
+        tabs: () => tabs,
+        onChange: notifyTabsChanged,
+      })
+    : undefined;
+
   function tabById(id: string | undefined): Tab | undefined {
     return tabs.find((tab) => tab.id === id);
   }
@@ -135,6 +154,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       ...(options.assets ? { assets: options.assets } : {}),
       spellcheckOn: editorSpellcheck,
       markdownFactory: () => live.markdownFactory(),
+      onDirty: (changed) => tabAutosave?.touch(changed),
       onDocChanged: (changed) => {
         notifyTabsChanged();
         scheduleRender(changed.view.state.doc.toString());
@@ -194,6 +214,18 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     const tab = tabById(activeId) ?? tabs[0];
     if (tab && !tab.ref && !tab.dirty && tab.view.state.doc.length === 0) return tab;
     return undefined;
+  }
+
+  /**
+   * Puts loaded text into a tab. The text is on disk already: the tab is
+   * clean, and its change starts no autosave quiet period.
+   */
+  function loadInto(tab: Tab, content: string): void {
+    tab.view.dispatch({
+      changes: { from: 0, to: tab.view.state.doc.length, insert: content },
+    });
+    tab.dirty = false;
+    tabAutosave?.forget(tab);
   }
 
   // ── View state (onemark-76u.2): remembered per document ───────────────────
@@ -262,11 +294,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
           await workspace.openInTab(ref);
           return;
         }
-        tab.view.dispatch({
-          changes: { from: 0, to: tab.view.state.doc.length, insert: content },
-        });
+        loadInto(tab, content);
         tab.ref = ref;
-        tab.dirty = false;
         setActive(tab);
         notifyTabsChanged();
         applyViewFor(tab);
@@ -289,11 +318,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       const content = await storage.read(ref);
       const reuse = reusableEmptyTab();
       if (reuse) {
-        reuse.view.dispatch({
-          changes: { from: 0, to: reuse.view.state.doc.length, insert: content },
-        });
+        loadInto(reuse, content);
         reuse.ref = ref;
-        reuse.dirty = false;
         setActive(reuse);
         notifyTabsChanged();
         applyViewFor(reuse);
@@ -313,9 +339,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       const reuse = reusableEmptyTab();
       let tab: Tab;
       if (reuse) {
-        reuse.view.dispatch({
-          changes: { from: 0, to: reuse.view.state.doc.length, insert: content },
-        });
+        loadInto(reuse, content);
         reuse.title = entry.name;
         tab = reuse;
       } else {
@@ -357,11 +381,17 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       const index = tabs.findIndex((tab) => tab.id === id);
       if (index === -1) return false;
       const tab = tabs[index] as Tab;
+      if (tab.dirty && tab.ref && tabAutosave?.enabled()) {
+        // Autosave is on: the text goes to disk first. Only a failed write
+        // still asks, and the tab keeps its text when the answer is no.
+        await tabAutosave.saveNow(tab).catch(() => false);
+      }
       if (tab.dirty && opts?.confirmDirty) {
         const confirmed = await opts.confirmDirty();
         if (!confirmed) return false;
       }
       if (tab.ref) closedStack.push({ name: tab.ref.name, path: tab.ref.path });
+      tabAutosave?.forget(tab);
       tab.unbindScroll();
       tab.view.destroy();
       tab.host.remove();
@@ -455,13 +485,19 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
 
     async save(): Promise<DocumentRef | undefined> {
       const tab = activeTab();
-      if (!storage || !tab?.ref) return undefined;
-      const content = tab.view.state.doc.toString();
-      const { ref } = await storage.put({ name: tab.ref.name ?? tab.ref.id, content });
-      tab.ref = ref;
-      tab.dirty = false;
+      if (!tabAutosave || !tab?.ref) return undefined;
+      // The write queue of the tab puts this after any autosave write.
+      await tabAutosave.saveNow(tab);
       notifyTabsChanged();
-      return ref;
+      return tab.ref;
+    },
+
+    setAutosave(on: boolean): void {
+      tabAutosave?.setEnabled(on);
+    },
+
+    flushSaves(): Promise<boolean> {
+      return tabAutosave ? tabAutosave.flushAll() : Promise.resolve(true);
     },
 
     setTheme(choice: ThemeChoice): void {
@@ -528,6 +564,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     },
 
     destroy(): void {
+      tabAutosave?.dispose();
       renderer.destroy();
       unbindLinks();
       for (const tab of tabs) {

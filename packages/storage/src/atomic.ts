@@ -11,7 +11,7 @@ import { parseTreePath } from './path.js';
  * replays the journal (`recoverDrafts`) and the rename lands, so everything
  * typed up to the last completed write survives (PRD v2: "after kill -9 the
  * app recovers all text typed up to 1 s before the kill" — the 1 s is the
- * autosave interval, see `AutosaveController`).
+ * autosave interval, see `autosave.ts`).
  *
  * The journal is the source of truth for what a temp file SHOULD contain
  * (`bytes`): a temp whose length matches is a completed write and gets
@@ -268,66 +268,6 @@ export class AtomicStorageProvider implements StorageProvider {
   /** The wrapped provider, for capability-specific calls (watch, tree ops). */
   get unwrapped(): TreeStorageProvider {
     return this.inner;
-  }
-}
-
-export interface AutosaveControllerOptions {
-  /** The atomic write to perform (callers compose writeAtomic + seam). */
-  write(content: string): Promise<void>;
-  /** Quiet period before a scheduled save fires. Default 1000 (PRD v2). */
-  intervalMs?: number;
-  /** Receives a failed scheduled save; without it, failures stay silent. */
-  onError?: (error: unknown) => void;
-}
-
-/**
- * Trailing-edge autosave: every `schedule` resets the quiet period; when it
- * elapses, the LATEST content is written once. `saveNow` writes immediately.
- * A scheduled failure goes to `onError` (autosave must never crash the
- * editor); an awaited `saveNow` failure propagates to the caller.
- */
-export class AutosaveController {
-  private readonly write: (content: string) => Promise<void>;
-  private readonly intervalMs: number;
-  private readonly onError: ((error: unknown) => void) | undefined;
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private pending: string | undefined;
-  private disposed = false;
-
-  constructor(options: AutosaveControllerOptions) {
-    this.write = options.write;
-    this.intervalMs = options.intervalMs ?? 1000;
-    this.onError = options.onError;
-  }
-
-  schedule(content: string): void {
-    if (this.disposed) return;
-    this.pending = content;
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      this.timer = undefined;
-      const snapshot = this.pending;
-      this.pending = undefined;
-      if (snapshot === undefined) return;
-      void this.write(snapshot).catch((error: unknown) => this.onError?.(error));
-    }, this.intervalMs);
-  }
-
-  /** Writes immediately (bypasses the quiet period). */
-  async saveNow(content: string): Promise<void> {
-    this.pending = undefined;
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = undefined;
-    }
-    await this.write(content);
-  }
-
-  dispose(): void {
-    this.disposed = true;
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
-    this.pending = undefined;
   }
 }
 

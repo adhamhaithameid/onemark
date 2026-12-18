@@ -51,10 +51,9 @@ export {
 } from './workspace-idb.js';
 export { DesktopWorkspaceStore } from './workspace-desktop.js';
 export type { DesktopStoreBackend, DesktopWorkspaceStoreOptions } from './workspace-desktop.js';
-export type { AtomicSeam, AutosaveControllerOptions, JournalEntry, JournalStore, RecoveryResult } from './atomic.js';
+export type { AtomicSeam, JournalEntry, JournalStore, RecoveryResult } from './atomic.js';
 export {
   AtomicStorageProvider,
-  AutosaveController,
   MemoryJournalStore,
   TEMP_SUFFIX,
   providerSeam,
@@ -63,6 +62,8 @@ export {
   tempNameFor,
   writeAtomic,
 } from './atomic.js';
+export type { AutosaveControllerOptions, AutosaveState } from './autosave.js';
+export { AutosaveController } from './autosave.js';
 export type { LibraryEntry, LibraryStore, LibraryStoreOptions } from './library.js';
 export { DEFAULT_RECENT_LIMIT, LibraryStoreBase } from './library.js';
 export { InMemoryLibraryStore } from './library-memory.js';

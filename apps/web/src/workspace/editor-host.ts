@@ -37,8 +37,10 @@ export interface EditorHostParams {
    */
   markdownFactory: () => LanguageSupport;
   previewPane: HTMLElement;
-  /** Called on doc changes from this tab (dirty marking + preview driving). */
+  /** Drives the shared preview from the active tab (dirty marking is local). */
   onDocChanged: (tab: Tab) => void;
+  /** Every changed tab reports here, also a hidden one: autosave saves it (onemark-b97). */
+  onDirty: (tab: Tab) => void;
   /** Whether this id is the active tab (only the active tab drives preview). */
   isActive: (id: string) => boolean;
 }
@@ -77,6 +79,7 @@ export function makeEditorHost(params: EditorHostParams): Tab {
         const tab = holder.tab;
         if (!tab || !update.docChanged) return;
         tab.dirty = true;
+        params.onDirty(tab);
         // Only the visible tab drives the shared preview pane.
         if (params.isActive(tab.id)) params.onDocChanged(tab);
       }),
@@ -93,6 +96,7 @@ export function makeEditorHost(params: EditorHostParams): Tab {
     id,
     ref: undefined,
     dirty: false,
+    saveState: 'idle',
     view,
     host,
     unbindScroll: bindScrollSync(view.scrollDOM, params.previewPane),

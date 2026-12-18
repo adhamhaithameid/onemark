@@ -20,6 +20,7 @@ export function summaryOf(tab: Tab, activeId: string | undefined): TabSummary {
     id: tab.id,
     title: tab.ref?.name ?? tab.title ?? 'Untitled',
     dirty: tab.dirty,
+    saveState: tab.saveState,
     active: tab.id === activeId,
   };
 }

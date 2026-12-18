@@ -231,6 +231,12 @@ async function boot(): Promise<void> {
   }
 
   document.getElementById('save-button')?.addEventListener('click', () => void workspace.save());
+  // Flush points of autosave (onemark-b97): a page that hides or unloads
+  // writes at once what still waits for its quiet period.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void workspace.flushSaves();
+  });
+  window.addEventListener('pagehide', () => void workspace.flushSaves());
   // Export (onemark-76u.9): standalone HTML download; PDF is the print dialog.
   document.getElementById('export-button')?.addEventListener('click', () => {
     void workspace.exportHtml().then((html) => {
@@ -310,6 +316,10 @@ async function boot(): Promise<void> {
       notesHandle.destroy();
       notesHandle = undefined;
     }
+    // Autosave (onemark-b97, PRD v2 Writing) belongs to Notes. The desktop
+    // shell stays off until onemark-76u.5.1: its overwrite save moves the
+    // old version of the document to the OS trash.
+    workspace.setAutosave(next === 'notes' && !IN_TAURI);
     document.body.dataset['mode'] = next;
     document.body.classList.remove('om-sidebar-open');
     modeButton.textContent = `Mode: ${next === 'viewer' ? 'Viewer' : 'Notes'}`;

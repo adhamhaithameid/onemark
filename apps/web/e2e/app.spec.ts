@@ -84,4 +84,64 @@ test.describe('OneMark app flows', () => {
     expect(content).toContain('# OPFS Round Trip');
     expect(content).toContain('saved by e2e');
   });
+
+  test('Notes autosaves a typed change into the file on disk', async ({ page }) => {
+    await importByPaste(page, '# Autosave Doc\n\nbase');
+    await switchToNotes(page);
+
+    await page.click('.onemark-editor-pane .cm-content');
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('\ntyped, then autosaved');
+    // No save button: the quiet period writes, and the status bar says so.
+    await expect(page.locator('.om-save-state')).toHaveAttribute('data-state', 'saved', { timeout: 5_000 });
+
+    const content = await readMarkdownFromOpfs(page);
+    expect(content).toContain('typed, then autosaved');
+  });
+
+  test('a reload after autosave shows the saved text', async ({ page }) => {
+    await importByPaste(page, '# Reload Doc\n\nbase');
+    await switchToNotes(page);
+    await page.click('.onemark-editor-pane .cm-content');
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type('\nkept through the reload');
+    await expect(page.locator('.om-save-state')).toHaveAttribute('data-state', 'saved', { timeout: 5_000 });
+
+    await page.reload();
+    await expect(page.locator('body')).toHaveAttribute('data-mode', 'notes', { timeout: 5_000 });
+    await expect(page.locator('.onemark-editor-pane .cm-content')).toContainText('kept through the reload', {
+      timeout: 5_000,
+    });
+  });
 });
+
+/** Imports a document through the paste handler (it opens in the Viewer). */
+async function importByPaste(page: import('@playwright/test').Page, text: string): Promise<void> {
+  await page.evaluate((markdown) => {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', markdown);
+    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, text);
+  await expect(page.locator('.onemark-preview-pane h1')).not.toBeEmpty({ timeout: 5_000 });
+}
+
+/** The mode button switches Viewer → Notes; autosave is Notes-only (PRD v2). */
+async function switchToNotes(page: import('@playwright/test').Page): Promise<void> {
+  await page.click('#mode-button');
+  await expect(page.locator('body')).toHaveAttribute('data-mode', 'notes', { timeout: 5_000 });
+}
+
+/** The text of the first markdown file in the OPFS root. */
+async function readMarkdownFromOpfs(page: import('@playwright/test').Page): Promise<string> {
+  return page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    // @ts-expect-error async iterator exists in Chromium
+    for await (const [name, handle] of root.entries()) {
+      if (name.endsWith('.md')) {
+        const file = await (handle as FileSystemFileHandle).getFile();
+        return file.text();
+      }
+    }
+    return '';
+  });
+}
