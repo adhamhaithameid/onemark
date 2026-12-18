@@ -5,9 +5,9 @@
  * and inter-block whitespace.
  *
  * Each rule is named after the GitHub artifact it neutralises. Anything not
- * covered by R1–R6 counts as a real difference — the rule set is extensible,
-* but every addition needs a named artifact and a test (same discipline as the
- * XSS corpus).
+ * covered by a numbered rule counts as a real difference — the rule set is
+ * extensible, but every addition needs a named artifact and a test (same
+ * discipline as the XSS corpus). Each rule states its cause where it applies.
  */
 
 import { parse } from 'parse5';
@@ -52,6 +52,12 @@ function simplify(node) {
     // responsive-image chrome; OneMark's sanitiser forbids inline style and
     // the vendored GitHub CSS carries the same rule at class level.
     if (node.tagName === 'img' && name === 'style') continue;
+    // R31: OneMark stamps `referrerpolicy="no-referrer"` on every image it
+    // emits or lets through the sanitiser (TM-003, onemark-5bw.7): a remote
+    // image host must learn nothing about the reader. GitHub's oracle emits
+    // no such attribute. The privacy choice is not a rendering difference,
+    // so the attribute is dropped on BOTH sides.
+    if (node.tagName === 'img' && name === 'referrerpolicy') continue;
     // R12: GitHub marks inline `<code class="notranslate">` as an opt-out for
     // machine translation — page chrome, not rendering semantics.
     if (node.tagName === 'code' && name === 'class' && value === 'notranslate') continue;
