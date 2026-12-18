@@ -208,7 +208,15 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   }
 
   /** Restores the remembered view of a tab's document (76u.2). */
+  let viewedDocKey: string | undefined;
   function applyViewFor(tab: Tab | undefined): void {
+    // The saved preview scroll belongs to one document's view switches; a
+    // different document must not inherit the previous one's offset.
+    const docKey = tab ? (tab.ref?.id ?? `tab-${tab.id}`) : undefined;
+    if (docKey !== viewedDocKey) {
+      viewedDocKey = docKey;
+      savedPreviewScroll.value = 0;
+    }
     view = (tab?.ref && viewByDoc.get(tab.ref.id)) ?? defaultView;
     applyViewTo(view);
   }
@@ -248,6 +256,12 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       // document joins them as its own tab.
       if (tabs.length <= 1) {
         const tab = tabs[0] as Tab;
+        if (tab.dirty) {
+          // A dirty tab never loses text silently: the document opens beside
+          // it as its own tab instead of replacing the typed content.
+          await workspace.openInTab(ref);
+          return;
+        }
         tab.view.dispatch({
           changes: { from: 0, to: tab.view.state.doc.length, insert: content },
         });
@@ -324,6 +338,9 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       setActive(tab);
       notifyTabsChanged();
       applyViewFor(tab);
+      // The shared panes belong to the active tab: re-render the (empty)
+      // document so the old tab's preview and frontmatter panel go with it.
+      renderActivePreview();
       return summaryOf(tab, activeId);
     },
 
@@ -503,7 +520,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         firstHeading?.textContent ??
         activeTab()?.ref?.name ??
         'export';
-      return buildStandaloneHtml(previewPane.innerHTML, css, title);
+      return buildStandaloneHtml(renderer.previewHtml(), css, title);
     },
 
     print(): void {

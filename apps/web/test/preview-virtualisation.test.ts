@@ -144,6 +144,19 @@ describe('preview virtualisation above the threshold', () => {
     expect(FakeIntersectionObserver.instances.every((io) => io.disconnected)).toBe(true);
   });
 
+  it('exportHtml serves the whole document while the preview virtualises', async () => {
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    const ws = makeWorkspace();
+    ws.setDocumentText(`${bigDocument()}\n\n## Tail marker beyond the window\n`);
+    await new Promise((r) => setTimeout(r, 50));
+    // The tail block sits beyond the mounted window (the earlier test proves
+    // the window is partial), so the export must read previewHtml(), which
+    // keeps the whole document, and not the pane's DOM subset.
+    const html = await ws.exportHtml();
+    expect(html).toContain('Tail marker beyond the window');
+    ws.destroy();
+  });
+
   it('mounts everything when no IntersectionObserver exists (fallback)', async () => {
     const ws = makeWorkspace();
     ws.setDocumentText(bigDocument());
