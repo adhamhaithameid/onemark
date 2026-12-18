@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Revised | 2026-11-19 — v2: M5 (Notes mode) added per [ADR-0025](adr/0025-two-app-modes-viewer-and-notes.md) |
+| Revised | 2026-12-18 — execution order delegated to [`09-MVB-Implementation-Plan.md`](09-MVB-Implementation-Plan.md) (approved); 2026-11-19 — v2: M5 (Notes mode) added per [ADR-0025](adr/0025-two-app-modes-viewer-and-notes.md) |
 | Constraint | Solo · bandwidth varies from zero to full-time |
 
 ---
@@ -179,4 +179,4 @@ Ordered by expected value, all deferred. The first v2 candidate was promoted; th
 | M2 · macOS | 🟡 **2.1–2.7 done** — shell compiles, native comrak + determinism proven in-shell, FolderStorage (dialog/fs, persisted folder), Edit/Window menus, `.md` associations, file watching, corpus determinism in CI ([ADR-0020](adr/0020-tauri-v2-spike-gonogo.md)). Remaining: 2.8 signing/notarization (author Apple Developer ID) + first interactive desktop run (`cargo tauri dev`) |
 | M3 · Windows + Linux | ⬜ not started |
 | M4 · Mobile | ⬜ not started |
-| M5 · Notes mode (v2) | ⬜ not started — Live view and library core landed behind the `onemark-76u`/`onemark-g61` beads; the Notes shell itself is not built. Scope: [PRD v2](07-PRD-v2-two-modes.md) |
+| M5 · Notes mode (v2) | 🟡 **in progress** — library core (`onemark-g61`), Live view (`onemark-76u`) and the Notes shell (`work/app-shell`, unmerged) are built; integration and the done-line run is Phase 0–1 of [`09-MVB-Implementation-Plan.md`](09-MVB-Implementation-Plan.md). Scope: [PRD v2](07-PRD-v2-two-modes.md) |
