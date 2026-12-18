@@ -18,18 +18,20 @@ ignore = [
   # gtk3-macros). None is reachable from untrusted input in the shell: the
   # commands take strings and paths through the IPC boundary, and the fs/dialog
   # plugins own the raw I/O. The fix belongs to tauri's dependency graph, not
-  # ours. Each ignore expires after 6 months (cargo-deny re-flags it), which
-  # forces a fresh look at whether tauri has dropped the crate yet. Tracked in
-  # bead onemark-k0p.
-  { id = "RUSTSEC-2024-0370", reason = "proc-macro-error unmaintained; transitive of gtk3-macros (Linux)", expiry = "2027-05-19" },
-  { id = "RUSTSEC-2025-0075", reason = "unic-char-range unmaintained; transitive of tauri-runtime-wry", expiry = "2027-05-19" },
-  { id = "RUSTSEC-2025-0081", reason = "unic-char-property unmaintained; transitive of tauri-runtime-wry", expiry = "2027-05-19" },
-  { id = "RUSTSEC-2025-0080", reason = "unic-common unmaintained; transitive of tauri-runtime-wry", expiry = "2027-05-19" },
-  { id = "RUSTSEC-2025-0100", reason = "unic-ucd-ident unmaintained; transitive of tauri-runtime-wry", expiry = "2027-05-19" },
-  { id = "RUSTSEC-2025-0098", reason = "unic-ucd-version unmaintained; transitive of tauri-runtime-wry", expiry = "2027-05-19" },
-  { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained; transitive of tauri's Linux portal stack", expiry = "2027-05-19" },
-  { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained; transitive of tauri's Linux portal stack", expiry = "2027-05-19" },
-  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained; transitive of tauri's Linux portal stack", expiry = "2027-05-19" },
+  # ours. Each entry carries its expiry in the reason (6 months, renewable only
+  # after a fresh look at whether tauri has dropped the crate). Tracked in bead
+  # onemark-k0p and registered in docs/security/dependency-ignores.md.
+  # cargo-deny 0.21 accepts exactly {id, reason} per entry (the first real
+  # Actions run rejected an `expiry` key — 2026-12-18).
+  { id = "RUSTSEC-2024-0370", reason = "proc-macro-error unmaintained; transitive of gtk3-macros (Linux); expires 2027-05-19" },
+  { id = "RUSTSEC-2025-0075", reason = "unic-char-range unmaintained; transitive of tauri-runtime-wry; expires 2027-05-19" },
+  { id = "RUSTSEC-2025-0081", reason = "unic-char-property unmaintained; transitive of tauri-runtime-wry; expires 2027-05-19" },
+  { id = "RUSTSEC-2025-0080", reason = "unic-common unmaintained; transitive of tauri-runtime-wry; expires 2027-05-19" },
+  { id = "RUSTSEC-2025-0100", reason = "unic-ucd-ident unmaintained; transitive of tauri-runtime-wry; expires 2027-05-19" },
+  { id = "RUSTSEC-2025-0098", reason = "unic-ucd-version unmaintained; transitive of tauri-runtime-wry; expires 2027-05-19" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained; transitive of tauri's Linux portal stack; expires 2027-05-19" },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained; transitive of tauri's Linux portal stack; expires 2027-05-19" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained; transitive of tauri's Linux portal stack; expires 2027-05-19" },
 ]
 
 [licenses]
@@ -59,6 +61,25 @@ allow = [
 # still logged here each time the count grows.
 confidence-threshold = 0.93
 
+# The repo's own crates carry the project licence by FILE (crates.io rejects
+# the LicenseRef SPDX form — onemark-7et.5), and cargo-deny's text matcher
+# does not recognise PolyForm Noncommercial (confidence 0.08 against the 0.93
+# threshold), so it reports them unlicensed. Each entry names one crate and
+# pins the exact licence file by content hash; the gate still fails if
+# LICENSE.md changes without a fresh review, and an unlicensed dependency is
+# still denied. Found in the first real security.yml run (2026-12-18).
+[[licenses.clarify]]
+name = "onemark-engine"
+version = "*"
+expression = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+license-files = [{ path = "../../LICENSE.md", hash = 0x8e47c99d }]
+
+[[licenses.clarify]]
+name = "onemark-wasm"
+version = "*"
+expression = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+license-files = [{ path = "../../LICENSE.md", hash = 0x8e47c99d }]
+
 [bans]
 # Duplicate major versions of the same crate bloat the binary and widen the
 # audit surface; start at warn so the first report tells us what we carry,
@@ -75,5 +96,6 @@ unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = []
 
-# The workspace is not covered by these sections; they apply to dependencies
-# pulled from crates.io as recorded in Cargo.lock.
+# The advisories and sources sections apply to dependencies pulled from
+# crates.io as recorded in Cargo.lock. The bans and licences sections also see
+# the repo's own crates, which is why they carry licences above.

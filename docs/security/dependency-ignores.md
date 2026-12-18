@@ -43,6 +43,25 @@ reachable from untrusted input in the shell — the commands take strings and
 paths through the IPC boundary, and the `fs`/`dialog` plugins own the raw
 I/O. The fix belongs to Tauri's dependency graph, not ours.
 
+**Resolved by update, not ignored (2026-12-18, first real Actions run of
+`security.yml`):** the run reported RUSTSEC-2026-0594 on `cookie` < 0.18.3
+(private-cookie nonces can repeat in forked processes), transitive via
+`tauri`. `cargo update -p cookie` in `src-tauri` moved it to 0.18.4, so no
+ignore exists for it. An earlier draft of this note named `chrono` as the
+crate; that was wrong. The same run reported `serde`, `serde_core` and
+`serde_derive` 1.0.229, and `pin-project-lite` 0.2.17, as yanked. Both
+`cargo audit` and `cargo deny` fail on a yanked crate. All three lockfiles
+moved to serde 1.0.230 and `pin-project-lite` 0.2.19. No advisory ignore is
+in force for a vulnerability; the table above lists only unmaintained crates.
+
+**Licences of the repo's own crates (2026-12-18):** `onemark-engine` and
+`onemark-wasm` declare PolyForm Noncommercial by file, because crates.io
+rejects the `LicenseRef-` SPDX form (bead `onemark-7et.5`). `cargo-deny`
+cannot recognise that licence text and reported both crates as unlicensed.
+`deny.toml` now has one `[[licenses.clarify]]` entry for each crate. Each
+entry names the crate and pins `LICENSE.md` by content hash. If `LICENSE.md`
+changes, the gate fails until the hash is reviewed and updated.
+
 ## What happens on 2027-05-19
 
 `cargo-deny` re-flags every expired ignore and the `cargo deny` job fails.
@@ -68,3 +87,9 @@ The failure is the reminder. On that date, whoever picks up the gate must:
   verified locally).
 - Renews and removals happen in the same commit as the register update, so
   the register never drifts from the policy file.
+- `security.yml` pins `cargo-audit` 0.23.0, `cargo-deny` 0.22.3 and
+  `cargo-fuzz` 0.13.2, the latest releases on 2026-12-18. `deny.toml` and its
+  licence-file hash are verified against `cargo-deny` 0.22.3. Update a pin
+  and the policy file together.
+- The licence-file hash in `deny.toml` is the value `cargo-deny` prints in
+  its `gather-failure` warning when the clarify entry does not match.

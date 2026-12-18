@@ -4,6 +4,10 @@ This project uses **bd** (beads) for issue tracking. Run `bd prime` for full wor
 
 Packages are deep modules: see [packages/README.md](packages/README.md) before adding or importing one — entry points only, `pnpm lint:boundaries` enforces it.
 
+Domain rules live in [.ai/rules/](.ai/rules/index.md) — read the file for the area you touch. The project's agent skills suite lives in [.agents/skills/](.agents/skills/README.md) (the same Matt-flow suite the sibling repos run); the tracker and triage conventions are in [.agents/docs/](.agents/docs/issue-tracker.md).
+
+Git discipline: **PRs only** — never push to `master` directly. A PR passes the gates and shows the report comment before merge.
+
 > **Architecture in one line:** Issues live in a local Dolt database
 > (`.beads/dolt/`); cross-machine sync uses `bd dolt push/pull` (a
 > git-compatible protocol), stored under `refs/dolt/data` on your git

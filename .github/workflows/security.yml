@@ -33,7 +33,11 @@ jobs:
       - name: Install cargo-audit
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
         with:
-          tool: cargo-audit
+          # Pinned like the actions below it: a floating tool brought a config
+          # schema change that broke the gate (2026-12-18). This is the latest
+          # release on that date. The advisory database is fetched at run time
+          # and does not depend on this pin.
+          tool: cargo-audit@0.23.0
       - name: Audit ${{ matrix.root }} lockfile
         working-directory: ${{ matrix.root == 'src-tauri' && 'src-tauri' || '.' }}
         run: cargo audit
@@ -50,7 +54,10 @@ jobs:
       - name: Install cargo-deny
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
         with:
-          tool: cargo-deny
+          # Pinned: deny.toml and its licence-file hashes are verified against
+          # this version (0.22.3, 2026-12-18). It also reports ignores that an
+          # update would fix, which 0.21 could not see.
+          tool: cargo-deny@0.22.3
       - name: Check ${{ matrix.root }} policy
         # One policy file at the repo root covers both roots. `--manifest-path`
         # is a global flag (cargo-deny 0.21 rejects it after the `check`
@@ -67,10 +74,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
         # version comes from packageManager in package.json
+      # No `cache: pnpm` here: this job never runs `pnpm install`, so the
+      # store path does not exist and the cache-save step fails the job after
+      # a clean audit (first real Actions run, 2026-12-18).
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-          cache: pnpm
       - name: Audit production dependencies (blocking)
         # A production advisory fails the build. Dev dependencies are audited
         # too — but weekly and report-only: the dev tree carries ~50 known
@@ -106,7 +115,23 @@ jobs:
       - name: Install cargo-fuzz
         uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
         with:
-          tool: cargo-fuzz
+          tool: cargo-fuzz@0.13.2
+      # `--target` is mandatory, not cosmetic. cargo-fuzz defaults to the
+      # platform its OWN binary was built for, and install-action ships a
+      # musl-static build: the default became x86_64-unknown-linux-musl, whose
+      # std is not installed and whose static libc the sanitiser rejects
+      # (first real Actions run, 2026-12-18). The host triple is the target
+      # every other job builds for.
+      - name: Resolve the host triple
+        run: |
+          host="$(rustc +nightly -vV | sed -n 's/^host: //p')"
+          echo "FUZZ_TARGET=$host" >> "$GITHUB_ENV"
+      # `corpus/` is the writable, gitignored growth directory. A fresh
+      # checkout has none, and libFuzzer refuses a missing corpus directory
+      # (first run with the right target, 2026-12-18).
+      - name: Create the corpus directory
+        working-directory: fuzz
+        run: mkdir -p corpus
       # `+nightly` overrides the pinned rust-toolchain.toml: -Zsanitizer is
       # nightly-only, and the repo deliberately pins stable for builds.
       # The committed seeds (fuzz/seeds) prime both targets with real
@@ -117,10 +142,10 @@ jobs:
         # treats the second (seeds/, the committed real documents) read-only.
         # Pointing a single dir at seeds would write grown entries into the
         # committed seeds directory.
-        run: cargo +nightly fuzz run parse_ast corpus seeds -- -max_total_time=60
+        run: cargo +nightly fuzz run parse_ast corpus seeds --target "$FUZZ_TARGET" -- -max_total_time=60
       - name: Fuzz render_html (60s)
         working-directory: fuzz
-        run: cargo +nightly fuzz run render_html corpus seeds -- -max_total_time=60
+        run: cargo +nightly fuzz run render_html corpus seeds --target "$FUZZ_TARGET" -- -max_total_time=60
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -134,6 +159,18 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The sanitiser's module graph reaches @onemark/engine, which imports
+      # the WASM glue as a build artefact. Without it vite fails to resolve the
+      # import and no property runs (first real Actions run, 2026-12-18).
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.97.1"
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: wasm-bindgen-cli@0.2.127
+      - run: ./scripts/build-wasm.sh
       - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -143,8 +180,17 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Property-fuzz the sanitiser
         working-directory: packages/renderer
-        # The invariants must hold under repetition; NUM_RUNS pushes the case
-        # count 10x past the local default while staying in minutes.
+        # The invariants must hold under repetition. 1200 is three times the
+        # local default and takes about one minute locally.
+        #
+        # Do not raise this without a timer. jsdom 30.0.1 with
+        # @asamuzakjp/dom-selector 8.3.2 makes each case slower than the one
+        # before: querySelectorAll on a document leaves nine window listeners
+        # behind, so registering the next ones scans a longer list each time.
+        # The cost per case grows linearly and the total cost quadratically.
+        # At 4000 the suite passed, but it needed about 13 minutes locally and
+        # the job hit its limit (first real run, 2026-12-18). Tracked in
+        # onemark-w7f.1.
         run: pnpm vitest run test/sanitize.property.test.ts
         env:
-          FAST_CHECK_NUM_RUNS: '4000'
+          FAST_CHECK_NUM_RUNS: '1200'

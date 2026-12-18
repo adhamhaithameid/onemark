@@ -29,6 +29,11 @@ jobs:
           toolchain: "1.97.1"
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          # src-tauri is its own cargo workspace; cache both target dirs.
+          workspaces: |
+            .
+            src-tauri
 
       - name: Formatting
         run: cargo fmt --all -- --check
@@ -42,10 +47,18 @@ jobs:
 
       # onemark-72w: the Tauri shell is a separate cargo workspace, so the
       # checks above never see it. Its fmt drift (found by g61.8) proved the
-      # gap. Linux cannot build the full shell (GTK/webkit-sys), but fmt,
-      # clippy (on the crate graph cargo can resolve) and `cargo check` catch
-      # drift without a system GUI toolchain; the full desktop build stays
-      # with the release pipeline on macOS.
+      # gap. Clippy and the tests do build the shell's crate graph, and the
+      # -sys crates need Tauri's Linux system libraries (glib, GTK, WebKitGTK):
+      # the first real Actions run failed on glib-2.0 without them
+      # (2026-12-18). The shipped desktop build stays with the release
+      # pipeline on macOS.
+      - name: Install Tauri's Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev
+
       - name: Formatting (src-tauri)
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 
@@ -58,6 +71,12 @@ jobs:
   gates:
     name: Gates — always-run, aggregated (the sis-backend pattern)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The report step posts the gate table on the pull request. Without
+      # this grant GitHub refused every post, and the step still passed
+      # (first real runs, 2026-12-18).
+      pull-requests: write
     env:
       # Diff-scoped gates compare against the PR base; pushes compare to master.
       CHANGE_TARGET: ${{ github.event.pull_request.base.ref || 'master' }}
@@ -86,6 +105,12 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: ./scripts/build-wasm.sh
+
+      # The renderer's default suite includes the theme screenshot gate
+      # (onemark-x50), which needs a real Chromium. Without it the unit and
+      # coverage gates failed on every run (first real Actions run, 2026-12-18).
+      - name: Install Chromium
+        run: pnpm --filter @onemark/renderer exec playwright install chromium --with-deps
 
       # Every gate always runs (continue-on-error) and writes
       # build/ci/results/<name>; the determine-result step fails the job when
@@ -132,11 +157,18 @@ jobs:
       - name: Determine result
         run: bash scripts/ci/aggregate.sh
 
+      # Also carries any `<theme>.<platform>.generated.png` that the
+      # screenshot gate writes for a platform without a baseline: look at it
+      # and commit it under the .baseline.png name. Inside a `|` block a `#`
+      # line is content, so this note stays above the key.
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ci-gates
-          path: build/ci
+          path: |
+            build/ci
+            packages/renderer/test/__screenshots__
+          if-no-files-found: ignore
 
       - name: PR report
         if: always()
@@ -200,7 +232,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: "1.97.1"
+          # build-wasm.sh needs the wasm target and the matching
+          # wasm-bindgen-cli (found in the first real Actions run).
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.127
 
       # The committed fixtures are what the TypeScript tests assert against, and what
       # the WASM build is checked for byte-equality against. If the engine's output
@@ -257,6 +295,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: ./scripts/build-wasm.sh
 
+      # Before the suites, not only before E2E: the renderer's default suite
+      # includes the theme screenshot gate (onemark-x50). Both workspace
+      # packages get an install so either Playwright version has its build.
+      - name: Install Chromium
+        run: |
+          pnpm --filter @onemark/renderer exec playwright install chromium --with-deps
+          pnpm --filter @onemark/web exec playwright install chromium --with-deps
+
       # CommonMark (652) and GFM (22) conformance at the AST layer.
       - name: Engine conformance suites
         run: pnpm --filter @onemark/engine test
@@ -282,8 +328,7 @@ jobs:
       - name: Bundle budget gate (M6)
         run: node scripts/check-bundle.mjs
 
-      # The 5 shipped E2E flows against the built app in real Chromium.
-      - name: Install Chromium
-        run: pnpm --filter @onemark/web exec playwright install chromium --with-deps
+      # The 5 shipped E2E flows against the built app in real Chromium
+      # (Chromium is installed above, before the renderer suite).
       - name: E2E Viewer flows
         run: pnpm --filter @onemark/web test:e2e

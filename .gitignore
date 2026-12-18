@@ -21,6 +21,9 @@ coverage/
 playwright-report/
 test-results/
 **/__screenshots__/**/*.diff.png
+# Written by CI when a platform has no baseline; commit it under the
+# .baseline.png name after a look.
+**/__screenshots__/**/*.generated.png
 
 # Golden corpus cache (regenerated from GitHub API)
 docs/fidelity/.cache/
