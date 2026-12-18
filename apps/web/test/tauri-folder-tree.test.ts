@@ -29,7 +29,7 @@ function fakeAdapter(seed: Record<string, Node> = {}) {
   const baseOf = (abs: string): string => abs.slice(abs.lastIndexOf('/') + 1);
   const isInside = (abs: string): boolean => abs === ROOT || abs.startsWith(`${ROOT}/`);
 
-  const adapter: FolderTreeAdapter = {
+  const adapter: FolderTreeAdapter & { renameReplace(from: string, to: string): Promise<void> } = {
     // --- v1 surface (unchanged shape) ---
     async pickFolder() {
       return ROOT;
@@ -99,6 +99,23 @@ function fakeAdapter(seed: Record<string, Node> = {}) {
           throw new Error(`a file occupies ${segment}; cannot create a folder there`);
         }
         if (!node) fs.set(walked, { kind: 'dir' });
+      }
+    },
+    async renameReplace(from, to) {
+      // The POSIX replace the real command performs (onemark-76u.5.1).
+      const source = fs.get(from);
+      if (!source) throw new Error(`not found: ${from}`);
+      const moved: Array<[string, Node]> = [];
+      for (const [key, node] of fs.entries()) {
+        if (key === from || key.startsWith(`${from}/`)) moved.push([key, { ...node }]);
+      }
+      for (const [key] of moved) {
+        for (const k of [...fs.keys()]) {
+          if (k === key || k.startsWith(`${key}/`)) fs.delete(k);
+        }
+      }
+      for (const [key, node] of moved) {
+        fs.set(`${to}${key.slice(from.length)}`, node);
       }
     },
     async renamePath(from, to) {
@@ -177,10 +194,32 @@ const make = async (seed?: Record<string, Node>, options?: { markdownOnly?: bool
 
 const node = (content = ''): Node => ({ kind: 'file', content });
 
+const readAt = (provider: TauriFolderTree, path: string): Promise<string> =>
+  provider.read({ id: path, name: path.split('/').pop() as string, path, size: 0, modifiedAt: 0 });
+
 storageContract('folder-tree (fake adapter)', async () => (await make()).provider);
 treeContract('folder-tree (fake adapter)', async () => (await make()).provider);
 
 describe('TauriFolderTree specifics', () => {
+  it('renameReplace replaces the target and leaves the OS trash alone', async () => {
+    const { provider, adapter } = await make({ 'notes.md': node('old') });
+    await provider.createFile('notes.md.onemark-tmp', 'new');
+    await provider.renameReplace('notes.md.onemark-tmp', 'notes.md');
+    expect(await readAt(provider, 'notes.md')).toBe('new');
+    expect((await provider.listTree()).map((e) => e.path)).toEqual(['notes.md']); // the temp is gone
+    expect(adapter.trashed).toEqual([]);
+  });
+
+  it('renameReplace refuses before it touches the file system', async () => {
+    const { provider, adapter } = await make({ 'notes.md': node('old') });
+    await provider.createFile('notes.md.onemark-tmp', 'new');
+    adapter.veto('notes.md');
+    await expect(provider.renameReplace('notes.md.onemark-tmp', 'notes.md')).rejects.toThrow(/veto/);
+    expect(await readAt(provider, 'notes.md')).toBe('old');
+    expect(await readAt(provider, 'notes.md.onemark-tmp')).toBe('new');
+    expect(adapter.trashed).toEqual([]);
+  });
+
   it('is the trash-capable folder provider and reports watch support when the adapter has it', async () => {
     const plain = await make();
     expect(plain.provider.id).toBe('folder');

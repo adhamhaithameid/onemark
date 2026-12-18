@@ -11,6 +11,7 @@ import {
   writeAtomic,
   type AtomicSeam,
   type JournalEntry,
+  type TreeStorageProvider,
 } from '../src/index.js';
 
 /**
@@ -203,6 +204,57 @@ describe('providerSeam over a real provider', () => {
     await writeAtomic(seam, journal, 'notes.md', 'atomic content');
     expect(await seam.read('notes.md')).toBe('atomic content');
     expect(await seam.read(tempNameFor('notes.md'))).toBeNull();
+  });
+
+  it('rename replaces through a capable provider and keeps the trash out of saves', async () => {
+    // The desktop contract (onemark-76u.5.1, ADR-0035): a provider with a
+    // POSIX replace rename serves every overwrite save, and the trash dance
+    // never runs — autosave would otherwise fill the OS trash.
+    const files = new Map<string, string>([['notes.md', 'v1']]);
+    const calls: string[] = [];
+    const provider = {
+      capabilities: { canOpenFolder: false, canWrite: true, canWatch: false, canTrash: true },
+      list: async () => [],
+      read: async (ref: { path: string }) => {
+        const content = files.get(ref.path);
+        if (content === undefined) throw new Error('missing document');
+        return content;
+      },
+      put: async () => {
+        throw new Error('unused by the seam');
+      },
+      remove: async () => {},
+      listTree: async () => [],
+      stat: async (path: string) => {
+        if (!files.has(path)) throw new Error('missing entry');
+        return { kind: 'file' as const, path, name: path, size: 0, modifiedAt: 0 };
+      },
+      createFile: async (path: string, content: string) => {
+        files.set(path, content);
+        return { kind: 'file' as const, path, name: path, size: 0, modifiedAt: 0 };
+      },
+      createFolder: async () => {
+        throw new Error('unused by the seam');
+      },
+      renamePath: async () => {
+        calls.push('renamePath');
+        throw new Error('the replace path must not fall back');
+      },
+      deleteToTrash: async (path: string) => {
+        calls.push(`trash:${path}`);
+      },
+      renameReplace: async (from: string, to: string) => {
+        calls.push(`replace:${from}->${to}`);
+        const content = files.get(from) ?? '';
+        files.set(to, content);
+        files.delete(from);
+      },
+    } as TreeStorageProvider;
+
+    const seam = providerSeam(provider);
+    await writeAtomic(seam, new MemoryJournalStore(), 'notes.md', 'v2');
+    expect(calls).toEqual(['replace:notes.md.onemark-tmp->notes.md']);
+    expect(await seam.read('notes.md')).toBe('v2');
   });
 
   it('recovers a draft after a simulated crash between write and rename', async () => {

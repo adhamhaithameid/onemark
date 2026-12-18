@@ -190,6 +190,13 @@ export function providerSeam(provider: TreeStorageProvider): AtomicSeam {
       }
     },
     async rename(from, to) {
+      // A replace-capable provider (the desktop tree, onemark-76u.5.1)
+      // renames over the target directly: the old version never enters the
+      // OS trash, so autosave cannot fill it (ADR-0035).
+      if (provider.renameReplace) {
+        await provider.renameReplace(from, to);
+        return;
+      }
       // POSIX rename REPLACES an existing target; the provider contract
       // refuses, so the overwrite case (put over an existing document) is
       // handled here: remove the target, then rename. A crash between the

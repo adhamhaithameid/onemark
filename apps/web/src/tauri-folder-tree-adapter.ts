@@ -86,6 +86,12 @@ export type DesktopFolderTreeAdapter = Omit<FolderTreeAdapter, 'verifyInRootPath
   restore(): Promise<boolean>;
   /** Stops the root watcher and the watch core. */
   dispose(): void;
+  /**
+   * POSIX replace rename for the atomic seam (onemark-76u.5.1, ADR-0035):
+   * renames `from` over `to` through the verified Rust command, replacing
+   * an existing target, never touching the OS trash.
+   */
+  renameReplace(from: string, to: string): Promise<void>;
 };
 
 export function buildFolderTreeAdapter(bridge: TauriBridge): DesktopFolderTreeAdapter {
@@ -158,6 +164,13 @@ export function buildFolderTreeAdapter(bridge: TauriBridge): DesktopFolderTreeAd
     },
     async trash(path) {
       await invokeVerified('trash_path', toRel(path));
+    },
+    async renameReplace(from, to) {
+      await bridge.invoke('rename_path_replace', {
+        root: requireRoot(),
+        from: toRel(from),
+        to: toRel(to),
+      });
     },
     async verifyInRootPath(rootArg, relPath) {
       // The provider passes the root it opened; the adapter refuses a
