@@ -122,6 +122,25 @@ describe('AutosaveController', () => {
     controller.dispose();
   });
 
+  it('cancel ends the quiet period; a later schedule works again', async () => {
+    vi.useFakeTimers();
+    try {
+      const gate = gatedWrite();
+      const controller = new AutosaveController({ write: gate.write, intervalMs: 1000 });
+      controller.schedule('forgotten');
+      controller.cancel();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(gate.started).toEqual([]);
+      controller.schedule('kept');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(gate.started).toEqual(['kept']);
+      await gate.settle();
+      controller.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('never runs two writes at once: text from during a write waits for it', async () => {
     vi.useFakeTimers();
     try {

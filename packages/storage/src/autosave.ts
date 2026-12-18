@@ -96,14 +96,20 @@ export class AutosaveController {
   }
 
   /**
-   * Stops the quiet period and forgets text that only waited for it. A
-   * write in flight still lands, and an awaited `saveNow` still runs.
+   * Ends the quiet period and forgets text that only waited for it. Later
+   * schedules work again. A write in flight lands, and an awaited `saveNow`
+   * still runs.
    */
-  dispose(): void {
-    this.disposed = true;
+  cancel(): void {
     this.latest = undefined;
     this.clearTimers();
     if (this.waiting && this.waiting.waiters.length === 0) this.waiting = undefined;
+  }
+
+  /** `cancel`, for good: `schedule` stays a no-op afterwards. */
+  dispose(): void {
+    this.disposed = true;
+    this.cancel();
   }
 
   /** A timer ended: the latest text waits for its write. */
