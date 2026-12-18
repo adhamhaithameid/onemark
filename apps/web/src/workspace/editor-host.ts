@@ -1,0 +1,108 @@
+/**
+ * Editor hosts (onemark-4mr.3): one CodeMirror view per open tab, wrapped in
+ * a host element that owns visibility — CodeMirror's base theme forces
+ * `display: flex !important` on `.cm-editor`, so the view's own inline style
+ * cannot hide it (found in the browser). The host also carries the optional
+ * formatting toolbar (onemark-76u.4) so it hides with its tab.
+ */
+
+import { Compartment } from '@codemirror/state';
+import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import type { LanguageSupport } from '@codemirror/language';
+
+import { createFormattingToolbar, formatting } from '../formatting.js';
+import { editingExtensions } from '../editing.js';
+import type { AssetSink } from '../assets.js';
+import { bindScrollSync } from './scroll-sync.js';
+import type { Tab } from './types.js';
+
+export interface EditorHostParams {
+  /** Zero-padded sequence number for a stable tab id. */
+  seq: number;
+  content: string;
+  editorPane: HTMLElement;
+  /** Attach the GFM formatting toolbar and its shortcut keymap (76u.4). */
+  formatting: boolean;
+  /** Editing features: spellcheck, find panel, RTL/bidi, slash, tables (76u.6–8). */
+  editing: boolean;
+  /** Where pasted image bytes go (76u.7); without a sink image paste is inert. */
+  assets?: AssetSink;
+  /** Current spellcheck preference, read at creation (onemark-4mr.7). */
+  spellcheckOn: boolean;
+  /**
+   * The parser config for this tab. The live wiring supplies a factory so a
+   * tab created after the first Live switch already carries the Lezer
+   * extensions (76u.11).
+   */
+  markdownFactory: () => LanguageSupport;
+  previewPane: HTMLElement;
+  /** Called on doc changes from this tab (dirty marking + preview driving). */
+  onDocChanged: (tab: Tab) => void;
+  /** Whether this id is the active tab (only the active tab drives preview). */
+  isActive: (id: string) => boolean;
+}
+
+/** Creates the tab object (without `ref`/`title` — the caller assigns those). */
+export function makeEditorHost(params: EditorHostParams): Tab {
+  const id = `tab-${params.seq}`;
+  const holder: { tab?: Tab } = {};
+  const host = document.createElement('div');
+  host.className = 'om-editor-host';
+  const liveComp = new Compartment();
+  const langComp = new Compartment();
+  const view = new EditorView({
+    parent: host,
+    doc: params.content,
+    extensions: [
+      lineNumbers(),
+      highlightActiveLine(),
+      history(),
+      // Formatting shortcuts must win over the defaults (onemark-76u.4).
+      ...(params.formatting ? [formatting()] : []),
+      // Editing features (76u.8): spellcheck + dir=auto always active when
+      // opted in; the find panel itself loads lazily on Mod-F.
+      ...(params.editing ? editingExtensions(params.assets) : []),
+      keymap.of([...defaultKeymap, ...historyKeymap]),
+      // The markdown parser sits in a compartment so the Live view can add
+      // the alert/math/footnote/emoji Lezer extensions when it loads
+      // (onemark-76u.11) — the base config stays extension-free for the
+      // static Viewer entry.
+      langComp.of(params.markdownFactory()),
+      // The Live view (ADR-0027) plugs in here when the view switches to
+      // 'live'; empty in every other view so the code stays out of the way.
+      liveComp.of([]),
+      EditorView.contentAttributes.of({ spellcheck: params.spellcheckOn ? 'true' : 'false' }),
+      EditorView.updateListener.of((update) => {
+        const tab = holder.tab;
+        if (!tab || !update.docChanged) return;
+        tab.dirty = true;
+        // Only the visible tab drives the shared preview pane.
+        if (params.isActive(tab.id)) params.onDocChanged(tab);
+      }),
+    ],
+  });
+  // The formatting toolbar sits above its tab's editor (onemark-76u.4); it
+  // binds this tab's view and hides with the host when the tab is inactive.
+  if (params.formatting) {
+    host.classList.add('has-formatting-bar');
+    host.prepend(createFormattingToolbar(view));
+  }
+  params.editorPane.append(host);
+  const tab: Tab = {
+    id,
+    ref: undefined,
+    dirty: false,
+    view,
+    host,
+    unbindScroll: bindScrollSync(view.scrollDOM, params.previewPane),
+    liveComp,
+    langComp,
+    liveApplied: false,
+    extApplied: false,
+  };
+  holder.tab = tab;
+  // Only the active tab's editor is visible; the others keep their state.
+  host.style.display = 'none';
+  return tab;
+}
