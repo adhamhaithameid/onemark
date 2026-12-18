@@ -180,8 +180,17 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Property-fuzz the sanitiser
         working-directory: packages/renderer
-        # The invariants must hold under repetition; NUM_RUNS pushes the case
-        # count 10x past the local default while staying in minutes.
+        # The invariants must hold under repetition. 1200 is three times the
+        # local default and takes about one minute locally.
+        #
+        # Do not raise this without a timer. jsdom 30.0.1 with
+        # @asamuzakjp/dom-selector 8.3.2 makes each case slower than the one
+        # before: querySelectorAll on a document leaves nine window listeners
+        # behind, so registering the next ones scans a longer list each time.
+        # The cost per case grows linearly and the total cost quadratically.
+        # At 4000 the suite passed, but it needed about 13 minutes locally and
+        # the job hit its limit (first real run, 2026-12-18). Tracked in
+        # onemark-w7f.1.
         run: pnpm vitest run test/sanitize.property.test.ts
         env:
-          FAST_CHECK_NUM_RUNS: '4000'
+          FAST_CHECK_NUM_RUNS: '1200'
