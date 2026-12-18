@@ -361,6 +361,16 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
     spellInput.name = 'om-setting-spellcheck';
     spellInput.checked = current.spellcheck;
     spell.append(spellInput, document.createTextNode('Enable spellcheck'));
+    // Live-view marker style (Q1, answered 2026-12-18: both ship; the author
+    // picks per session — ADR-0027's "one mechanism, a setting" decision).
+    const liveBox = radioGroup(
+      'livestyle',
+      [
+        { value: 'element', label: 'Obsidian (element under cursor)' },
+        { value: 'block', label: 'Typora (whole line)' },
+      ],
+      current.liveStyle,
+    );
     settingsPanel.append(
       title,
       settingsRow('Theme', themeBox),
@@ -368,6 +378,7 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
       settingsRow('Editor width', widthBox),
       settingsRow('Default mode', modeBox),
       settingsRow('Spellcheck', spell),
+      settingsRow('Live view style', liveBox),
     );
   }
 
@@ -380,6 +391,8 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
     if (target.name === 'om-setting-defaultmode' && target.checked)
       change.defaultMode = target.value as Settings['defaultMode'];
     if (target.name === 'om-setting-spellcheck') change.spellcheck = target.checked;
+    if (target.name === 'om-setting-livestyle' && target.checked)
+      change.liveStyle = target.value as Settings['liveStyle'];
     if (Object.keys(change).length === 0) return;
     const merged = saveSettings(kv, change);
     options.onSettingsChange?.(change);

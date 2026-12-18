@@ -1,9 +1,11 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Static export for GitHub Pages; the marketing site owns the site root
-  // (the app lives at /app/, its own staging subtree in the deploy workflow).
+  // Static export for GitHub Pages. The dashboard hub owns the site root;
+  // this site deploys under ONEMARK_BASE (deploy.yml sets /onemark/site/),
+  // and its links into the app are relative one level up (../app/).
   output: 'export',
-  basePath: process.env.ONEMARK_BASE ?? '',
+  basePath: (process.env.ONEMARK_BASE ?? '').replace(/\/+$/, ''),
+  trailingSlash: true,
   images: { unoptimized: true },
 };
 

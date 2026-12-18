@@ -1,0 +1,68 @@
+{
+  "files": {
+    "fuzz/fuzz_targets/parse_ast.rs": {
+      "name": "Parse fuzz target",
+      "description": "Feeds arbitrary byte strings to the markdown parse entrypoint; invariant is that any input parses to an AST without panicking or hanging (onemark-5bw.3)."
+    },
+    "fuzz/fuzz_targets/render_html.rs": {
+      "name": "Render fuzz target",
+      "description": "Fuzzes markdown straight to unsanitised HTML: no crash or hang on any byte string, and output stays within a bounded size blowup of the input."
+    },
+    "scripts/build-wasm.sh": {
+      "name": "WASM build script",
+      "description": "Builds the engine for WebAssembly and generates the JS bindings; run by the CI and deploy workflows."
+    },
+    "scripts/check-bundle.mjs": {
+      "name": "Bundle size gate",
+      "description": "M6 gate (task 1.21): fails CI when the gzipped initial payload of apps/web/dist exceeds 2 MB."
+    },
+    "scripts/check-marketing.mjs": {
+      "name": "Marketing bundle gate",
+      "description": "Gate on the Next.js static export in apps/marketing/out: fails the deploy when the brochure grows past its lean budget, since the marketing site must not contradict the product's fast-local-rendering story."
+    },
+    "scripts/ci/aggregate.sh": {
+      "name": "CI result aggregator",
+      "description": "Fails the pipeline when any required gate wrote build/ci/results/<name> with anything but pass; a missing result file (gate never ran) is also a failure, and warning gates never affect the outcome."
+    },
+    "scripts/ci/diff-coverage.mjs": {
+      "name": "Diff coverage gate",
+      "description": "Measures line coverage on only the lines this change adds or modifies, against the merge base with the target branch."
+    },
+    "scripts/ci/gate.sh": {
+      "name": "CI gate runner",
+      "description": "CI-only gate runner: one entry per gate, independent of the development-side feedback chain; every gate always runs and writes its result file for aggregate.sh."
+    },
+    "scripts/ci/pr-report.mjs": {
+      "name": "PR report commenter",
+      "description": "Aggregates the build/ci/results files into one markdown comment on the pull request via the GitHub API."
+    },
+    "scripts/corpus-determinism.mjs": {
+      "name": "Cross-build determinism check",
+      "description": "For every golden-corpus document, asserts the WASM/node engine's AST structurally equals the native engine's dumped AST, document for document (NFR-6, task 2.7)."
+    },
+    "scripts/gen-fixtures.ts": {
+      "name": "Fixture generators",
+      "description": "Generates the fixture trees for the file-manager and hostile-content test suites (onemark-xhu.3, onemark-xhu.6)."
+    },
+    "scripts/perf-arbitrate.mjs": {
+      "name": "Browser perf arbitration",
+      "description": "ADR-0016: drives a real Chromium against the deployed app through its real user path to arbitrate the M1a/M1b budgets, which cannot be judged in Node."
+    },
+    "scripts/publish-dry-run.sh": {
+      "name": "Publish dry run",
+      "description": "Packs the reusable engine packages without publishing, checking they would ship clean (onemark-7et.5)."
+    },
+    "scripts/vendor-emoji.mjs": {
+      "name": "Emoji map vendor",
+      "description": "Generates the gemoji short-code-to-character map vendored into the renderer's emoji assets (task 1.8)."
+    },
+    "scripts/vendor-gfm-spec.mjs": {
+      "name": "GFM spec vendor",
+      "description": "Vendors the GFM specification suite into fidelity/spec/ for the conformance tests."
+    },
+    "scripts/vendor-github-css.mjs": {
+      "name": "GitHub CSS vendor",
+      "description": "Vendors github-markdown-css (MIT) into packages/renderer/css/, the source of the app's GitHub light and dark themes."
+    }
+  }
+}

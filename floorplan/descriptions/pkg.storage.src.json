@@ -1,0 +1,84 @@
+{
+  "files": {
+    "packages/storage/src/atomic.ts": {
+      "name": "Atomic saves and crash journal",
+      "description": "The write-temp-then-rename protocol with a crash journal, boot-time draft recovery, an AtomicStorageProvider wrapper over any tree provider, and autosave control."
+    },
+    "packages/storage/src/fsa.ts": {
+      "name": "File System Access provider",
+      "description": "The provider over a user-picked real folder on browsers that ship showDirectoryPicker (Chromium); pickFsaDirectory opens the OS picker and returns undefined on cancel."
+    },
+    "packages/storage/src/handle-tree.ts": {
+      "name": "Handle tree engine",
+      "description": "One TreeStorageProvider engine over a directory handle, shared by OPFS and File System Access so both web providers run identical code."
+    },
+    "packages/storage/src/index.ts": {
+      "name": "Storage package entry",
+      "description": "Re-exports the package's public surface: provider seams, atomic saves, workspace and library stores, search, the watch core, and web import/export."
+    },
+    "packages/storage/src/library-idb.ts": {
+      "name": "Library IndexedDB store",
+      "description": "IdbLibraryStore: persists favourites, pins and recents in its own app-data IndexedDB database at a pinned schema version."
+    },
+    "packages/storage/src/library-memory.ts": {
+      "name": "In-memory library store",
+      "description": "InMemoryLibraryStore: the LibraryStore test double for UI work, with the reference recent-limit semantics."
+    },
+    "packages/storage/src/library.ts": {
+      "name": "Library model",
+      "description": "Library metadata semantics — favourites, pins and recents per workspace — implemented once over a persistence seam, with row identity and workspace-id validation."
+    },
+    "packages/storage/src/memory.ts": {
+      "name": "In-memory provider",
+      "description": "MemoryStorage: the reference StorageProvider and TreeStorageProvider semantics behind the contract suites, and the test double everywhere else."
+    },
+    "packages/storage/src/opfs.ts": {
+      "name": "OPFS provider",
+      "description": "The web app-tree provider (ADR-0007): the app-private OPFS sandbox every browser owns — the web bootstrap tree and the Safari fallback — plus structural views of the OPFS surface."
+    },
+    "packages/storage/src/path.ts": {
+      "name": "Path plumbing",
+      "description": "Tree-path helpers for the v2 surface: parse, join, parent and last segments, and the isSelfOrDescendant containment check."
+    },
+    "packages/storage/src/search.ts": {
+      "name": "Search core",
+      "description": "The Notes library search core: QuickOpen scoring (exact, prefix, boundary, subsequence with tie-breaks) plus a tokenising full-text index."
+    },
+    "packages/storage/src/types.ts": {
+      "name": "Storage contracts",
+      "description": "The two architecture-carrying interfaces: StorageProvider (the v1 recent-files store) and TreeStorageProvider (the v2 folder tree with per-operation capabilities)."
+    },
+    "packages/storage/src/validate.ts": {
+      "name": "File name validation",
+      "description": "assertSafeFileName: one rule table every provider enforces at put — NFC-normalised single segments, hostile names refused, 255 UTF-8-byte cap."
+    },
+    "packages/storage/src/watch-core.ts": {
+      "name": "Watch coalescer",
+      "description": "Provider-agnostic watch core: filters .git, node_modules and dot-directories at any depth, then coalesces raw events into batches after a quiet period bounded by a max wait."
+    },
+    "packages/storage/src/web-import-export.ts": {
+      "name": "Web import and export",
+      "description": "Writes picked browser Files into the tree, creating folders as needed, and saves documents through a FileSaver — the browser saver clicks a temporary object-URL anchor."
+    },
+    "packages/storage/src/web.ts": {
+      "name": "Web storage detection",
+      "description": "Feature detection over window and navigator: reports OPFS and FSA-picker availability, and opens the OPFS tree or an OS-picked folder accordingly."
+    },
+    "packages/storage/src/workspace-desktop.ts": {
+      "name": "Desktop workspace store",
+      "description": "DesktopWorkspaceStore: persists the workspace list as one versioned JSON document through a two-method app-data file seam."
+    },
+    "packages/storage/src/workspace-idb.ts": {
+      "name": "Workspace IndexedDB store",
+      "description": "IdbWorkspaceStore: the browser WorkspaceStore over its own app-data database, one transaction per operation through structural IDB types."
+    },
+    "packages/storage/src/workspace-memory.ts": {
+      "name": "In-memory workspace store",
+      "description": "InMemoryWorkspaceStore: the reference WorkspaceStore semantics for the contract suite and UI work."
+    },
+    "packages/storage/src/workspace.ts": {
+      "name": "Workspace model",
+      "description": "The Notes library's persisted workspace list: most-recent-first ordering, the one name rule add and rename share, duplicate-root detection, and id generation."
+    }
+  }
+}

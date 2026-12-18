@@ -108,7 +108,7 @@ Corrections from the appendix work (2026-11-16, ticket `onemark-hmz.6`):
 
 | # | Question | Owner |
 |---|---|---|
-| Q1 | Live view default: Obsidian-style (markers show for the element under the cursor) or Typora-style (markers show for the whole line)? The spike found both use one mechanism, so this is a setting ([ADR-0027](adr/0027-live-view-lezer-decorations.md)). Try the demo, then pick the default. | Author |
+| Q1 | *Answered 2026-12-18:* both styles ship as a setting — `liveStyle`: 'element' (Obsidian-style, the default) or 'block' (Typora-style), editable in the Notes settings panel, applied through `workspace.setLiveScope` ([ADR-0027](adr/0027-live-view-lezer-decorations.md) already chose the one-mechanism design). | Author |
 | Q2 | Is a PWA an acceptable mobile fallback if Tauri mobile fails its spike? | Author |
 | Q3 | Does the editor need right-to-left text (for example Arabic)? | Author |
 | Q4 | Do wikilinks and backlinks belong in Notes mode? | Author |

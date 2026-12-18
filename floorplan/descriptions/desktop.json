@@ -1,0 +1,24 @@
+{
+  "files": {
+    "src-tauri/build.rs": {
+      "name": "Tauri build hook",
+      "description": "Standard Tauri build script; nothing beyond tauri_build::build()."
+    },
+    "src-tauri/src/appdata.rs": {
+      "name": "App data commands",
+      "description": "appdata_read and appdata_write Tauri commands for reading and writing files in the app-data directory from the webview (onemark-o26)."
+    },
+    "src-tauri/src/folder_tree.rs": {
+      "name": "Folder tree commands",
+      "description": "Rust commands behind the desktop folder tree: verify_tree_path backstops the TS validation, list_tree walks without following symlinks, trash_path deletes through the OS trash, and copy_dir backs duplicatePath because the fs plugin copies files only."
+    },
+    "src-tauri/src/lib.rs": {
+      "name": "Desktop shell",
+      "description": "Tauri shell wiring: the native parse_markdown command serving the engine's AST, the menu table forwarded to the webview as onemark://menu events (one command map for web and desktop), verify_path_in_root as the TM-005/TM-006 backstop, a navigation allowlist, and headless determinism and menu tests."
+    },
+    "src-tauri/src/main.rs": {
+      "name": "Desktop entry point",
+      "description": "Calls onemark_shell::run(); hides the console window in Windows release builds."
+    }
+  }
+}

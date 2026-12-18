@@ -1,0 +1,36 @@
+{
+  "files": {
+    "apps/web/src/shell/mode.ts": {
+      "name": "Mode architecture",
+      "description": "The Viewer/Notes mode model (ADR-0025): per-mode capability flags, the launch rule that resolves the starting mode, and last-mode persistence in the KV store."
+    },
+    "apps/web/src/shell/notes-shell.ts": {
+      "name": "Notes shell",
+      "description": "The lazy Notes composition around the shared core: library sidebar, quick-open and command palettes, tab-session persistence, and the storage-degradation notice."
+    },
+    "apps/web/src/shell/settings.ts": {
+      "name": "Settings store",
+      "description": "Loads and persists app settings — theme, editor font and width, default mode, spellcheck — through the injected KV store, merging partial changes."
+    },
+    "apps/web/src/shell/shortcuts.ts": {
+      "name": "Shortcut registry",
+      "description": "One table of command ids shared by the web keydown handler, the command palette and the Tauri native menu, with per-platform accelerators and a matcher."
+    },
+    "apps/web/src/shell/touch.ts": {
+      "name": "Touch gestures",
+      "description": "The swipe-drawer gesture classifier (edge zone, minimum travel) and its binding to an element's touch events."
+    },
+    "apps/web/src/shell/tree-fake.ts": {
+      "name": "In-memory tree storage",
+      "description": "In-memory implementation of the tree storage contract; imported only by the shell tests, nothing persists."
+    },
+    "apps/web/src/shell/tree-types.ts": {
+      "name": "Tree storage contract",
+      "description": "Local mirror of the StorageProvider v2 tree contract — entries, capabilities, provider interface — until the real package merges."
+    },
+    "apps/web/src/shell/tree-view.ts": {
+      "name": "Folder tree view",
+      "description": "The virtualised, fully keyboard-operable folder tree over the TreeStorageProvider contract: flatten and windowing math, drag-to-move, favourites and a context menu."
+    }
+  }
+}

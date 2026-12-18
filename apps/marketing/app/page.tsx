@@ -83,7 +83,9 @@ function Section({ id, title, kicker, children }: { id: string; title: string; k
 }
 
 export default function Page() {
-  const appUrl = 'app/';
+  // The site deploys under /site/ (the dashboard hub owns the site root);
+  // the app lives one level up at /app/.
+  const appUrl = '../app/';
   return (
     <>
       <nav className="sticky top-0 z-50 border-b border-edge bg-[color-mix(in_srgb,var(--om-bg)_72%,transparent)] backdrop-blur-xl">
@@ -162,7 +164,7 @@ export default function Page() {
 
       <Section id="demo" kicker="Live" title="Try it — this is the real app">
         <div className="overflow-hidden rounded-2xl border border-edge shadow-lg">
-          <iframe src="app/" title="OneMark live demo" className="h-[640px] w-full bg-bg" />
+          <iframe src="../app/" title="OneMark live demo" className="h-[640px] w-full bg-bg" />
         </div>
         <p className="mt-3 text-sm text-ink-subtle">
           The actual production build, embedded. Or open it full-window:{' '}

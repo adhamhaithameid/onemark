@@ -6,9 +6,14 @@ on:
     paths:
       - 'apps/web/**'
       - 'apps/marketing/**'
+      - 'apps/hub/**'
       - 'packages/**'
       - 'crates/**'
       - 'scripts/**'
+      - 'graphify-out/graph.html'
+      - 'graphify-out/graph.json'
+      - 'graphify-out/GRAPH_REPORT.md'
+      - 'floorplan/index.html'
       - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
@@ -50,7 +55,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: ./scripts/build-wasm.sh
 
-      # Site root stays free for the marketing site (P8); the app lives at /app/.
+      # The dashboard hub owns the site root; the app lives at /app/ and the
+      # marketing site at /site/.
       - name: Build the app for GitHub Pages
         run: pnpm --filter @onemark/web build
         env:
@@ -60,19 +66,27 @@ jobs:
       - name: Bundle budget gate (M6, <2 MB gzipped)
         run: node scripts/check-bundle.mjs
 
-      # Pages publishes the artifact at the site root: the marketing site
-      # (Next.js static export) owns the root, the app lives under app/.
+      # The marketing site moves under /site/ (its internal base path follows
+      # ONEMARK_BASE; its app links go one level up, to ../app/).
       - name: Build the marketing site
         run: pnpm --filter @onemark/marketing build
+        env:
+          ONEMARK_BASE: /onemark/site/
 
       - name: M6 gate for the marketing bundle
         run: node scripts/check-marketing.mjs
 
       - name: Stage site layout
         run: |
-          mkdir -p staging/app
-          cp -R apps/marketing/out/. staging/
+          mkdir -p staging/app staging/site staging/graph staging/map
+          cp -R apps/hub/. staging/
+          cp -R apps/marketing/out/. staging/site/
           cp -R apps/web/dist/. staging/app/
+          # The knowledge graph (graphify) and the codebase map (floorplan)
+          # are committed artefacts, published alongside the app.
+          cp -f graphify-out/graph.html graphify-out/graph.json graphify-out/GRAPH_REPORT.md staging/graph/ 2>/dev/null || true
+          cp -f floorplan/index.html staging/map/ 2>/dev/null || true
+          ls staging
 
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -1,0 +1,36 @@
+{
+  "files": {
+    "packages/sync/src/engine.mjs": {
+      "name": "Sync engine",
+      "description": "Name-keyed two-way sync (ADR-0018): compares local and remote mtimes against the last-synced baseline to plan pulls and pushes; on both-changed conflicts it keeps the newer side and saves the loser as a conflict copy on both sides."
+    },
+    "packages/sync/src/index.mjs": {
+      "name": "Sync package entry",
+      "description": "Re-exports the sync surface: the engine, WebDAV provider and URL guard; v1 ships WebDAV, with Google Drive and OneDrive adapters pending OAuth client registration."
+    },
+    "packages/sync/src/types.ts": {
+      "name": "Sync types",
+      "description": "Sync layer types (ADR-0018): remote document refs, in-memory-only credentials, the SyncProvider and LocalAdapter sides, plan entries and sync reports."
+    },
+    "packages/sync/src/url.mjs": {
+      "name": "Remote URL guard",
+      "description": "assertSafeRemoteUrl: throws unless the URL is http(s) on a public host — the security hinge that keeps the WebDAV adapter off internal networks."
+    },
+    "packages/sync/src/webdav.mjs": {
+      "name": "WebDAV provider",
+      "description": "SyncProvider over WebDAV: Depth-1 PROPFIND listing, GET/PUT/DELETE with Basic or bearer auth and If-Match on etags, plus RFC 1123 date parsing."
+    },
+    "packages/sync/test/engine.test.mjs": {
+      "name": "Sync engine tests",
+      "description": "Pins the four sync states — pull remote-only, push local-only, one-sided changes pull or push, untouched left alone — plus newer-side-wins without a baseline and conflict copies."
+    },
+    "packages/sync/test/url.test.mjs": {
+      "name": "URL guard tests",
+      "description": "Pins assertSafeRemoteUrl: public http(s) URLs and IPv4 literals accepted; everything dangerous — other schemes, credentials, private and loopback hosts — refused."
+    },
+    "packages/sync/test/webdav.test.mjs": {
+      "name": "WebDAV provider tests",
+      "description": "Pins the adapter's HTTP behaviour: Depth-1 PROPFIND with Basic or bearer auth, GET returning content with last-modified and etag, PUT with If-Match, DELETE tolerating 404."
+    }
+  }
+}

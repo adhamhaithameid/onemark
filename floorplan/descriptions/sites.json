@@ -1,0 +1,52 @@
+{
+  "files": {
+    "apps/analytics-worker/src/client.mjs": {
+      "name": "Analytics beacon",
+      "description": "createBeacon drop-in for OneMark surfaces (ADR-0019): buffers aggregate events in localStorage and ships them via navigator.sendBeacon; disabled by default and sends nothing until enabled."
+    },
+    "apps/analytics-worker/src/index.mjs": {
+      "name": "Analytics collector",
+      "description": "Cloudflare Worker that receives event batches, validates them, and increments per-day aggregate counters in D1 — no table can hold a visitor, an IP or a free-text value."
+    },
+    "apps/analytics-worker/src/schema.sql": {
+      "name": "Analytics D1 schema",
+      "description": "Tables for the collector: per-day aggregate counters keyed by event and property, plus a meta table; deliberately nothing that could store a visitor, an IP or free text."
+    },
+    "apps/analytics-worker/src/validate.mjs": {
+      "name": "Payload validation",
+      "description": "Validates collector payloads before any write: event-name and per-event property allowlists, short safe-token values as PII defence, size and duration buckets, and a raw-body size guard before JSON parsing."
+    },
+    "apps/analytics-worker/test/client.test.mjs": {
+      "name": "Beacon tests",
+      "description": "Tests the beacon against stubbed browser globals, starting with the headline property: disabled by default, nothing is sent."
+    },
+    "apps/analytics-worker/test/validate.test.mjs": {
+      "name": "Payload validation tests",
+      "description": "Tests validatePayload's rejections: unknown event names, off-allowlist props, values that are not short safe tokens, and oversized batches."
+    },
+    "apps/analytics-worker/test/worker.test.mjs": {
+      "name": "Worker tests",
+      "description": "Tests the collector's fetch handler against a mock D1 that records every prepared statement and bind."
+    },
+    "apps/marketing/app/globals.css": {
+      "name": "Marketing styles",
+      "description": "Imports Tailwind and the brand tokens, and rebinds the om-* design tokens into Tailwind's @theme so utility classes resolve to token-owned values."
+    },
+    "apps/marketing/app/layout.tsx": {
+      "name": "Marketing root layout",
+      "description": "Root layout for the static-export site: sets the GitHub Pages metadataBase plus page titles, description and Open Graph tags."
+    },
+    "apps/marketing/app/page.tsx": {
+      "name": "Marketing landing page",
+      "description": "The OneMark landing page: conformance and parity scoreboard, feature sections, a comparison table against other Markdown apps, and the FAQ on what GitHub-identical means."
+    },
+    "apps/marketing/next.config.mjs": {
+      "name": "Static export config",
+      "description": "Next.js config: static export for GitHub Pages with an optional basePath from ONEMARK_BASE and unoptimized images."
+    },
+    "apps/marketing/postcss.config.mjs": {
+      "name": "PostCSS config",
+      "description": "Wires the Tailwind v4 PostCSS plugin for the marketing build."
+    }
+  }
+}

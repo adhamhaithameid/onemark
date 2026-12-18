@@ -1,0 +1,24 @@
+{
+  "files": {
+    "packages/design-tokens/css/tokens.css": {
+      "name": "Generated token CSS",
+      "description": "Generated CSS custom properties: light theme on :root with [data-theme=\"dark\"] overrides, regenerated from tokens.json by the token build."
+    },
+    "packages/design-tokens/src/build.mjs": {
+      "name": "Token build",
+      "description": "Reads tokens.json — the single design source — and generates css/tokens.css custom properties and typed src/tokens.ts constants (ADR-0017)."
+    },
+    "packages/design-tokens/src/index.ts": {
+      "name": "Design tokens entry",
+      "description": "Re-exports the generated typed token constants; the CSS side lives in css/tokens.css."
+    },
+    "packages/design-tokens/src/tokens.ts": {
+      "name": "Typed token constants",
+      "description": "Generated typed constants for every token category: colors, semantic roles, themes, shadows, syntax colors, spacing, radii, control specs and focus rings."
+    },
+    "packages/design-tokens/test/tokens.test.mjs": {
+      "name": "Token tests",
+      "description": "Runs the build itself, then pins token integrity (valid hex, color ramps, theme roles, 4px spacing scale), WCAG 2.1 AA contrast, and byte-identical rebuilds."
+    }
+  }
+}

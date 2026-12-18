@@ -1,0 +1,56 @@
+{
+  "files": {
+    "packages/renderer/css/github-dark.css": {
+      "name": "GitHub dark CSS",
+      "description": "Vendored github-markdown-css dark theme for the rendered document body; pinned reference values and data:-only urls are asserted by the theme tests."
+    },
+    "packages/renderer/css/github-light.css": {
+      "name": "GitHub light CSS",
+      "description": "Vendored github-markdown-css light theme for the rendered document body; pinned reference values and data:-only urls are asserted by the theme tests."
+    },
+    "packages/renderer/src/assets/emoji.ts": {
+      "name": "Emoji map",
+      "description": "Generated gemoji shortcode-to-emoji map, vendored by scripts/vendor-emoji.mjs for the emoji replacer."
+    },
+    "packages/renderer/src/emoji.ts": {
+      "name": "Emoji shortcodes",
+      "description": "Replaces GitHub :shortcode: emoji on text nodes only, never inside code, and passes unknown shortcodes through verbatim like GitHub's renderer."
+    },
+    "packages/renderer/src/escape.ts": {
+      "name": "HTML escaping",
+      "description": "Escapes text content, attribute values and hrefs, matched to the CommonMark reference implementation's rules."
+    },
+    "packages/renderer/src/highlight.ts": {
+      "name": "Shiki highlighter",
+      "description": "Bundled Shiki syntax highlighting: builds a highlighter over bundled languages and themes, lists an AST's fence languages for lazy ensureLanguages, and never touches the network."
+    },
+    "packages/renderer/src/html.ts": {
+      "name": "AST to HTML renderer",
+      "description": "The cmark-modelled AST-to-HTML renderer: renderToUnsafeHtml for whole documents, renderToUnsafeBlocks for per-block output, and joinBlocks to reassemble byte-identically."
+    },
+    "packages/renderer/src/index.ts": {
+      "name": "Renderer package entry",
+      "description": "Re-exports the package's public surface: unsafe and safe render paths, sanitiser, URL policy, escaping, tag filter, highlighter and Mermaid hydration."
+    },
+    "packages/renderer/src/mermaid.ts": {
+      "name": "Mermaid hydration",
+      "description": "Configures the bundled Mermaid at strict security level and hydrates language-mermaid code blocks, replacing each <pre> with rendered SVG."
+    },
+    "packages/renderer/src/safe.ts": {
+      "name": "Safe render path",
+      "description": "The shipping path, AST to sanitised HTML: whole-string and chunked sanitisation with straddling-block grouping, plus KaTeX math hydration after sanitisation."
+    },
+    "packages/renderer/src/sanitize.ts": {
+      "name": "DOMPurify sanitiser",
+      "description": "Thin, auditable DOMPurify configuration: a curated tag/attr allowlist (no USE_PROFILES — it once silently overwrote it), URL-scheme checks, and hooks that constrain input to disabled task-list checkboxes."
+    },
+    "packages/renderer/src/tagfilter.ts": {
+      "name": "Raw HTML tag filter",
+      "description": "Implements GFM's Disallowed Raw HTML extension: strips disallowed tags from raw HTML pass-through during rendering."
+    },
+    "packages/renderer/src/url-policy.ts": {
+      "name": "URL scheme policy",
+      "description": "Decides which URL schemes may appear in output: isSafeUrl refuses executable schemes, isRemoteUrl flags network-host URLs (TM-003) for image policy."
+    }
+  }
+}

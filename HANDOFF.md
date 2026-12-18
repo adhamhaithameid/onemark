@@ -5,9 +5,9 @@
 | Field | Value |
 |---|---|
 | Last updated | 2026-12-18 |
-| Phase | **Phase 0 of the MVB plan done** — `work/renderer-gate` + `work/app-shell` merged into `integration/v2`, every local gate green, the workspace module split into small files, module boundaries enforced in CI. Next: Phase 1 (Notes done-line on web) per [`docs/09-MVB-Implementation-Plan.md`](docs/09-MVB-Implementation-Plan.md) |
-| Live | https://adhamhaithameid.github.io/onemark/ (site) · [/app/](https://adhamhaithameid.github.io/onemark/app/) (the v0.1.0 app — v0.2 work is local, not pushed) |
-| Repo | https://github.com/adhamhaithameid/onemark — `integration/v2` is **local-ahead**; pushes wait for the author's explicit yes |
+| Phase | **Phase 0 done and pushed; org CI/CD pipeline ported; v3 native-Rust track decided** (ADR-0033/0034, [docs/10](docs/10-Native-Track-Plan.md) Proposed). Phase 1 (Notes done-line on web) starts next per [`docs/09`](docs/09-MVB-Implementation-Plan.md) |
+| Live | https://adhamhaithameid.github.io/onemark/ (v0.1.0 site + app — the dashboard layout deploys from `master` after the next merge+push) |
+| Repo | https://github.com/adhamhaithameid/onemark — `integration/v2` pushed through `fcda291`; later commits (Q1 setting, hub, floorplan, ADRs) are local until the next approved push |
 
 ---
 

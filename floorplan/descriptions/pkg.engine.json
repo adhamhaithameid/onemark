@@ -1,0 +1,48 @@
+{
+  "files": {
+    "packages/engine/src/ast.ts": {
+      "name": "AST contract",
+      "description": "Defines the frozen MarkdownNode AST contract: node types, spans and positions, the five GitHub alert kinds, plus walk() and find() helpers over the tree."
+    },
+    "packages/engine/src/engine.ts": {
+      "name": "MarkdownEngine interface",
+      "description": "Defines the MarkdownEngine seam and GFM_OPTIONS, the v1 configuration: GFM with every extension the done-line requires."
+    },
+    "packages/engine/src/index.ts": {
+      "name": "Engine package entry",
+      "description": "Re-exports the package's whole public surface: AST types and walk/find, the MarkdownEngine interface, the validators, and both WASM loaders."
+    },
+    "packages/engine/src/validate.ts": {
+      "name": "AST validator",
+      "description": "Runtime validation of the AST contract: isValidAst lists every way a value fails it; assertValidAst narrows it or throws with every problem listed."
+    },
+    "packages/engine/src/wasm-core.ts": {
+      "name": "WASM engine wrapper",
+      "description": "MarkdownEngine over comrak compiled to WebAssembly: wraps the raw wasm-bindgen exports so parse calls return typed AST nodes."
+    },
+    "packages/engine/src/wasm-engine.ts": {
+      "name": "Node engine loader",
+      "description": "Loads the Node build of the WASM engine via require; used by tests, benchmarks and the determinism script."
+    },
+    "packages/engine/src/web-engine.ts": {
+      "name": "Browser engine loader",
+      "description": "Loads the ESM WASM build for the browser: awaits the wasm-bindgen factory and fetches the .wasm sibling; kept free of node: imports so the browser bundle stays clean."
+    },
+    "packages/engine/test/contract.test.ts": {
+      "name": "AST contract tests",
+      "description": "Pins the TypeScript side of the Rust/TS boundary: fixtures dumped by the real Rust engine must satisfy the same assertions the Rust tests make."
+    },
+    "packages/engine/test/robustness.test.ts": {
+      "name": "Engine robustness tests",
+      "description": "Pins survival against hostile documents: pathological nesting is capped and admitted, malformed input fails safely, and 5 MB paragraphs or 50k links still parse."
+    },
+    "packages/engine/test/roundtrip.test.ts": {
+      "name": "Roundtrip tests",
+      "description": "The architecture gate: markdown goes TypeScript into WebAssembly and back as a typed AST, identical to the native build, with source positions intact for scroll-sync."
+    },
+    "packages/engine/vitest.config.ts": {
+      "name": "Engine test config",
+      "description": "Vitest coverage config: gates the AST, interface and validator sources at 75% lines; the WASM loaders are covered by the CI round-trip gate instead."
+    }
+  }
+}

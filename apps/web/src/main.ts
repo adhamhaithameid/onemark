@@ -212,6 +212,9 @@ async function boot(): Promise<void> {
     themeButton.dataset['choice'] = current.theme;
     themeButton.textContent = `Theme: ${current.theme}`;
     workspace.setTheme(current.theme);
+    // Q1 (answered 2026-12-18): the Live marker style is a setting —
+    // 'element' is Obsidian-style, 'block' is Typora-style (ADR-0027).
+    workspace.setLiveScope(current.liveStyle);
   }
 
   document.getElementById('save-button')?.addEventListener('click', () => void workspace.save());

@@ -1,0 +1,48 @@
+{
+  "files": {
+    "apps/web/src/workspace.ts": {
+      "name": "Workspace",
+      "description": "Factory for the tabbed document surface both shells share: per-tab editors, the four views, the preview pipeline and the save/export/theme seams."
+    },
+    "apps/web/src/workspace/editor-host.ts": {
+      "name": "Editor host",
+      "description": "One CodeMirror view per open tab, wrapped in a host element that owns show/hide, working around the base theme's forced display on the editor."
+    },
+    "apps/web/src/workspace/frontmatter-panel.ts": {
+      "name": "Frontmatter panel controller",
+      "description": "Mounts the frontmatter panel only while the active document has a closed frontmatter block; rows re-sync on outside changes, never during panel edits."
+    },
+    "apps/web/src/workspace/live.ts": {
+      "name": "Live view wiring",
+      "description": "Builds the Live view wiring (extensions and decorations) for the workspace and hooks it to Live view switches."
+    },
+    "apps/web/src/workspace/preview.ts": {
+      "name": "Preview renderer",
+      "description": "The preview pipeline: sanitises the worker's unsafe blocks with the real DOM, hydrates math, and mounts virtualised blocks on large documents."
+    },
+    "apps/web/src/workspace/scroll-sync.ts": {
+      "name": "Scroll sync",
+      "description": "Keeps the editor and preview panes aligned by scroll fraction, bound per tab; exact AST-position mapping is not built yet."
+    },
+    "apps/web/src/workspace/session.ts": {
+      "name": "Tab session restore",
+      "description": "Exports the open tab list to storage, restores a session by matching stored documents, and reopens the most recently closed tab."
+    },
+    "apps/web/src/workspace/tab-commands.ts": {
+      "name": "Tab command seams",
+      "description": "Per-tab seams for the shells: cursor and scroll placement, selection injection for tests, outline navigation, and the GFM insertion the touch bar drives."
+    },
+    "apps/web/src/workspace/tabstrip.ts": {
+      "name": "Tab strip",
+      "description": "The tab strip DOM: one button per open tab, a new-tab button, drag reorder, and dirty and close affordances."
+    },
+    "apps/web/src/workspace/types.ts": {
+      "name": "Workspace types",
+      "description": "Types only: the four document views, tab and session snapshots, and the Workspace interface every workspace module programs against."
+    },
+    "apps/web/src/workspace/views.ts": {
+      "name": "View switching",
+      "description": "Applies Read/Source/Split/Live over the workspace's two shared panes, carrying the saved preview scroll across switches."
+    }
+  }
+}

@@ -1,5 +1,36 @@
 # 2026-12-18 — MVB plan approved, Phase 0 executed
 
+## Afternoon (same session, continued)
+
+- **Org CI/CD port**: scanned sis-backend (Woodpecker + Jenkins + gate.sh),
+  frontend-builder (no CI), academic-advisor pair (no CI; advisor-frontend
+  has a local verify chain: no-comments → vitest → type-coverage ≥80).
+  Ported the sis gate pattern: scripts/ci/gate.sh (unit, typecheck,
+  type-coverage ≥80, coverage, diff-coverage ≥70 vs merge-base, boundaries,
+  bundle, e2e; rust + mutation as warnings), aggregate.sh, pr-report.mjs;
+  the web/e2e Actions jobs folded into one gates job. Gates verified locally
+  — all pass; the sweep itself caught: apps/web had NO coverage run (added;
+  diff-coverage then measured 80.38% ≥ 70) and the screenshot/fuzz suites
+  need flaky-retry under coverage instrumentation. `viewer-mode` pin kept.
+- **Pushes (approved)**: `integration/v2` → origin (a68f2d5..fcda291),
+  `bd dolt push` (schema v74 published).
+- **Q1 answered**: both Live styles ship — `liveStyle` setting
+  ('element' Obsidian default, 'block' Typora) in the settings panel;
+  PRD updated. Web 332/332.
+- **Pages dashboard**: apps/hub/index.html is the new site root (cards:
+  app /floorplan map /graphify graph /marketing under /site/); marketing
+  builds under ONEMARK_BASE=/onemark/site/ (trailing-slash fix in
+  next.config), app links one level up; deploy.yml stages hub, /app,
+  /site, /graph, /map. floorplan fully built (245/245 files described via
+  three parallel subagents, 22 modules, 4 flows, tour, 8 recent-work
+  cards) and committed for Pages.
+- **Architecture decision**: the author chose the **full native Rust UI**
+  for desktop + a **Notes MCP server** (Rust, stdio). ADR-0033 (native UI,
+  framework by timeboxed spike), ADR-0034 (MCP) written; epic
+  `onemark-geb` filed; docs/10-Native-Track-Plan.md (R1–R4) is Proposed
+  pending approval. Phase 1 web (TS shell) continues unchanged meanwhile.
+
+
 ## Plan
 
 - Scanned the whole project: `HANDOFF.md` (stale at 11-15), `GLOSSARY.md`,

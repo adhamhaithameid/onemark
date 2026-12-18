@@ -1,0 +1,80 @@
+{
+  "files": {
+    "apps/web/index.html": {
+      "name": "App page",
+      "description": "The single page the web build serves: the toolbar and view-switcher DOM, and the script tag that boots main.ts."
+    },
+    "apps/web/playwright.config.ts": {
+      "name": "E2E test config",
+      "description": "Playwright config for the product-flow E2E suite: Chromium only, against the built bundle served on port 4173."
+    },
+    "apps/web/spikes/live-view/agreement.ts": {
+      "name": "Agreement experiment",
+      "description": "Spike experiment A: checks whether the Lezer tree agrees with the comrak parse over the golden corpus."
+    },
+    "apps/web/spikes/live-view/bench.ts": {
+      "name": "Live view benchmark",
+      "description": "Spike experiment B: measures whether the Lezer-driven Live view is fast enough."
+    },
+    "apps/web/spikes/live-view/demo.ts": {
+      "name": "Spike demo harness",
+      "description": "Mounts the Live view prototype on a sample document for the spike page and its Playwright run."
+    },
+    "apps/web/spikes/live-view/diag.ts": {
+      "name": "Disagreement diagnostics",
+      "description": "Spike follow-up: diagnoses the two Lezer/comrak disagreement clusters agreement.ts found."
+    },
+    "apps/web/spikes/live-view/index.html": {
+      "name": "Spike demo page",
+      "description": "Browser page hosting the Live view prototype demo, with the reveal-scope selector and a raw-source toggle."
+    },
+    "apps/web/spikes/live-view/live-view.pw.ts": {
+      "name": "Spike E2E flows",
+      "description": "Playwright hardening flows for the Live view spike, run against the demo page (onemark-76u.10)."
+    },
+    "apps/web/spikes/live-view/liveView.spike.ts": {
+      "name": "Decoration prototype",
+      "description": "Spike experiment C: decorations that keep the file text intact and reveal or hide markers by cursor position."
+    },
+    "apps/web/spikes/live-view/liveView.ts": {
+      "name": "Live view prototype",
+      "description": "The Live view prototype: reveal-scope decorations over the Lezer tree; the bench, demo and E2E spikes all import it."
+    },
+    "apps/web/spikes/live-view/playwright.spike.config.ts": {
+      "name": "Spike Playwright config",
+      "description": "Playwright config scoped to the live-view spike suite, separate from the product E2E run."
+    },
+    "apps/web/spikes/live-view/probe.ts": {
+      "name": "Marker probe",
+      "description": "Spike probe: reports what comrak and the Lezer parser each know about marker positions."
+    },
+    "apps/web/spikes/live-view/vitest.spike.config.ts": {
+      "name": "Spike Vitest config",
+      "description": "Vitest config running only the *.spike.ts tests in jsdom; kept out of the default CI suite on purpose."
+    },
+    "apps/web/src/live-view/extensions.ts": {
+      "name": "Live view parser extensions",
+      "description": "Lezer extensions for the four features stock @lezer/markdown lacks — GitHub alerts, math, footnotes, emoji — plus the task-checkbox widget class."
+    },
+    "apps/web/src/live-view/liveView.ts": {
+      "name": "Live view",
+      "description": "The Live view (ADR-0027): document-style editing where decorations over the Lezer tree hide markers away from the cursor and never change the file text."
+    },
+    "apps/web/src/live-view/widgets.ts": {
+      "name": "Task checkbox widget",
+      "description": "The Live view's one interactive widget: clicking the checkbox, or Mod-L, rewrites exactly the [ ]/[x] box character."
+    },
+    "apps/web/src/styles.css": {
+      "name": "Shell styles",
+      "description": "The app shell chrome stylesheet — toolbar, sidebar, drawers, mode styling — imported once by main.ts."
+    },
+    "apps/web/vite.config.ts": {
+      "name": "Vite build config",
+      "description": "Builds the web app: injects the CSP meta tag from csp.ts first in <head> at build time and sets the GitHub Pages base path."
+    },
+    "apps/web/vitest.e2e.config.ts": {
+      "name": "E2E Vitest config",
+      "description": "Vitest config selecting the specs under e2e/ for the test:e2e entry point."
+    }
+  }
+}
