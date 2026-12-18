@@ -68,11 +68,21 @@ export function createLibrarySection(options: LibrarySectionOptions): LibrarySec
   }
 
   async function refresh(): Promise<void> {
-    const workspace = options.workspaceId();
-    const [favourites, recents] = await Promise.all([
-      options.store.listFavourites(workspace),
-      options.store.listRecent(workspace, options.recentsLimit ?? 10),
-    ]);
+    // A broken store must not break the shell: the sections just stay
+    // hidden (the tree applies the same rule to its marker reads).
+    let favourites: Awaited<ReturnType<LibraryStore['listFavourites']>>;
+    let recents: Awaited<ReturnType<LibraryStore['listRecent']>>;
+    try {
+      const workspace = options.workspaceId();
+      [favourites, recents] = await Promise.all([
+        options.store.listFavourites(workspace),
+        options.store.listRecent(workspace, options.recentsLimit ?? 10),
+      ]);
+    } catch {
+      renderRows(favouritesList, favouritesHead, 'fav', []);
+      renderRows(recentsList, recentsHead, 'recent', []);
+      return;
+    }
     renderRows(favouritesList, favouritesHead, 'fav', favourites.map((entry) => entry.path));
     renderRows(recentsList, recentsHead, 'recent', recents.map((entry) => entry.path));
   }

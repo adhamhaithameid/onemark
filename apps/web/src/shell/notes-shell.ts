@@ -153,8 +153,8 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
     const section = createWorkspacesSection({
       store: options.workspaces.store,
       opfsRoot: options.workspaces.opfsRoot,
-      onAttach: (provider, workspace) => {
-        workspaceId = workspace.id;
+      onAttach: (provider, ws) => {
+        workspaceId = ws.id;
         mountTree(provider);
       },
     });

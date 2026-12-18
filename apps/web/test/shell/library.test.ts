@@ -145,7 +145,6 @@ describe('library sections in the sidebar (onemark-g61.10)', () => {
     }
     await h.handle.refreshLibrary();
     for (const name of ['one.md', 'two.md', 'three.md']) {
-      (document.querySelector(`.om-sidebar-item`) as HTMLButtonElement); // flat list exists
       const item = [...document.querySelectorAll<HTMLButtonElement>('.om-sidebar-item')].find(
         (b) => b.textContent === name,
       ) as HTMLButtonElement;
