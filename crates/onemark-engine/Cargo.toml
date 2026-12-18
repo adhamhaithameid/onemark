@@ -3,7 +3,7 @@ name = "onemark-engine"
 description = "Wraps comrak behind OneMark's own AST contract (ADR-0002, ADR-0003)."
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 
 [dependencies]
@@ -12,4 +12,5 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+ammonia.workspace = true
 serde.workspace = true

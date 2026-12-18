@@ -55,3 +55,19 @@ export function isSafeUrl(url: string, context: UrlContext): boolean {
 
   return LINK_SCHEMES.has(scheme);
 }
+
+/**
+ * True when the URL names a host on the network (TM-003, onemark-5bw.7).
+ *
+ * The remote-image setting is about *who learns about the reader*: only an
+ * http(s) request leaves the machine and carries an IP. `data:` images, relative
+ * paths and fragments do not, so `remoteImages: 'block'` leaves them alone.
+ * Normalisation matches `isSafeUrl`: a browser ignores control characters and
+ * spaces inside a scheme, so a check on the raw string checks a string the
+ * browser will never see.
+ */
+export function isRemoteUrl(url: string): boolean {
+  const normalised = normalise(url);
+  const scheme = /^([a-z][a-z0-9+.\-]*):/.exec(normalised)?.[1];
+  return scheme !== undefined && (scheme === 'http' || scheme === 'https');
+}

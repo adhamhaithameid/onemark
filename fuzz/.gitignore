@@ -1,0 +1,7 @@
+# cargo-fuzz local state (onemark-5bw.3): never commit crash reproducers,
+# the grown corpus, or coverage output. The seeds directory is the committed
+# corpus; `target` is also covered by the root .gitignore.
+/target
+/corpus
+/artifacts
+/coverage

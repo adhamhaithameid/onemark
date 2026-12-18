@@ -1,0 +1,79 @@
+# cargo-deny configuration (onemark-5bw.3).
+#
+# Covers both roots: the repo workspace (crates/) and src-tauri (the shell).
+# CI runs `cargo deny check` in each; this file sits at the repo root and is
+# the single source of policy. Run locally: `cargo deny check` from the root
+# and from src-tauri.
+
+[advisories]
+version = 2
+# A security advisory on a dependency fails the gate. Ignores need a dated,
+# reasoned entry here and a tracking bead — an advisory is a
+# fidelity-and-safety change, never a chore.
+yanked = "deny"
+ignore = [
+  # 2026-11-19: every entry below is unmaintained-by-advisory and arrives only
+  # as a transitive of tauri's own tree (zbus/zvariant via the Linux portal
+  # stack, unic-* via tauri-runtime-wry's titlecase path, proc-macro-error via
+  # gtk3-macros). None is reachable from untrusted input in the shell: the
+  # commands take strings and paths through the IPC boundary, and the fs/dialog
+  # plugins own the raw I/O. The fix belongs to tauri's dependency graph, not
+  # ours. Each ignore expires after 6 months (cargo-deny re-flags it), which
+  # forces a fresh look at whether tauri has dropped the crate yet. Tracked in
+  # bead onemark-k0p.
+  { id = "RUSTSEC-2024-0370", reason = "proc-macro-error unmaintained; transitive of gtk3-macros (Linux)", expiry = "2027-05-19" },
+  { id = "RUSTSEC-2025-0075", reason = "unic-char-range unmaintained; transitive of tauri-runtime-wry", expiry = "2027-05-19" },
+  { id = "RUSTSEC-2025-0081", reason = "unic-char-property unmaintained; transitive of tauri-runtime-wry", expiry = "2027-05-19" },
+  { id = "RUSTSEC-2025-0080", reason = "unic-common unmaintained; transitive of tauri-runtime-wry", expiry = "2027-05-19" },
+  { id = "RUSTSEC-2025-0100", reason = "unic-ucd-ident unmaintained; transitive of tauri-runtime-wry", expiry = "2027-05-19" },
+  { id = "RUSTSEC-2025-0098", reason = "unic-ucd-version unmaintained; transitive of tauri-runtime-wry", expiry = "2027-05-19" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained; transitive of tauri's Linux portal stack", expiry = "2027-05-19" },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained; transitive of tauri's Linux portal stack", expiry = "2027-05-19" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained; transitive of tauri's Linux portal stack", expiry = "2027-05-19" },
+]
+
+[licenses]
+version = 2
+# PolyForm-Noncommercial is the repo's own licence (LicenseRef-...) and never
+# appears as a dependency licence; the list below is what the dependency tree
+# may use. Anything else fails the gate and forces a licence review.
+allow = [
+  # The repo's own crates carry the project licence (ADR-0010).
+  "LicenseRef-PolyForm-Noncommercial-1.0.0",
+  "MIT",
+  "MIT-0",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "Zlib",
+  "MPL-2.0",
+  "CC0-1.0",
+  "CDLA-Permissive-2.0",
+  "OpenSSL",
+]
+# MPL-2.0 is file-copyleft — acceptable at the dependency level; a review is
+# still logged here each time the count grows.
+confidence-threshold = 0.93
+
+[bans]
+# Duplicate major versions of the same crate bloat the binary and widen the
+# audit surface; start at warn so the first report tells us what we carry,
+# and tighten to deny once the tree settles.
+multiple-versions = "warn"
+wildcards = "deny"
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+# The workspace is not covered by these sections; they apply to dependencies
+# pulled from crates.io as recorded in Cargo.lock.

@@ -1,7 +1,6 @@
 {
   "name": "@onemark/engine",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "license": "LicenseRef-PolyForm-Noncommercial-1.0.0",
   "main": "./src/index.ts",
@@ -21,5 +20,21 @@
   "exports": {
     ".": "./src/index.ts",
     "./node": "./src/wasm-engine.ts"
+  },
+  "description": "GitHub-exact Markdown engine: comrak behind a stable AST contract (CommonMark 652/652, GFM 22/22). WebAssembly build; ESM.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adhamhaithameid/onemark.git",
+    "directory": "packages/engine"
+  },
+  "files": [
+    "src",
+    "wasm/nodejs",
+    "wasm/web",
+    "LICENSE.md",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

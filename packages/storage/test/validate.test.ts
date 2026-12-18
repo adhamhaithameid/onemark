@@ -37,6 +37,8 @@ describe('assertSafeFileName (onemark-g61.8)', () => {
       ['reserved with extension', 'CON.md', 'reserved'],
       ['reserved COM with extension', 'com1.markdown', 'reserved'],
       ['reserved LPT with extension', 'LPT9.md', 'reserved'],
+      ['reserved COM0 (Windows 11, onemark-72w)', 'COM0.md', 'reserved'],
+      ['reserved LPT0 (Windows 11, onemark-72w)', 'lpt0', 'reserved'],
       ['reserved before a double extension', 'NUL.txt.md', 'reserved'],
       ['trailing dot', 'notes.md.', '"." or " "'],
       ['trailing space', 'notes.md ', '"." or " "'],
@@ -61,7 +63,7 @@ describe('assertSafeFileName (onemark-g61.8)', () => {
   });
 
   it('keeps names whose prefix merely looks reserved', () => {
-    for (const name of ['constant.md', 'COM10.md', 'auxiliary.md', 'nullify.md', 'lpt1notes.md']) {
+    for (const name of ['constant.md', 'COM10.md', 'COM0a.md', 'auxiliary.md', 'nullify.md', 'lpt1notes.md', 'lpt0notes.md']) {
       expect(assertSafeFileName(name)).toBe(name);
     }
   });

@@ -71,13 +71,15 @@ Ranked. When two goals conflict, the higher-ranked one wins.
 Explicitly **not** what OneMark is. Each of these is a scope-creep vector that has been named and closed.
 
 - ❌ **Not a note-taking app.** No graph view, no daily notes, no backlinks, no tags-as-database.
-- ❌ **Not a knowledge base / PKM tool.** Obsidian's territory. Not competing.
-- ❌ **Not a sync service.** No accounts, no server, no cloud storage, no conflict resolution — in v1 or v2.
-- ❌ **Not a git client.** OneMark reads folders. It does not clone, pull, commit, or diff.
-- ❌ **Not a publishing platform.** No static site generation, no hosting, no sharing links.
-- ❌ **Not a plugin platform.** No third-party extension API until the core is proven (see §10).
+  *Amended 2026-11-15 for v2 ([ADR-0025](adr/0025-two-app-modes-viewer-and-notes.md)):* the **Notes mode** adds a file manager, tabs and document-style writing, and lifts this non-goal *for the Notes shell only*. The listed exclusions (graph view, backlinks, tags-as-database) stay binding in both modes.
+- ❌ **Not a knowledge base / PKM tool.** Obsidian's territory. Not competing. *(Unchanged — ADR-0025 does not lift this; Notes mode has no PKM features.)*
+- ❌ **Not a sync service.** No accounts, no server, no cloud storage, no conflict resolution — in v1 or v2. *(Unchanged.)*
+- ❌ **Not a git client.** OneMark reads folders. It does not clone, pull, commit, or diff. *(Unchanged.)*
+- ❌ **Not a publishing platform.** No static site generation, no hosting, no sharing links. *(Unchanged.)*
+- ❌ **Not a plugin platform.** No third-party extension API until the core is proven (see §10). *(Unchanged.)*
 - ❌ **Not a WYSIWYG editor.** Markdown source stays visible and authoritative.
-- ❌ **Not multi-dialect in v1.** GFM only. Obsidian-compatibility profile is deferred (ADR-0008).
+  *Amended 2026-11-16 for v2 ([ADR-0027](adr/0027-live-view-lezer-decorations.md)):* the Notes **Live view** hides markers away from the cursor as decorations over the raw markdown — the file stays plain markdown and the source stays authoritative. It is not a document-model WYSIWYG.
+- ❌ **Not multi-dialect in v1.** GFM only. Obsidian-compatibility profile is deferred (ADR-0008). *(Unchanged — still deferred in v2.)*
 
 ---
 
@@ -87,7 +89,7 @@ Explicitly **not** what OneMark is. Each of these is a scope-creep vector that h
 
 **Secondary: developers.** Anyone who writes GFM for GitHub and wants to see it correctly without pushing it first.
 
-**Explicitly not targeted:** general note-takers, students looking for a study tool, writers looking for a prose environment. Those audiences license infinite features and are how this project dies.
+**Explicitly not targeted:** general note-takers, students looking for a study tool, writers looking for a prose environment — *as a market*. Those audiences license infinite features and are how this project dies. The v2 Notes mode ([ADR-0025](adr/0025-two-app-modes-viewer-and-notes.md)) serves the author's own notes with a deliberately small feature set; it does not reopen these audiences.
 
 ### Primary user journey (v1)
 

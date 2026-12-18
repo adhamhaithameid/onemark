@@ -134,7 +134,7 @@ describe('emitted anchors carry rel="noopener noreferrer" (onemark-5bw.6)', () =
     const ast = await engine.parse('# Title\n\nnote[^a]\n\n[^a]: the note\n', GFM_OPTIONS);
     const html = renderToUnsafeHtml(ast, { headingAnchors: true });
     expect(html).toContain('<a class="anchor" href="#title" aria-hidden="true">');
-    expect(html).toContain('<a href="#fn-a"');
+    expect(html).toContain('<a href="#user-content-fn-a"');
     expect(html).not.toContain('rel=');
   });
 });

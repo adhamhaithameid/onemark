@@ -94,6 +94,12 @@ function simplify(node) {
     // R1 companion: GitHub prefixes heading ids with `user-content-`; OneMark
     // does the same by design, so the prefix carries no difference signal.
     if (name === 'id' && value.startsWith('user-content-')) continue;
+    // R29: GitHub's footnote anchors carry a per-document content-hash suffix
+    // (`user-content-fn-<name>-<32 hex>`) that is not derivable from the
+    // source; OneMark emits the bare name. The suffix is chrome.
+    if (node.tagName === 'a' && name === 'href' && /^#user-content-fn(?:ref)?-/.test(value)) {
+      value = value.replace(/-[0-9a-f]{32}$/, '');
+    }
     // R18: raw-HTML ids on non-heading elements are dropped by GitHub's
     // sanitiser; OneMark's keeps them. Invisible either way.
     if (name === 'id' && !isHeading) continue;
@@ -140,6 +146,14 @@ function simplify(node) {
   if (node.tagName === 'svg') {
     const cls = node.attrs?.find((a) => a.name === 'class')?.value ?? '';
     if (/(^|\s)octicon(\s|$)/.test(cls)) return null;
+  }
+  // R30: GitHub's API renders math as an inert `<math-renderer>` custom
+  // element wrapping the raw LaTeX — its MathJax hydrates client-side.
+  // OneMark renders an inert `<span>` placeholder for the same LaTeX and
+  // hydrates KaTeX after sanitisation. Both sides compare as "this LaTeX was
+  // here"; the wrapper's presentation attributes are chrome.
+  if (node.tagName === 'math-renderer') {
+    return { tag: 'span', attrs: {}, children: collectChildren(node) };
   }
   // R14: GitHub wraps lone images in presentation elements — autolinked image
   // URLs become `<a href><img></a>`, dark-mode art direction becomes

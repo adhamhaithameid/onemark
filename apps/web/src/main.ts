@@ -1,63 +1,92 @@
+import '@onemark/design-tokens/css/tokens.css';
 import './styles.css';
 
 import { loadWebEngine } from '@onemark/engine';
 import { createSyntaxHighlighter } from '@onemark/renderer';
-import { MemoryStorage, OpfsStorage, openOpfsRoot, type StorageProvider } from '@onemark/storage';
+import { AtomicStorageProvider, MemoryJournalStore, MemoryStorage, OpfsStorage, openOpfsRoot, type JournalStore, type TreeStorageProvider } from '@onemark/storage';
 
 import { applyTheme, onSystemThemeChange, type ThemeChoice } from './theme.js';
 import { createWorkspace } from './workspace.js';
 import { startWorkerEngine, type WorkerEngine } from './worker-engine.js';
-import { TauriFolderStorage, type FolderAdapter } from './tauri-folder-storage.js';
+import { createAppDataJournal, createDesktopAdapter } from './tauri-folder-tree-adapter.js';
+import type { TauriFolderTree } from './tauri-folder-tree.js';
+import {
+  loadLastMode,
+  otherMode,
+  resolveLaunchMode,
+  saveLastMode,
+  type AppMode,
+  type KV,
+} from './shell/mode.js';
+import { loadSettings, type Settings } from './shell/settings.js';
+import { wireSwipeDrawer } from './shell/touch.js';
+import { MENU_COMMANDS, detectPlatform, matchesShortcut } from './shell/shortcuts.js';
+import type { NotesShellHandle, PaletteCommand } from './shell/notes-shell.js';
 
 const THEME_CYCLE: ThemeChoice[] = ['system', 'light', 'dark'];
 
 /** True only inside the Tauri shell (M2 desktop build). */
 const IN_TAURI = '__TAURI_INTERNALS__' in window;
 
-async function pickStorage(): Promise<StorageProvider> {
+/** Browser KV (app metadata). Notes writes it; Viewer never does (ADR-0025). */
+const kv: KV = {
+  getItem: (key) => (typeof localStorage === 'undefined' ? null : localStorage.getItem(key)),
+  setItem: (key, value) => {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
+  },
+  removeItem: (key) => {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+  },
+};
+
+/**
+ * The storage the workspace sees: the chosen provider wrapped for atomic
+ * saves (onemark-76u.5) — write temp, then rename, journal in app data on
+ * desktop (memory journal on web, where a crash-recovery relaunch still
+ * needs a persisted journal; recorded follow-up). The desktop-only calls
+ * (watch, openFolder) go through the wrapped provider directly, so the
+ * wrapper's v1 surface stays clean. `degraded` reports the OPFS fallback
+ * (onemark-4mr.11): the Notes shell refuses to overwrite the saved tab
+ * session from an empty store.
+ */
+async function pickStorage(): Promise<{
+  storage: AtomicStorageProvider;
+  desktop: TauriFolderTree | undefined;
+  degraded: boolean;
+}> {
+  let inner: TreeStorageProvider;
+  let desktop: TauriFolderTree | undefined;
+  let journal: JournalStore;
+  let degraded = false;
   if (IN_TAURI) {
-    // Desktop shell: a real folder on disk (tasks 2.3–2.4). The Tauri plugin
-    // APIs are dynamically imported so the web build never pulls them.
-    const [dialog, fs] = await Promise.all([
-      import('@tauri-apps/plugin-dialog'),
-      import('@tauri-apps/plugin-fs'),
-    ]);
-    const adapter: FolderAdapter = {
-      pickFolder: async () => {
-        const picked = await dialog.open({ directory: true, multiple: false, title: 'Open a folder' });
-        return typeof picked === 'string' ? picked : null;
-      },
-      readDir: async (path) =>
-        (await fs.readDir(path))
-          .filter((entry) => entry.isFile)
-          .map((entry) => entry.name),
-      exists: (path) => fs.exists(path),
-      stat: async (path) => {
-        const s = await fs.stat(path);
-        return {
-          size: Number(s.size),
-          modifiedAt: s.mtime ? s.mtime.getTime() : 0,
-        };
-      },
-      readTextFile: (path) => fs.readTextFile(path),
-      writeTextFile: (path, contents) => fs.writeTextFile(path, contents),
-      remove: (path) => fs.remove(path),
-      kvGet: async (key) => localStorage.getItem(key),
-      kvSet: async (key, value) => localStorage.setItem(key, value),
-    };
-    return new TauriFolderStorage(adapter);
+    // Desktop shell: the v2 recursive folder tree (onemark-g61.9), replacing
+    // the flat v1 provider. The adapter maps onto the fs plugin and the four
+    // Rust commands; everything Tauri is dynamically imported so the web
+    // build never pulls it. The v1 document surface (list/read/put/watch)
+    // is unchanged — the Viewer path is untouched.
+    const adapter = await createDesktopAdapter();
+    const { TauriFolderTree } = await import('./tauri-folder-tree.js');
+    desktop = new TauriFolderTree(adapter);
+    inner = desktop;
+    journal = createAppDataJournal();
+  } else {
+    try {
+      inner = new OpfsStorage(await openOpfsRoot());
+    } catch {
+      // No OPFS (non-secure context, old browser, transient Quota failure):
+      // memory keeps the app usable for the session. onemark-4mr.11: the
+      // fallback is reported, and the Notes shell refuses to overwrite the
+      // saved tab session from an empty store.
+      inner = new MemoryStorage();
+      degraded = true;
+    }
+    journal = new MemoryJournalStore();
   }
-  try {
-    return new OpfsStorage(await openOpfsRoot());
-  } catch {
-    // No OPFS (non-secure context, old browser): memory keeps the app usable
-    // for the session; persistence returns with a fallback store if ever needed.
-    return new MemoryStorage();
-  }
+  return { storage: new AtomicStorageProvider(inner, journal), desktop, degraded };
 }
 
 async function boot(): Promise<void> {
-  const [engine, highlighter, storage] = await Promise.all([
+  const [engine, highlighter, { storage, desktop, degraded: storageDegraded }] = await Promise.all([
     startWorkerEngine(() =>
       new Worker(new URL('./parse.worker.ts', import.meta.url), { type: 'module' }),
     ),
@@ -65,6 +94,18 @@ async function boot(): Promise<void> {
     pickStorage(),
     loadWebEngine().catch(() => undefined), // warm the direct build for worker fallback
   ]);
+
+  // Crash recovery (onemark-76u.5): replay the journal once at boot, so a
+  // draft caught between write and rename lands in its document. A corrupt
+  // or unwritable journal must not block the app.
+  try {
+    const recovered = await storage.recoverDrafts();
+    if (recovered.recovered.length > 0) {
+      console.info(`OneMark: recovered ${recovered.recovered.length} draft(s): ${recovered.recovered.join(', ')}`);
+    }
+  } catch (error) {
+    console.warn('OneMark: draft recovery failed', error);
+  }
 
   const container = document.getElementById('app') as HTMLElement;
 
@@ -78,8 +119,10 @@ async function boot(): Promise<void> {
     // edits to lose.
     unwatchExternal?.();
     await workspace.openDocument(ref);
-    if (storage.capabilities.canWatch && typeof (storage as TauriFolderStorage).watch === 'function') {
-      unwatchExternal = await (storage as TauriFolderStorage).watch(ref, () => {
+    // The watch surface is desktop-only and lives on the wrapped provider,
+    // not on the atomic v1 wrapper. WatchCore (g61.9) coalesces bursts.
+    if (desktop?.capabilities.canWatch) {
+      unwatchExternal = await desktop.watch(ref, () => {
         if (!workspace.isDirty()) void workspace.openDocument(ref);
       });
     }
@@ -88,7 +131,7 @@ async function boot(): Promise<void> {
   if (openFolderButton instanceof HTMLButtonElement) {
     openFolderButton.hidden = !storage.capabilities.canOpenFolder;
     openFolderButton.addEventListener('click', () => {
-      void (storage as TauriFolderStorage).openFolder();
+      void desktop?.openFolder();
     });
   }
 
@@ -99,7 +142,55 @@ async function boot(): Promise<void> {
   const renderHtml = (source: string, theme: 'light' | 'dark'): Promise<string[]> =>
     (engine as WorkerEngine).renderUnsafeBlocks(source, theme);
 
-  const workspace = createWorkspace({ engine, container, storage, renderHtml });
+  // One shared core (onemark-4mr.9): this workspace instance serves BOTH
+  // shells. A mode switch swaps chrome around it, so the open document, the
+  // cursor and the scroll position survive every switch (onemark-4mr.10).
+  // Asset paste (onemark-76u.7): web writes pasted images into an OPFS
+  // assets/ folder; desktop writes into the opened folder — that wiring
+  // ships with the desktop shell (until then, image paste is inert there).
+  // No OPFS (non-secure context): the memory sink keeps the session usable.
+  let assets: import('./assets.js').AssetSink | undefined;
+  if (!IN_TAURI) {
+    const { OpfsAssetSink, MemoryAssetSink } = await import('./assets.js');
+    try {
+      assets = new OpfsAssetSink();
+    } catch {
+      assets = new MemoryAssetSink();
+    }
+  }
+
+  const workspace = createWorkspace({
+    engine,
+    container,
+    storage,
+    renderHtml,
+    formatting: true,
+    editing: true,
+    ...(assets ? { assets } : {}),
+  });
+
+  // View switcher (onemark-76u.2): Read / Source / Split / Live, remembered
+  // per document inside the workspace. The switch keeps the cursor and the
+  // scroll position. When the two shells (Viewer/Notes) land, each offers the
+  // subset its mode matrix row allows; this shared shell offers all four.
+  const switcher = document.getElementById('view-switcher');
+  if (switcher) {
+    const buttons = [...switcher.querySelectorAll<HTMLButtonElement>('button[data-view]')];
+    const sync = (): void => {
+      const active = workspace.view();
+      for (const b of buttons) {
+        if (b.dataset['view'] === active) b.dataset['active'] = '';
+        else delete b.dataset['active'];
+      }
+    };
+    for (const b of buttons) {
+      b.addEventListener('click', () => {
+        workspace.setView(b.dataset['view'] as Parameters<typeof workspace.setView>[0]);
+        sync();
+      });
+    }
+    sync();
+  }
 
   // Shiki token colours: the adapter emits theme-prefixed `.tk-*` classes, so
   // both sheets can live in one style node and only the rendered spans'
@@ -111,13 +202,31 @@ async function boot(): Promise<void> {
     document.head.appendChild(style);
   }
 
-  workspace.setTheme('system');
-  onSystemThemeChange(() => {
-    const current = (document.getElementById('theme-button')?.dataset['choice'] as ThemeChoice) ?? 'system';
-    applyTheme(document, current, matchMedia('(prefers-color-scheme: dark)').matches);
-  });
+  // ── Settings (onemark-4mr.7): loaded once at boot, applied, and re-applied
+  // on every change from the Notes settings panel. ────────────────────────
+  const settings = loadSettings(kv);
+  function applySettings(current: Settings): void {
+    document.body.dataset['editorFont'] = current.editorFont;
+    document.body.dataset['editorWidth'] = current.editorWidth;
+    workspace.setSpellcheck(current.spellcheck);
+    themeButton.dataset['choice'] = current.theme;
+    themeButton.textContent = `Theme: ${current.theme}`;
+    workspace.setTheme(current.theme);
+  }
 
   document.getElementById('save-button')?.addEventListener('click', () => void workspace.save());
+  // Export (onemark-76u.9): standalone HTML download; PDF is the print dialog.
+  document.getElementById('export-button')?.addEventListener('click', () => {
+    void workspace.exportHtml().then((html) => {
+      const blob = new Blob([html], { type: 'text/html' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${workspace.currentRef()?.name?.replace(/\.md$/i, '') ?? 'export'}.html`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+  });
+  document.getElementById('print-button')?.addEventListener('click', () => workspace.print());
   const themeButton = document.getElementById('theme-button') as HTMLButtonElement;
   let choiceIndex = 0;
   themeButton.addEventListener('click', () => {
@@ -127,9 +236,181 @@ async function boot(): Promise<void> {
     themeButton.textContent = `Theme: ${choice}`;
     workspace.setTheme(choice);
   });
-  themeButton.dataset['choice'] = 'system';
+  themeButton.dataset['choice'] = settings.theme;
+  applySettings(settings);
+  onSystemThemeChange(() => {
+    const current = (document.getElementById('theme-button')?.dataset['choice'] as ThemeChoice) ?? 'system';
+    applyTheme(document, current, matchMedia('(prefers-color-scheme: dark)').matches);
+  });
 
-  // Task 1.17: drag & drop and paste bring documents into the store.
+  // ── Command palette actions (onemark-4mr.4): the toolbar's menu, one
+  // entry each, so every action is reachable from the keyboard. ──────────
+  function paletteCommands(): PaletteCommand[] {
+    const list: PaletteCommand[] = [
+      { id: 'save', label: 'Save document', run: () => void workspace.save() },
+      { id: 'theme', label: 'Toggle theme', run: () => themeButton.click() },
+      { id: 'new-tab', label: 'New tab', run: () => workspace.newTab() },
+      {
+        id: 'library',
+        label: 'Toggle library sidebar',
+        run: () => document.body.classList.toggle('om-sidebar-open'),
+      },
+      { id: 'pane-source', label: 'Show source pane', run: () => setPane('split') },
+      { id: 'pane-preview', label: 'Show preview pane', run: () => setPane('preview') },
+    ];
+    if (storage.capabilities.canOpenFolder) {
+      list.push({
+        id: 'open-folder',
+        label: 'Open folder…',
+        run: () => desktop?.openFolder(),
+      });
+    }
+    return list;
+  }
+
+  // ── Mode architecture (onemark-4mr.9 + 4mr.10) ──────────────────────────
+  const modeButton = document.getElementById('mode-button') as HTMLButtonElement;
+  const settingsButton = document.getElementById('settings-button') as HTMLButtonElement;
+  settingsButton.addEventListener('click', () => notesHandle?.openSettings());
+  const drawerButton = document.getElementById('drawer-button');
+  const paneSourceButton = document.getElementById('pane-source-button');
+  const panePreviewButton = document.getElementById('pane-preview-button');
+
+  let mode: AppMode = resolveLaunchMode({
+    fileOpened: false,
+    // Launch rule (decided 2026-11-15): no file resumes the last-used mode.
+    // The settings default applies only when no mode was ever recorded.
+    lastMode: loadLastMode(kv) ?? (settings.defaultMode === 'notes' ? 'notes' : undefined),
+  });
+  let notesHandle: NotesShellHandle | undefined;
+
+  async function setMode(next: AppMode, opts?: { persist?: boolean }): Promise<void> {
+    if (next === mode && document.body.dataset['mode'] === next) return;
+    mode = next;
+    // Leaving Notes tears the lazy chrome down; the session stays in the KV
+    // store and restores on the next entry. The workspace is untouched, so
+    // the document, cursor and scroll survive (the switch acceptance).
+    if (next === 'viewer' && notesHandle) {
+      notesHandle.destroy();
+      notesHandle = undefined;
+    }
+    document.body.dataset['mode'] = next;
+    document.body.classList.remove('om-sidebar-open');
+    modeButton.textContent = `Mode: ${next === 'viewer' ? 'Viewer' : 'Notes'}`;
+    // The settings panel is Notes chrome (app metadata; ADR-0025 matrix).
+    settingsButton.hidden = next !== 'notes';
+    // Only an explicit switch persists the choice (the launch rule reads it
+    // back). The passive boot resolution writes nothing — the Viewer mode
+    // itself stays metadata-free (ADR-0025 metadata rule).
+    if (opts?.persist) saveLastMode(kv, next);
+    if (next === 'notes' && !notesHandle) {
+      // Lazy shell (onemark-4mr.9): the Notes composition is a dynamic
+      // import, so the Viewer entry never carries its bytes.
+      const { mountNotesShell } = await import('./shell/notes-shell.js');
+      notesHandle = await mountNotesShell({
+        workspace,
+        storage,
+        root: document.body,
+        kv,
+        engine,
+        storageDegraded,
+        // onemark-4mr.4: every toolbar action is reachable by palette
+        // (Cmd/Ctrl+Shift+P). The shell adds its own mode-switch command.
+        commands: paletteCommands(),
+        onSwitchMode: () => void setMode('viewer', { persist: true }),
+        onSettingsChange: () => applySettings(loadSettings(kv)),
+      });
+    }
+  }
+
+  modeButton.addEventListener('click', () => void setMode(otherMode(mode), { persist: true }));
+
+  drawerButton?.addEventListener('click', () => {
+    // Slides from under the toolbar; measured (not fixed) so a wrapped
+    // phone toolbar still leaves the drawer fully visible.
+    const sidebar = document.querySelector<HTMLElement>('.om-sidebar');
+    const toolbar = document.querySelector<HTMLElement>('.onemark-toolbar');
+    if (sidebar && toolbar) sidebar.style.top = `${toolbar.offsetHeight}px`;
+    document.body.classList.toggle('om-sidebar-open');
+  });
+
+  // Touch drawers (onemark-4mr.8): edge-swipe opens the library, a leftward
+  // swipe inside it closes. The gesture classifier is pure and tested.
+  wireSwipeDrawer(document.body, () => document.body.classList.contains('om-sidebar-open'), (action) => {
+    if (mode !== 'notes') return;
+    document.body.classList.toggle('om-sidebar-open', action === 'open-drawer');
+  });
+
+  // ── Shortcut dispatch (onemark-4mr.5): one registry for web keydowns and
+  // the native menu's `onemark://menu` events. quick-open/commands stay in
+  // the Notes shell's own handler. ─────────────────────────────────────────
+  const platform = detectPlatform();
+  const FORMAT_KINDS = ['bold', 'italic', 'code', 'heading', 'list', 'quote'] as const;
+  function runCommand(id: string): boolean {
+    switch (id) {
+      case 'save':
+        void workspace.save();
+        return true;
+      case 'new-tab':
+        workspace.newTab();
+        return true;
+      case 'toggle-theme':
+        themeButton.click();
+        return true;
+      case 'show-source':
+        setPane('split');
+        return true;
+      case 'show-preview':
+        setPane('preview');
+        return true;
+      case 'open-folder':
+        if (storage.capabilities.canOpenFolder) void desktop?.openFolder();
+        return true;
+      case 'quick-open':
+      case 'commands':
+        return false; // the Notes shell owns the palette keys
+      default:
+        if ((FORMAT_KINDS as readonly string[]).includes(id)) {
+          workspace.insertGfm(id as (typeof FORMAT_KINDS)[number]);
+          return true;
+        }
+        return false;
+    }
+  }
+  document.addEventListener('keydown', (e) => {
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+    for (const { id } of MENU_COMMANDS) {
+      if (matchesShortcut(e, id, platform)) {
+        if (runCommand(id)) e.preventDefault();
+        return;
+      }
+    }
+  });
+  if (IN_TAURI) {
+    // Native menu items (src-tauri) emit their command id; the webview runs
+    // it through the same dispatch.
+    const { listen } = await import('@tauri-apps/api/event');
+    await listen<string>('onemark://menu', (event) => {
+      runCommand(String(event.payload));
+    });
+  }
+
+  function setPane(pane: 'split' | 'preview'): void {
+    document.body.dataset['pane'] = pane;
+    paneSourceButton?.setAttribute('aria-pressed', String(pane === 'split'));
+    panePreviewButton?.setAttribute('aria-pressed', String(pane === 'preview'));
+  }
+  paneSourceButton?.addEventListener('click', () => setPane('split'));
+  panePreviewButton?.addEventListener('click', () => setPane('preview'));
+  setPane('split');
+
+  // Boot state: the launch rule is applied once the storage pick resolves.
+  await setMode(mode);
+
+  // Task 1.17: drag & drop and paste bring documents into the store. The
+  // launch rule (DECIDED 2026-11-15): a file opened by drag-and-drop starts
+  // in Viewer mode.
   document.addEventListener('dragover', (e) => e.preventDefault());
   document.addEventListener('drop', async (e) => {
     e.preventDefault();
@@ -137,14 +418,18 @@ async function boot(): Promise<void> {
     if (!file) return;
     const content = await file.text();
     const { ref } = await storage.put({ name: file.name, content });
+    await setMode('viewer');
     await openAndWatch(ref);
+    await notesHandle?.refreshLibrary();
   });
   document.addEventListener('paste', async (e) => {
     const text = e.clipboardData?.getData('text/plain');
     if (!text || !(e.target instanceof Element) || e.target.closest('.cm-editor')) return;
     const name = `pasted-${Date.now()}.md`;
     const { ref } = await storage.put({ name, content: text });
+    await setMode('viewer');
     await openAndWatch(ref);
+    await notesHandle?.refreshLibrary();
   });
 
   window.addEventListener('beforeunload', (e) => {

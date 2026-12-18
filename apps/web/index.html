@@ -10,9 +10,22 @@
     <header class="onemark-toolbar">
       <strong>OneMark</strong>
       <span id="status" class="onemark-status"></span>
+      <span id="view-switcher" class="onemark-view-switcher" role="group" aria-label="Document view">
+        <button type="button" data-view="read">Read</button>
+        <button type="button" data-view="source">Source</button>
+        <button type="button" data-view="split">Split</button>
+        <button type="button" data-view="live">Live</button>
+      </span>
       <span class="onemark-toolbar-spacer"></span>
+      <button id="drawer-button" type="button">Library</button>
+      <button id="mode-button" type="button">Mode: Viewer</button>
+      <button id="settings-button" type="button" hidden>Settings</button>
       <button id="open-folder-button" type="button" hidden>Open folder…</button>
       <button id="save-button" type="button">Save</button>
+      <button id="pane-source-button" class="pane-toggle" type="button" aria-pressed="true">Source</button>
+      <button id="pane-preview-button" class="pane-toggle" type="button" aria-pressed="false">Preview</button>
+      <button id="export-button" type="button">Export HTML</button>
+      <button id="print-button" type="button">Print / PDF</button>
       <button id="theme-button" type="button">Theme: system</button>
     </header>
     <main id="app"></main>

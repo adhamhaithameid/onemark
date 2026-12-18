@@ -1,176 +1,466 @@
 /**
- * The workspace: split view (task 1.15), debounced live preview, save to the
- * recent-files store (1.17), theme application (1.18) and proportional scroll
- * sync (1.16).
+ * The workspace: the tabbed document surface shared by both shells.
+ *
+ * Split view (task 1.15), debounced live preview, save to the recent-files
+ * store (1.17), theme application (1.18), proportional scroll sync (1.16),
+ * tabs (onemark-4mr.3), views (onemark-76u.2), formatting/editing/live-view
+ * opt-ins (76u.4/6/7/8/11), preview virtualisation (7et.2) and the
+ * frontmatter panel (76u.9). The implementation lives in `./workspace/` —
+ * this entry point is the module's only public surface; tests and shells
+ * import from here.
  *
  * Framework-free on purpose — CodeMirror 6 plus a few DOM calls is the whole
  * UI. Everything here runs against injected dependencies so the integration
  * suite drives it under jsdom with the real engine and renderer.
  */
 
-import { EditorState } from '@codemirror/state';
-import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirror/view';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-
-import type { MarkdownEngine, MarkdownNode } from '@onemark/engine';
-import { GFM_OPTIONS } from '@onemark/engine';
-import {
-  renderToSafeHtml,
-  sanitiseBlocks,
-  hydrateMathInHtml,
-  hydrateMermaid,
-  collectFenceLanguages,
-  type SyntaxHighlighter,
-} from '@onemark/renderer';
-import type { DocumentRef, StorageProvider } from '@onemark/storage';
+import { EditorView } from '@codemirror/view';
 
 import { applyTheme, type ThemeChoice } from './theme.js';
 import { attachPreviewLinkPolicy } from './link-policy.js';
+import { buildStandaloneHtml, parseFrontmatter } from './frontmatter.js';
+import type { DocumentRef, StorageProvider } from '@onemark/storage';
 
-export interface WorkspaceOptions {
-  engine: MarkdownEngine;
-  container: HTMLElement;
-  storage?: StorageProvider;
-  highlighter?: SyntaxHighlighter;
-  /**
-   * Off-main-thread render seam (perf ladder rungs 1+2, ADR-0019/0022): given
-   * a source and the resolved theme, return rendered-but-UNSANITISED
-   * top-level blocks from the worker. The workspace sanitises the blocks
-   * (chunked, linear) and hydrates math on the main thread — the sanitiser
-   * demands a complete DOM and fails closed (ADR-0022). When omitted,
-   * rendering happens inline (the integration tests' path).
-   */
-  renderHtml?: (source: string, theme: 'light' | 'dark') => Promise<string[]>;
-  /** Tests pass 0 to skip debounce waits. Default 150 ms (task 1.15). */
-  debounceMs?: number;
-  prefersDark?: boolean;
-}
+import { createTabstrip, summaryOf } from './workspace/tabstrip.js';
+import { makeEditorHost } from './workspace/editor-host.js';
+import { applyView as applyViewToPanes, type ScrollBox } from './workspace/views.js';
+import { createLiveWiring } from './workspace/live.js';
+import { createPreviewRenderer, type PreviewRenderer } from './workspace/preview.js';
+import {
+  createFrontmatterController,
+  frontmatterPanelAnchor,
+} from './workspace/frontmatter-panel.js';
+import {
+  dispatchSelectionRange,
+  insertGfm,
+  placeCursor,
+  scrollToLine,
+  setTabScroll,
+  tabState,
+  type GfmKind,
+} from './workspace/tab-commands.js';
+import { exportSession, reopenClosedTab, restoreSession } from './workspace/session.js';
+import type {
+  DocumentView,
+  SessionTab,
+  Tab,
+  TabStateSnapshot,
+  TabSummary,
+  Workspace,
+  WorkspaceOptions,
+} from './workspace/types.js';
 
-export interface Workspace {
-  openDocument(ref: DocumentRef): Promise<void>;
-  setDocumentText(text: string): void;
-  save(): Promise<DocumentRef | undefined>;
-  setTheme(choice: ThemeChoice): void;
-  currentRef(): DocumentRef | undefined;
-  isDirty(): boolean;
-  previewHtml(): string;
-  destroy(): void;
-}
+export type {
+  DocumentView,
+  SessionTab,
+  TabStateSnapshot,
+  TabSummary,
+  Workspace,
+  WorkspaceOptions,
+} from './workspace/types.js';
+export { DOCUMENT_VIEWS } from './workspace/types.js';
 
 const EDITOR_PANE_CLASS = 'onemark-editor-pane';
 const PREVIEW_PANE_CLASS = 'onemark-preview-pane';
 
 export function createWorkspace(options: WorkspaceOptions): Workspace {
-  const { engine, container, highlighter } = options;
+  const { container } = options;
   const storage: StorageProvider | undefined = options.storage;
   const debounceMs = options.debounceMs ?? 150;
+  const defaultView: DocumentView = options.defaultView ?? 'split';
 
   container.classList.add('onemark-workspace');
+  const strip = createTabstrip({
+    onNew: () => void workspace.newTab(),
+    onActivate: (id) => workspace.activateTab(id),
+    onClose: (id) => void workspace.closeTab(id, { confirmDirty: confirmCloseDirty }),
+    onMove: (from, to) => workspace.moveTab(from, to),
+  });
   const editorPane = document.createElement('div');
   editorPane.className = EDITOR_PANE_CLASS;
   const previewPane = document.createElement('div');
   previewPane.className = `${PREVIEW_PANE_CLASS} markdown-body`;
-  container.append(editorPane, previewPane);
+  const split = document.createElement('div');
+  split.className = 'onemark-split';
+  split.append(editorPane, previewPane);
+  container.append(strip.el, split);
 
   // TM-002 (onemark-5bw.6): links in the preview never navigate this webview.
   // The policy is delegated from the pane itself, so it covers every render
   // and every anchor (renderer-emitted or raw HTML) without re-binding.
   const unbindLinks = attachPreviewLinkPolicy(previewPane);
 
-  let current: DocumentRef | undefined;
-  let dirty = false;
+  // ── Tab state (onemark-4mr.3) ─────────────────────────────────────────────
+  const tabs: Tab[] = [];
+  const closedStack: SessionTab[] = [];
+  let activeId: string | undefined;
+  let tabSeq = 0;
+  const tabListeners = new Set<() => void>();
+  let editorSpellcheck = false;
 
-  async function renderPreview(source: string): Promise<void> {
-    const theme = document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light';
-    if (options.renderHtml) {
-      // Worker path: parse+render+highlight happened off-thread; sanitise the
-      // blocks (chunked, linear) and hydrate math here, on the main thread's
-      // complete DOM (fail-closed).
-      const blocks = await options.renderHtml(source, theme);
-      previewPane.innerHTML = hydrateMathInHtml(sanitiseBlocks(blocks));
-    } else {
-      const ast: MarkdownNode = await engine.parse(source, GFM_OPTIONS);
-      if (highlighter) {
-        // Rung 3 loads grammars lazily; the inline path pre-loads the
-        // document's fence languages exactly as the worker path does. A
-        // failed load degrades that fence to plain escaped code — an
-        // enhancement, never a failed render.
-        await highlighter.ensureLanguages(collectFenceLanguages(ast)).catch(() => {});
-      }
-      previewPane.innerHTML = renderToSafeHtml(ast, highlighter ? { highlighter, theme } : {});
-    }
-    await hydrateMermaid(previewPane);
+  // ── Parts ──────────────────────────────────────────────────────────────────
+  let frontmatter: ReturnType<typeof createFrontmatterController> | undefined;
+  const renderer: PreviewRenderer = createPreviewRenderer({
+    engine: options.engine,
+    ...(options.highlighter ? { highlighter: options.highlighter } : {}),
+    ...(options.renderHtml ? { renderHtml: options.renderHtml } : {}),
+    previewPane,
+    ...(options.virtualiseThresholdBytes !== undefined
+      ? { thresholdBytes: options.virtualiseThresholdBytes }
+      : {}),
+    afterRender: (source) => frontmatter?.refresh(source),
+  });
+  const live = createLiveWiring(options.liveScope ?? 'element');
+
+  function tabById(id: string | undefined): Tab | undefined {
+    return tabs.find((tab) => tab.id === id);
   }
 
-  const editorView = new EditorView({
-    parent: editorPane,
-    doc: '',
-    extensions: [
-      lineNumbers(),
-      highlightActiveLine(),
-      history(),
-      keymap.of([...defaultKeymap, ...historyKeymap]),
-      markdown({ base: markdownLanguage }),
-      EditorView.updateListener.of((update) => {
-        if (!update.docChanged) return;
-        dirty = true;
-        scheduleRender(update.state.doc.toString());
-      }),
-    ],
-  });
+  function activeTab(): Tab | undefined {
+    return tabById(activeId);
+  }
+
+  function activeDoc(): string {
+    return activeTab()?.view.state.doc.toString() ?? '';
+  }
+
+  function makeTab(content: string, ref: DocumentRef | undefined): Tab {
+    const tab = makeEditorHost({
+      seq: ++tabSeq,
+      content,
+      editorPane,
+      previewPane,
+      formatting: options.formatting === true,
+      editing: options.editing === true,
+      ...(options.assets ? { assets: options.assets } : {}),
+      spellcheckOn: editorSpellcheck,
+      markdownFactory: () => live.markdownFactory(),
+      onDocChanged: (changed) => {
+        notifyTabsChanged();
+        scheduleRender(changed.view.state.doc.toString());
+      },
+      isActive: (id) => id === activeId,
+    });
+    tab.ref = ref;
+    return tab;
+  }
+
+  function notifyTabsChanged(): void {
+    strip.notify(tabs, activeId);
+    for (const listener of [...tabListeners]) listener();
+  }
+
+  function confirmCloseDirty(): Promise<boolean> {
+    // No shell-provided dialog (jsdom, plain embedding): refuse rather than
+    // lose text. Real shells pass a styled confirm (PRD: a dirty tab asks).
+    if (typeof window.confirm !== 'function') return Promise.resolve(false);
+    return Promise.resolve(
+      window.confirm('Close tab with unsaved changes?') === true,
+    );
+  }
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let rendering: Promise<void> = Promise.resolve();
   function scheduleRender(source: string): void {
     if (timer !== undefined) clearTimeout(timer);
     if (debounceMs === 0) {
-      rendering = rendering.then(() => renderPreview(source)).catch(() => {});
+      rendering = rendering.then(() => renderer.render(source)).catch(() => {});
       return;
     }
     timer = setTimeout(() => {
-      rendering = rendering.then(() => renderPreview(source)).catch(() => {});
+      rendering = rendering.then(() => renderer.render(source)).catch(() => {});
     }, debounceMs);
   }
 
-  // Proportional scroll sync (task 1.16). The AST carries exact positions for
-  // a future precise mapping; v1 keeps panes aligned by scroll fraction.
-  function bindScrollSync(from: HTMLElement, to: HTMLElement): () => void {
-    const handler = (): void => {
-      const fromMax = from.scrollHeight - from.clientHeight;
-      const toMax = to.scrollHeight - to.clientHeight;
-      if (fromMax <= 0 || toMax <= 0) return;
-      to.scrollTop = (from.scrollTop / fromMax) * toMax;
-    };
-    from.addEventListener('scroll', handler, { passive: true });
-    return () => from.removeEventListener('scroll', handler);
+  function renderActivePreview(): void {
+    const tab = activeTab();
+    if (tab) scheduleRender(tab.view.state.doc.toString());
   }
-  const unbindScroll = bindScrollSync(editorPane, previewPane);
+
+  function setActive(tab: Tab | undefined): void {
+    for (const other of tabs) other.host.style.display = 'none';
+    activeId = tab?.id;
+    if (tab) {
+      tab.host.style.display = '';
+      tab.view.focus();
+      // A tab re-entered while Live is the active view re-arms its own
+      // decorations (the module is already loaded by then).
+      if (live.isWanted() && !tab.liveApplied) live.applyToTab(tab);
+    }
+  }
+
+  /** Opening into an empty, clean, untitled tab fills it (no tab spam). */
+  function reusableEmptyTab(): Tab | undefined {
+    const tab = tabById(activeId) ?? tabs[0];
+    if (tab && !tab.ref && !tab.dirty && tab.view.state.doc.length === 0) return tab;
+    return undefined;
+  }
+
+  // ── View state (onemark-76u.2): remembered per document ───────────────────
+  let view: DocumentView = defaultView;
+  const viewByDoc = new Map<string, DocumentView>();
+  const savedPreviewScroll: ScrollBox = { value: 0 };
+
+  function applyViewTo(next: DocumentView): void {
+    applyViewToPanes(next, { container, editorPane, previewPane }, savedPreviewScroll, (active) =>
+      live.setActive(active, activeTab),
+    );
+  }
+
+  /** Restores the remembered view of a tab's document (76u.2). */
+  let viewedDocKey: string | undefined;
+  function applyViewFor(tab: Tab | undefined): void {
+    // The saved preview scroll belongs to one document's view switches; a
+    // different document must not inherit the previous one's offset.
+    const docKey = tab ? (tab.ref?.id ?? `tab-${tab.id}`) : undefined;
+    if (docKey !== viewedDocKey) {
+      viewedDocKey = docKey;
+      savedPreviewScroll.value = 0;
+    }
+    view = (tab?.ref && viewByDoc.get(tab.ref.id)) ?? defaultView;
+    applyViewTo(view);
+  }
+
+  // Boot with one empty untitled tab: the shipped app shows the editor
+  // immediately, before any document exists.
+  {
+    const initial = makeTab('', undefined);
+    tabs.push(initial);
+    setActive(initial);
+    notifyTabsChanged();
+    applyViewTo(defaultView);
+  }
+
+  // Frontmatter panel (onemark-76u.9): dynamic doc access keeps it editing
+  // the ACTIVE tab even after a tab switch while the panel is open.
+  frontmatter = createFrontmatterController({
+    editorPane,
+    editing: options.editing === true,
+    getDoc: activeDoc,
+    applyDoc: (next) => {
+      const tab = activeTab();
+      if (!tab) return;
+      tab.view.dispatch({
+        changes: { from: 0, to: tab.view.state.doc.length, insert: next },
+        selection: { anchor: frontmatterPanelAnchor(next) },
+      });
+    },
+  });
 
   const workspace: Workspace = {
     async openDocument(ref: DocumentRef): Promise<void> {
       if (!storage) throw new Error('no storage attached');
       const content = await storage.read(ref);
-      editorView.dispatch({
-        changes: { from: 0, to: editorView.state.doc.length, insert: content },
-      });
-      current = ref;
-      dirty = false;
-      await renderPreview(content);
+      // Viewer semantics: a plain open loads into the single tab (today's
+      // replace behaviour) or fills the empty tab; with several tabs open the
+      // document joins them as its own tab.
+      if (tabs.length <= 1) {
+        const tab = tabs[0] as Tab;
+        if (tab.dirty) {
+          // A dirty tab never loses text silently: the document opens beside
+          // it as its own tab instead of replacing the typed content.
+          await workspace.openInTab(ref);
+          return;
+        }
+        tab.view.dispatch({
+          changes: { from: 0, to: tab.view.state.doc.length, insert: content },
+        });
+        tab.ref = ref;
+        tab.dirty = false;
+        setActive(tab);
+        notifyTabsChanged();
+        applyViewFor(tab);
+        await renderer.render(content);
+        return;
+      }
+      await workspace.openInTab(ref);
+    },
+
+    async openInTab(ref: DocumentRef): Promise<TabSummary> {
+      if (!storage) throw new Error('no storage attached');
+      const existing = tabs.find((tab) => tab.ref?.id === ref.id);
+      if (existing) {
+        setActive(existing);
+        notifyTabsChanged();
+        applyViewFor(existing);
+        renderActivePreview();
+        return summaryOf(existing, activeId);
+      }
+      const content = await storage.read(ref);
+      const reuse = reusableEmptyTab();
+      if (reuse) {
+        reuse.view.dispatch({
+          changes: { from: 0, to: reuse.view.state.doc.length, insert: content },
+        });
+        reuse.ref = ref;
+        reuse.dirty = false;
+        setActive(reuse);
+        notifyTabsChanged();
+        applyViewFor(reuse);
+        await renderer.render(content);
+        return summaryOf(reuse, activeId);
+      }
+      const tab = makeTab(content, ref);
+      tabs.push(tab);
+      setActive(tab);
+      notifyTabsChanged();
+      applyViewFor(tab);
+      await renderer.render(content);
+      return summaryOf(tab, activeId);
+    },
+
+    async openSnapshot(entry: DocumentRef, content: string): Promise<TabSummary> {
+      const reuse = reusableEmptyTab();
+      let tab: Tab;
+      if (reuse) {
+        reuse.view.dispatch({
+          changes: { from: 0, to: reuse.view.state.doc.length, insert: content },
+        });
+        reuse.title = entry.name;
+        tab = reuse;
+      } else {
+        tab = makeTab(content, undefined);
+        tab.title = entry.name;
+        tabs.push(tab);
+      }
+      tab.ref = undefined;
+      tab.dirty = false;
+      setActive(tab);
+      notifyTabsChanged();
+      applyViewFor(tab);
+      await renderer.render(content);
+      return summaryOf(tab, activeId);
+    },
+
+    newTab(): TabSummary {
+      const tab = makeTab('', undefined);
+      tabs.push(tab);
+      setActive(tab);
+      notifyTabsChanged();
+      applyViewFor(tab);
+      // The shared panes belong to the active tab: re-render the (empty)
+      // document so the old tab's preview and frontmatter panel go with it.
+      renderActivePreview();
+      return summaryOf(tab, activeId);
+    },
+
+    activateTab(id: string): void {
+      const tab = tabById(id);
+      if (!tab || tab.id === activeId) return;
+      setActive(tab);
+      notifyTabsChanged();
+      applyViewFor(tab);
+      renderActivePreview();
+    },
+
+    async closeTab(id: string, opts?: { confirmDirty?: () => Promise<boolean> }): Promise<boolean> {
+      const index = tabs.findIndex((tab) => tab.id === id);
+      if (index === -1) return false;
+      const tab = tabs[index] as Tab;
+      if (tab.dirty && opts?.confirmDirty) {
+        const confirmed = await opts.confirmDirty();
+        if (!confirmed) return false;
+      }
+      if (tab.ref) closedStack.push({ name: tab.ref.name, path: tab.ref.path });
+      tab.unbindScroll();
+      tab.view.destroy();
+      tab.host.remove();
+      tabs.splice(index, 1);
+      if (tab.id === activeId) {
+        activeId = undefined;
+        const neighbour = tabs[index] ?? tabs[tabs.length - 1];
+        setActive(neighbour);
+        if (neighbour) {
+          applyViewFor(neighbour);
+          renderActivePreview();
+        } else {
+          previewPane.innerHTML = '';
+        }
+      }
+      notifyTabsChanged();
+      return true;
+    },
+
+    moveTab(from: number, to: number): void {
+      if (from === to || from < 0 || from >= tabs.length || to < 0 || to >= tabs.length) return;
+      const [moved] = tabs.splice(from, 1);
+      tabs.splice(to, 0, moved as Tab);
+      // DOM order follows tab order; visibility stays with the active tab.
+      for (const tab of tabs) editorPane.append(tab.host);
+      notifyTabsChanged();
+    },
+
+    tabs(): TabSummary[] {
+      return tabs.map((tab) => summaryOf(tab, activeId));
+    },
+
+    tabState(id: string): TabStateSnapshot | undefined {
+      return tabState(tabById(id));
+    },
+
+    placeCursor(id: string, anchor: number): void {
+      placeCursor(tabById(id), anchor);
+    },
+
+    setTabScroll(id: string, scrollTop: number): void {
+      setTabScroll(tabById(id), scrollTop);
+    },
+
+    setSpellcheck(on: boolean): void {
+      editorSpellcheck = on;
+      for (const tab of tabs) tab.view.contentDOM.setAttribute('spellcheck', String(on));
+    },
+
+    dispatchSelectionRange(id: string, length: number): void {
+      dispatchSelectionRange(tabById(id), length);
+    },
+
+    insertGfm(kind: GfmKind): void {
+      insertGfm(activeTab(), kind);
+    },
+
+    scrollToLine(id: string, line: number): void {
+      scrollToLine(tabById(id), line);
+    },
+
+    previewHeadingElements(): HTMLElement[] {
+      return [...previewPane.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')];
+    },
+
+    exportSession(): SessionTab[] {
+      return exportSession(tabs);
+    },
+
+    async restoreSession(entries: SessionTab[]): Promise<void> {
+      if (!storage) throw new Error('no storage attached');
+      await restoreSession(entries, storage, workspace);
+    },
+
+    async reopenClosedTab(): Promise<TabSummary | undefined> {
+      if (!storage) throw new Error('no storage attached');
+      return reopenClosedTab(closedStack.pop(), storage, workspace);
+    },
+
+    onTabsChanged(listener: () => void): () => void {
+      tabListeners.add(listener);
+      return () => tabListeners.delete(listener);
     },
 
     setDocumentText(text: string): void {
-      editorView.dispatch({
-        changes: { from: 0, to: editorView.state.doc.length, insert: text },
+      const tab = activeTab();
+      tab?.view.dispatch({
+        changes: { from: 0, to: tab.view.state.doc.length, insert: text },
       });
     },
 
     async save(): Promise<DocumentRef | undefined> {
-      if (!storage || !current) return undefined;
-      const content = editorView.state.doc.toString();
-      const { ref } = await storage.put({ name: current.name ?? current.id, content });
-      current = ref;
-      dirty = false;
+      const tab = activeTab();
+      if (!storage || !tab?.ref) return undefined;
+      const content = tab.view.state.doc.toString();
+      const { ref } = await storage.put({ name: tab.ref.name ?? tab.ref.id, content });
+      tab.ref = ref;
+      tab.dirty = false;
+      notifyTabsChanged();
       return ref;
     },
 
@@ -178,29 +468,84 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       applyTheme(document, choice, options.prefersDark ?? false);
       // Token colours are rendered into the spans at render time, so the
       // preview must re-render for existing code blocks to switch themes.
-      const source = editorView.state.doc.toString();
-      if (source.length > 0) void renderPreview(source);
+      if (activeDoc().length > 0) void scheduleRendered(activeDoc());
     },
 
     currentRef(): DocumentRef | undefined {
-      return current;
+      return activeTab()?.ref;
     },
 
     isDirty(): boolean {
-      return dirty;
+      return activeTab()?.dirty ?? false;
     },
 
     previewHtml(): string {
-      return previewPane.innerHTML;
+      return renderer.previewHtml();
+    },
+
+    view(): DocumentView {
+      return view;
+    },
+
+    setView(next: DocumentView): void {
+      applyViewTo(next);
+      view = next;
+      const tab = activeTab();
+      if (tab?.ref) viewByDoc.set(tab.ref.id, next);
+    },
+
+    setLiveScope(scope): void {
+      live.setScope(scope, activeTab);
+    },
+
+    editor(): EditorView {
+      const tab = activeTab();
+      if (!tab) throw new Error('no active tab');
+      return tab.view;
+    },
+
+    async exportHtml(): Promise<string> {
+      let css = '';
+      try {
+        const link = document.getElementById('theme-active') as HTMLLinkElement | null;
+        const rules = link?.sheet?.cssRules;
+        if (rules) css = [...rules].map((r) => r.cssText).join('\n');
+      } catch {
+        // Cross-origin or unavailable sheet: export unstyled rather than fail.
+      }
+      const firstHeading = previewPane.querySelector('h1');
+      const frontmatterRows = parseFrontmatter(activeDoc());
+      const title =
+        frontmatterRows?.find((p) => p.key === 'title')?.value ??
+        firstHeading?.textContent ??
+        activeTab()?.ref?.name ??
+        'export';
+      return buildStandaloneHtml(renderer.previewHtml(), css, title);
+    },
+
+    print(): void {
+      window.print();
     },
 
     destroy(): void {
+      renderer.destroy();
       unbindLinks();
-      unbindScroll();
-      editorView.destroy();
+      for (const tab of tabs) {
+        tab.unbindScroll();
+        tab.view.destroy();
+        tab.host.remove();
+      }
+      tabs.length = 0;
+      activeId = undefined;
       container.replaceChildren();
     },
   };
+
+  // setTheme re-renders through the debounce chain like a doc change.
+  function scheduleRendered(source: string): Promise<void> {
+    rendering = rendering.then(() => renderer.render(source)).catch(() => {});
+    return rendering;
+  }
 
   return workspace;
 }

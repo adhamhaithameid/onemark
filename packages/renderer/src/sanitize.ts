@@ -175,6 +175,25 @@ export function createSanitizer(window: DomWindow): Sanitizer {
     if (!allSafe) element.removeAttribute('rel');
   });
 
+  /**
+   * Every surviving `<img>` leaves with `referrerpolicy="no-referrer"`
+   * (TM-003, onemark-5bw.7). The renderer stamps the attribute on images it
+   * emits itself, but raw HTML in the document never passes through that code —
+   * a hostile `<img src="https://evil/p.gif">` would otherwise carry the
+   * reader's Referer to the attacker's log. Attributes set in this hook run
+   * after DOMPurify's attribute pass and are not re-checked, which is why the
+   * value cannot be influenced from the document: `referrerpolicy` is not in
+   * `ALLOWED_ATTR`, so any supplied value is stripped first and this hook then
+   * writes the one fixed value.
+   */
+  purify.addHook('afterSanitizeAttributes', (node) => {
+    const element = node as unknown as Element;
+    if (typeof element.getAttribute !== 'function') return;
+    if (element.tagName?.toLowerCase?.() === 'img') {
+      element.setAttribute('referrerpolicy', 'no-referrer');
+    }
+  });
+
   return {
     sanitize(html: string): string {
       // Fail closed: DOMPurify silently returns its input when the DOM lacks

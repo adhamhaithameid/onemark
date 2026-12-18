@@ -19,7 +19,7 @@
  * | `.` and `..`          | rejected                                        |
  * | NUL                   | rejected                                        |
  * | drive letter `^[A-Za-z]:` | rejected                                    |
- * | reserved device names | CON PRN AUX NUL COM1-9 LPT1-9, case-insensitive, also before an extension (`CON.md`, `NUL.txt.md`) |
+ * | reserved device names | CON PRN AUX NUL COM0-9 LPT0-9, case-insensitive, also before an extension (`CON.md`, `NUL.txt.md`) |
  * | trailing `.` or space | rejected (Windows silently strips them — the stored name would differ from the caller's name; we fail closed instead of silently renaming) |
  * | length                | at most 255 UTF-8 bytes, measured on the NFC form |
  *
@@ -31,11 +31,14 @@
 
 const MAX_NAME_BYTES = 255;
 
-/** Windows reserved device names (onemark-g61.8: COM1-9, LPT1-9). */
+/**
+ * Windows reserved device names (onemark-g61.8: COM1-9, LPT1-9; onemark-72w:
+ * COM0/LPT0 — Windows 11 reserves the zero suffixes as well).
+ */
 const RESERVED_DEVICE_NAMES: ReadonlySet<string> = new Set([
   'con', 'prn', 'aux', 'nul',
-  'com1', 'com2', 'com3', 'com4', 'com5', 'com6', 'com7', 'com8', 'com9',
-  'lpt1', 'lpt2', 'lpt3', 'lpt4', 'lpt5', 'lpt6', 'lpt7', 'lpt8', 'lpt9',
+  'com0', 'com1', 'com2', 'com3', 'com4', 'com5', 'com6', 'com7', 'com8', 'com9',
+  'lpt0', 'lpt1', 'lpt2', 'lpt3', 'lpt4', 'lpt5', 'lpt6', 'lpt7', 'lpt8', 'lpt9',
 ]);
 
 const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
