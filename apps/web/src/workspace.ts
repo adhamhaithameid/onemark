@@ -30,6 +30,16 @@ import {
   createFrontmatterController,
   frontmatterPanelAnchor,
 } from './workspace/frontmatter-panel.js';
+import {
+  dispatchSelectionRange,
+  insertGfm,
+  placeCursor,
+  scrollToLine,
+  setTabScroll,
+  tabState,
+  type GfmKind,
+} from './workspace/tab-commands.js';
+import { exportSession, reopenClosedTab, restoreSession } from './workspace/session.js';
 import type {
   DocumentView,
   SessionTab,
@@ -368,22 +378,15 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     },
 
     tabState(id: string): TabStateSnapshot | undefined {
-      const tab = tabById(id);
-      if (!tab) return undefined;
-      return {
-        text: tab.view.state.doc.toString(),
-        selectionAnchor: tab.view.state.selection.main.anchor,
-        scrollTop: tab.view.scrollDOM.scrollTop,
-      };
+      return tabState(tabById(id));
     },
 
     placeCursor(id: string, anchor: number): void {
-      tabById(id)?.view.dispatch({ selection: { anchor } });
+      placeCursor(tabById(id), anchor);
     },
 
     setTabScroll(id: string, scrollTop: number): void {
-      const tab = tabById(id);
-      if (tab) tab.view.scrollDOM.scrollTop = scrollTop;
+      setTabScroll(tabById(id), scrollTop);
     },
 
     setSpellcheck(on: boolean): void {
@@ -392,50 +395,15 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     },
 
     dispatchSelectionRange(id: string, length: number): void {
-      const tab = tabById(id);
-      if (!tab) return;
-      const anchor = tab.view.state.selection.main.anchor;
-      tab.view.dispatch({ selection: { head: anchor + length, anchor } });
+      dispatchSelectionRange(tabById(id), length);
     },
 
-    insertGfm(kind): void {
-      const tab = activeTab();
-      if (!tab) return;
-      const state = tab.view.state;
-      const range = state.selection.main;
-      const inline: Record<string, [string, string]> = {
-        bold: ['**', '**'],
-        italic: ['_', '_'],
-        code: ['`', '`'],
-      };
-      if (kind in inline) {
-        const [before, after] = inline[kind]!;
-        const selected = state.sliceDoc(range.from, range.to);
-        tab.view.dispatch({
-          changes: { from: range.from, to: range.to, insert: `${before}${selected}${after}` },
-          selection: { head: range.from + before.length + selected.length + after.length, anchor: range.from + before.length },
-        });
-        return;
-      }
-      // Block kinds prefix the line under the cursor (idempotent enough for
-      // v1: the bar is a shortcut, not an editor command suite).
-      const line = state.doc.lineAt(range.head);
-      const prefix = kind === 'heading' ? '## ' : kind === 'list' ? '- ' : '> ';
-      tab.view.dispatch({
-        changes: { from: line.from, to: line.from, insert: prefix },
-        selection: { anchor: range.head + prefix.length },
-      });
+    insertGfm(kind: GfmKind): void {
+      insertGfm(activeTab(), kind);
     },
 
     scrollToLine(id: string, line: number): void {
-      const tab = tabById(id);
-      if (!tab) return;
-      const doc = tab.view.state.doc;
-      const target = doc.line(Math.max(1, Math.min(line, doc.lines)));
-      tab.view.dispatch({
-        selection: { anchor: target.from },
-        effects: EditorView.scrollIntoView(target.from, { y: 'center' }),
-      });
+      scrollToLine(tabById(id), line);
     },
 
     previewHeadingElements(): HTMLElement[] {
@@ -443,36 +411,17 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     },
 
     exportSession(): SessionTab[] {
-      return tabs
-        .filter((tab) => tab.ref)
-        .map((tab) => ({ name: tab.ref?.name ?? '', path: tab.ref?.path ?? '' }));
+      return exportSession(tabs);
     },
 
     async restoreSession(entries: SessionTab[]): Promise<void> {
       if (!storage) throw new Error('no storage attached');
-      const all = await storage.list();
-      let first = true;
-      for (const entry of entries) {
-        const ref =
-          all.find((doc) => doc.path === entry.path) ?? all.find((doc) => doc.name === entry.name);
-        if (!ref) continue;
-        const summary = await workspace.openInTab(ref);
-        if (first) {
-          workspace.activateTab(summary.id);
-          first = false;
-        }
-      }
+      await restoreSession(entries, storage, workspace);
     },
 
     async reopenClosedTab(): Promise<TabSummary | undefined> {
       if (!storage) throw new Error('no storage attached');
-      const entry = closedStack.pop();
-      if (!entry) return undefined;
-      const all = await storage.list();
-      const ref =
-        all.find((doc) => doc.path === entry.path) ?? all.find((doc) => doc.name === entry.name);
-      if (!ref) return undefined;
-      return workspace.openInTab(ref);
+      return reopenClosedTab(closedStack.pop(), storage, workspace);
     },
 
     onTabsChanged(listener: () => void): () => void {
