@@ -67,6 +67,9 @@ async function pickStorage(): Promise<{
     const adapter = await createDesktopAdapter();
     const { TauriFolderTree } = await import('./tauri-folder-tree.js');
     desktop = new TauriFolderTree(adapter);
+    // The remembered folder reopens at boot ("Call once at boot"), so the
+    // library and the Notes tree are there without a re-pick (onemark-g61.9).
+    await desktop.restore();
     inner = desktop;
     journal = createAppDataJournal();
   } else {
@@ -155,8 +158,13 @@ async function boot(): Promise<void> {
 
   if (openFolderButton instanceof HTMLButtonElement) {
     openFolderButton.hidden = !storage.capabilities.canOpenFolder;
-    openFolderButton.addEventListener('click', () => {
-      void desktop?.openFolder();
+    openFolderButton.addEventListener('click', async () => {
+      if (!desktop) return;
+      const opened = await desktop.openFolder();
+      if (!opened) return;
+      await notesHandle?.refreshLibrary();
+      // The Notes tree reads the folder through the same provider.
+      if (mode === 'notes') notesHandle?.mountTree(desktop);
     });
   }
 
@@ -365,6 +373,9 @@ async function boot(): Promise<void> {
         onSwitchMode: () => void setMode('viewer', { persist: true }),
         onSettingsChange: () => applySettings(loadSettings(kv)),
       });
+      // The desktop tree is the restored or picked folder (onemark-g61.9);
+      // web mounts a tree only through the Workspaces section.
+      if (IN_TAURI && desktop?.currentRoot()) notesHandle.mountTree(desktop);
     }
   }
 

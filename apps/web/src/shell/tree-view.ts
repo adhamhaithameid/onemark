@@ -207,32 +207,38 @@ export function createTreeView(options: TreeViewOptions): TreeViewHandle {
         disabled: entry === undefined,
         run: () => void mutate(() => tree.duplicatePath(entry!.path)),
       },
-      {
-        id: 'pin',
-        label: isPinned ? 'Unpin' : 'Pin',
-        disabled: entry?.kind !== 'file',
-        run: () => {
-          if (!entry || entry.kind !== 'file') return;
-          void mutate(() =>
-            withLibrary((store, workspace) =>
-              isPinned ? store.unpin(workspace, entry.path) : store.pin(workspace, entry.path),
-            ),
-          );
-        },
-      },
-      {
-        id: 'favourite',
-        label: isFav ? 'Remove from favourites' : 'Add to favourites',
-        disabled: entry?.kind !== 'file',
-        run: () => {
-          if (!entry || entry.kind !== 'file') return;
-          void mutate(() =>
-            withLibrary((store, workspace) =>
-              isFav ? store.removeFavourite(workspace, entry.path) : store.addFavourite(workspace, entry.path),
-            ),
-          );
-        },
-      },
+      // Marker actions exist only where the store exists: without a
+      // library they would be silent no-ops (the desktop until its store).
+      ...(options.library
+        ? [
+            {
+              id: 'pin',
+              label: isPinned ? 'Unpin' : 'Pin',
+              disabled: entry?.kind !== 'file',
+              run: () => {
+                if (!entry || entry.kind !== 'file') return;
+                void mutate(() =>
+                  withLibrary((store, workspace) =>
+                    isPinned ? store.unpin(workspace, entry.path) : store.pin(workspace, entry.path),
+                  ),
+                );
+              },
+            },
+            {
+              id: 'favourite',
+              label: isFav ? 'Remove from favourites' : 'Add to favourites',
+              disabled: entry?.kind !== 'file',
+              run: () => {
+                if (!entry || entry.kind !== 'file') return;
+                void mutate(() =>
+                  withLibrary((store, workspace) =>
+                    isFav ? store.removeFavourite(workspace, entry.path) : store.addFavourite(workspace, entry.path),
+                  ),
+                );
+              },
+            },
+          ]
+        : []),
       {
         id: 'delete',
         label: 'Delete',
