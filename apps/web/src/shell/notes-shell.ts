@@ -15,7 +15,8 @@ import { GFM_OPTIONS, walk, type MarkdownEngine, type MarkdownNode } from '@onem
 import { loadSettings, saveSettings, type Settings } from './settings.js';
 import { createTreeView, type TreeViewHandle } from './tree-view.js';
 import type { TreeStorageProvider } from './tree-types.js';
-import type { DocumentRef, StorageProvider } from '@onemark/storage';
+import type { DocumentRef, StorageProvider, WorkspaceStore, OpfsDirectoryHandle } from '@onemark/storage';
+import { createWorkspacesSection } from './workspaces.js';
 import type { SessionTab, Workspace } from '../workspace.js';
 
 export const NOTES_SESSION_KEY = 'onemark.notes.session';
@@ -64,6 +65,13 @@ export interface NotesShellOptions {
    * list; opening a file goes through the same workspace tabs.
    */
   tree?: TreeStorageProvider;
+  /**
+   * Workspaces (PRD v2 Library must #1, onemark-mw1): the persisted
+   * workspace list plus the OPFS app tree its folders live in. Renders the
+   * Workspaces section in the sidebar; attaching a workspace swaps the
+   * sidebar tree to its provider.
+   */
+  workspaces?: { store: WorkspaceStore; opfsRoot: OpfsDirectoryHandle };
   /** Fired after tree mutations so the entry can refresh its own views. */
   onChanged?: () => void;
 }
@@ -121,25 +129,43 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
   sidebar.append(list, empty);
   root.append(sidebar);
 
-  // ── Folder tree (onemark-4mr.2): rendered when the caller attaches a
-  //    TreeStorageProvider (the v2 contract; the local fake stands in until
-  //    the storage-v2 merge). The flat list stays for plain providers. ─────
+  // ── Workspaces (PRD v2 Library must #1, onemark-mw1): named folders in
+  //    the app tree, listed above the tree, restored from the store at
+  //    mount. Attaching one swaps the sidebar tree to its provider. ──────
+  if (options.workspaces) {
+    const section = createWorkspacesSection({
+      store: options.workspaces.store,
+      opfsRoot: options.workspaces.opfsRoot,
+      onAttach: (storage) => mountTree(storage),
+    });
+    section.el.classList.add('om-workspaces-in-sidebar');
+    sidebar.insertBefore(section.el, list);
+  }
+
+  // ── Folder tree (onemark-4mr.2): rendered when a TreeStorageProvider is
+  //    mounted (initial option or a workspace attach). The flat list stays
+  //    for plain providers. ─────────────────────────────────────────────
   let treeHandle: TreeViewHandle | undefined;
-  if (options.tree) {
+  function mountTree(tree: TreeStorageProvider): void {
     list.hidden = true;
     empty.hidden = true;
-    const treeContainer = document.createElement('div');
-    treeContainer.className = 'om-tree-container';
-    sidebar.append(treeContainer);
+    let treeContainer = sidebar.querySelector<HTMLElement>('.om-tree-container');
+    if (!treeContainer) {
+      treeContainer = document.createElement('div');
+      treeContainer.className = 'om-tree-container';
+      sidebar.append(treeContainer);
+    }
+    treeHandle?.destroy();
+    treeContainer.replaceChildren();
     treeHandle = createTreeView({
-      tree: options.tree,
+      tree,
       kv,
       container: treeContainer,
       onOpen: (entry) => {
         // Pre-merge (g61.4): the tree provider owns reads, so the tab opens
         // as a snapshot; save-back lands with the real provider.
-        void options
-          .tree!.read(entry)
+        void tree
+          .read(entry)
           .then((content) => workspace.openSnapshot({ ...entry, id: entry.path }, content))
           .then(() => options.onChanged?.());
       },
@@ -149,6 +175,9 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
       },
     });
     void treeHandle.refresh();
+  }
+  if (options.tree) {
+    mountTree(options.tree);
   }
 
   // ── Outline (onemark-4mr.6): AST headings of the active tab. Clicking an

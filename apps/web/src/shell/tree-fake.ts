@@ -7,7 +7,7 @@
  * move into own descendant).
  */
 
-import type { TreeEntry, TreeStorageProvider } from './tree-types.js';
+import type { DocumentRef, TreeEntry, TreeStorageProvider } from './tree-types.js';
 
 interface Node {
   kind: 'file' | 'folder';
@@ -199,18 +199,39 @@ export class MemoryTreeStorage implements TreeStorageProvider {
     parent.folder.children.delete(parent.name);
   }
 
-  // v1 surface: a flat list over the files, newest first (opens from the tree
-  // and the quick-open palette share it).
-  async list(): Promise<TreeEntry[]> {
+  // v1 surface: a flat list over the files, newest first (the shell's flat
+  // library list uses it through the StorageProvider base).
+  readonly id = 'memory' as const;
+
+  async list(): Promise<DocumentRef[]> {
     const tree = await this.listTree();
     return tree
       .filter((entry) => entry.kind === 'file')
-      .sort((a, b) => b.modifiedAt - a.modifiedAt);
+      .sort((a, b) => b.modifiedAt - a.modifiedAt)
+      .map((entry) => ({ ...entry, id: entry.path }));
   }
 
-  async read(ref: { path: string }): Promise<string> {
+  async read(ref: DocumentRef): Promise<string> {
     const node = this.nodeAt(ref.path);
     if (!node || node.kind !== 'file') throw new Error(`unknown document: ${ref.path}`);
     return node.content;
+  }
+
+  /** v1 surface: create at the root or overwrite an existing root file. */
+  async put(input: { name: string; content: string }): Promise<{ ref: DocumentRef }> {
+    const path = input.name;
+    try {
+      await this.stat(path);
+      // Exists: overwrite by recreate (the fake has no in-place writer).
+      await this.deleteToTrash(path);
+    } catch {
+      // Unknown path: fall through to create.
+    }
+    const entry = await this.createFile(path, input.content);
+    return { ref: { ...entry, id: entry.path } };
+  }
+
+  async remove(ref: DocumentRef): Promise<void> {
+    await this.deleteToTrash(ref.path);
   }
 }

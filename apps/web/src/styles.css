@@ -881,3 +881,36 @@ body[data-editor-width='comfortable'] .onemark-preview-pane > * {
     transition: none;
   }
 }
+
+/* ── Workspaces (PRD v2 Library must #1, onemark-mw1): named OPFS folders
+   in the sidebar, above the tree. ────────────────────────────────────── */
+.om-workspaces { padding: var(--om-space-2) var(--om-space-2) var(--om-space-1); border-bottom: 1px solid var(--om-border); }
+.om-workspaces-head { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--om-space-1); }
+.om-workspaces-title { font-size: var(--om-font-size-base); font-weight: 600; color: var(--om-text); }
+.om-workspaces-list { list-style: none; margin: var(--om-space-1) 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.om-workspace-row { display: flex; align-items: center; gap: var(--om-space-1); }
+.om-workspace-open {
+  flex: 1; min-height: 32px; text-align: left;
+  border: none; background: transparent; color: inherit;
+  font: inherit; font-size: 13px; cursor: pointer; border-radius: 6px;
+  padding: 0 var(--om-space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.om-workspace-open:hover { background: var(--om-surface-hover, var(--om-border)); }
+.om-workspace-forget {
+  flex: none; width: 24px; height: 24px;
+  border: none; background: transparent; color: var(--om-text-muted, var(--om-text-secondary, inherit));
+  font: inherit; cursor: pointer; border-radius: 6px;
+}
+.om-workspace-forget:hover { background: var(--om-surface-hover, var(--om-border)); }
+.om-workspaces-add { display: flex; gap: var(--om-space-1); padding: var(--om-space-1); }
+.om-workspaces-add input {
+  flex: 1; min-width: 0; min-height: 32px;
+  border: 1px solid var(--om-border); border-radius: 6px;
+  background: transparent; color: inherit; font: inherit; font-size: 13px; padding: 0 var(--om-space-2);
+}
+.om-workspaces-add button {
+  min-height: 32px; padding: 0 var(--om-space-2);
+  border: 1px solid var(--om-border); border-radius: 6px;
+  background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.om-workspaces-add button:hover { border-color: var(--om-accent); }
