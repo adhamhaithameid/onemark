@@ -43,3 +43,45 @@ export function createExternalChangeHandler(deps: ExternalChangeHandlerDependenc
     if (await deps.askReload(ref)) await tab.reload();
   };
 }
+
+/** The slice of the workspace the bridge needs (tests drive a fake). */
+export interface WorkspaceForWatch {
+  tabs(): ReadonlyArray<{ id: string; refId?: string; dirty: boolean; title: string }>;
+  tabState(id: string): { text: string } | undefined;
+  openDocument(ref: DocumentRef): Promise<void>;
+}
+
+/**
+ * Builds the handler's dependencies over the workspace (onemark-g61.11):
+ * the tab lookup by ref id, the live dirty flag, and the reload through
+ * `openDocument`, which replaces the document of a single-tab workspace and
+ * activates and reloads it in a multi-tab one.
+ */
+export function createWorkspaceBridge(
+  workspace: WorkspaceForWatch,
+  readByPath: (path: string) => Promise<string>,
+): ExternalChangeHandlerDependencies {
+  return {
+    read: (ref) => readByPath(ref.path),
+    tabFor: (ref) => {
+      const summary = workspace.tabs().find((tab) => tab.refId === ref.id);
+      if (!summary) return undefined;
+      const fullRef: DocumentRef = {
+        id: ref.id,
+        name: summary.title,
+        path: summary.refId ?? ref.id,
+        size: 0,
+        modifiedAt: 0,
+      };
+      return {
+        text: () => workspace.tabState(summary.id)?.text ?? '',
+        dirty: () => workspace.tabs().some((tab) => tab.id === summary.id && tab.dirty),
+        reload: () => workspace.openDocument(fullRef),
+      };
+    },
+    askReload: (ref) =>
+      Promise.resolve(
+        window.confirm(`"${ref.name}" changed on disk. Reload it and lose your local changes?`),
+      ),
+  };
+}

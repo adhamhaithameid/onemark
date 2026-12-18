@@ -7,7 +7,7 @@ import { AtomicStorageProvider, IdbLibraryStore, IdbWorkspaceStore, MemoryJourna
 
 import { applyTheme, onSystemThemeChange, type ThemeChoice } from './theme.js';
 import { createWorkspace } from './workspace.js';
-import { createExternalChangeHandler } from './external-change.js';
+import { createExternalChangeHandler, createWorkspaceBridge } from './external-change.js';
 import { startWorkerEngine, type WorkerEngine } from './worker-engine.js';
 import { createAppDataJournal, createDesktopAdapter } from './tauri-folder-tree-adapter.js';
 import type { TauriFolderTree } from './tauri-folder-tree.js';
@@ -142,29 +142,6 @@ async function boot(): Promise<void> {
   const openFolderButton = document.getElementById('open-folder-button');
   let unwatchExternal: (() => void) | undefined;
 
-  // The external-change rule (onemark-g61.11, PRD v2 Writing): equal text is
-  // our own autosave write — no reload, no prompt; a clean tab reloads, a
-  // dirty tab asks. The watch surface is desktop-only and lives on the
-  // wrapped provider; WatchCore (g61.9) coalesces bursts.
-  const onChangedExternal = createExternalChangeHandler({
-    read: async (ref) => {
-      if (!desktop) throw new Error('no desktop provider');
-      return desktop.read({ id: ref.path, name: ref.path.split('/').pop() ?? ref.path, path: ref.path, size: 0, modifiedAt: 0 });
-    },
-    tabFor: (ref) => {
-      const summary = workspace.tabs().find((tab) => tab.refId === ref.id);
-      if (!summary) return undefined;
-      const fullRef = { id: ref.id, name: summary.title, path: summary.refId ?? ref.id, size: 0, modifiedAt: 0 };
-      return {
-        text: () => workspace.tabState(summary.id)?.text ?? '',
-        dirty: () => workspace.tabs().some((tab) => tab.id === summary.id && tab.dirty),
-        reload: () => workspace.openDocument(fullRef),
-      };
-    },
-    askReload: async (ref) =>
-      window.confirm(`"${ref.name}" changed on disk. Reload it and lose your local changes?`),
-  });
-
   /** Arms the per-document watch (one at a time; the last opened document wins). */
   let watchToken = 0;
   function armWatch(ref: import('@onemark/storage').DocumentRef): void {
@@ -231,6 +208,23 @@ async function boot(): Promise<void> {
     editing: true,
     ...(assets ? { assets } : {}),
   });
+  // The external-change rule (onemark-g61.11, PRD v2 Writing): equal text is
+  // our own autosave write — no reload, no prompt; a clean tab reloads, a
+  // dirty tab asks. The watch surface is desktop-only and lives on the
+  // wrapped provider; WatchCore (g61.9) coalesces bursts.
+  const onChangedExternal = createExternalChangeHandler(
+    createWorkspaceBridge(workspace, async (path) => {
+      if (!desktop) throw new Error('no desktop provider');
+      return desktop.read({
+        id: path,
+        name: path.split('/').pop() ?? path,
+        path,
+        size: 0,
+        modifiedAt: 0,
+      });
+    }),
+  );
+
 
   // View switcher (onemark-76u.2): Read / Source / Split / Live, remembered
   // per document inside the workspace. The switch keeps the cursor and the
