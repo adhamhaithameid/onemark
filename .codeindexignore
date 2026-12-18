@@ -1,0 +1,32 @@
+# .codeindexignore — codebase-index's own ignore file (highest specificity).
+# Keeps the index focused on the application code, not vendored, generated
+# or tooling noise. Adapted from the sis-backend / academic-advisor pattern.
+
+# ── Dependencies ─────────────────────────────────────────────────────
+node_modules/
+vendor/
+
+# ── Build and bundler output ─────────────────────────────────────────
+dist/
+build/
+coverage/
+.next/
+out/
+
+# ── Generated artefacts ──────────────────────────────────────────────
+# The WASM bindings are produced by scripts/build-wasm.sh from crates/.
+packages/engine/wasm/
+target/
+
+# ── Data that is not code ────────────────────────────────────────────
+# The frozen golden corpus (74 real documents) is test data, not source.
+fidelity/golden/
+# The knowledge graph and floorplan builds are artefacts.
+graphify-out/
+floorplan/.cache/
+
+# ── Local tool state ─────────────────────────────────────────────────
+.beads/
+.beads.gate.lock
+.worktrees/
+design/prototypes/
