@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   AtomicStorageProvider,
-  AutosaveController,
   MemoryJournalStore,
   MemoryStorage,
   TEMP_SUFFIX,
@@ -267,78 +266,7 @@ describe('AtomicStorageProvider', () => {
   });
 });
 
-describe('AutosaveController', () => {
-  it('debounces schedules and saves the latest content once', async () => {
-    vi.useFakeTimers();
-    try {
-      const saved: string[] = [];
-      const controller = new AutosaveController({
-        write: async (content) => {
-          saved.push(content);
-        },
-        intervalMs: 1000,
-      });
-      controller.schedule('v1');
-      controller.schedule('v2');
-      controller.schedule('v3');
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(saved).toEqual(['v3']); // trailing edge, latest wins
-      controller.dispose();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('does not schedule after dispose', async () => {
-    vi.useFakeTimers();
-    try {
-      const saved: string[] = [];
-      const controller = new AutosaveController({
-        write: async (content) => {
-          saved.push(content);
-        },
-        intervalMs: 1000,
-      });
-      controller.dispose();
-      controller.schedule('late');
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(saved).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('saveNow writes immediately; a failure reaches onError instead of throwing out of schedule', async () => {
-    vi.useFakeTimers();
-    try {
-      const errors: string[] = [];
-      const controller = new AutosaveController({
-        write: async (content) => {
-          if (content === 'boom') throw new Error('disk full');
-        },
-        onError: (error) => errors.push((error as Error).message),
-        intervalMs: 1000,
-      });
-      await controller.saveNow('fine');
-      controller.schedule('boom');
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(errors).toEqual(['disk full']);
-      controller.dispose();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('saveNow rejects when the caller awaits it directly', async () => {
-    const controller = new AutosaveController({
-      write: async () => {
-        throw new Error('disk full');
-      },
-    });
-    await expect(controller.saveNow('x')).rejects.toThrow('disk full');
-    controller.dispose();
-  });
-});
+// AutosaveController has its own suite: autosave.test.ts.
 
 describe('resolveConflict', () => {
   it('reloads a clean tab and prompts on a dirty one', () => {
