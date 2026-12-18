@@ -7,6 +7,7 @@ import { AtomicStorageProvider, IdbLibraryStore, IdbWorkspaceStore, MemoryJourna
 
 import { applyTheme, onSystemThemeChange, type ThemeChoice } from './theme.js';
 import { createWorkspace } from './workspace.js';
+import { createExternalChangeHandler } from './external-change.js';
 import { startWorkerEngine, type WorkerEngine } from './worker-engine.js';
 import { createAppDataJournal, createDesktopAdapter } from './tauri-folder-tree-adapter.js';
 import type { TauriFolderTree } from './tauri-folder-tree.js';
@@ -141,19 +142,41 @@ async function boot(): Promise<void> {
   const openFolderButton = document.getElementById('open-folder-button');
   let unwatchExternal: (() => void) | undefined;
 
-  async function openAndWatch(ref: import('@onemark/storage').DocumentRef): Promise<void> {
-    // Re-arm the watcher per document (task 2.6): external changes (e.g. a
-    // git pull in another terminal) reload the doc when there are no local
-    // edits to lose.
+  // The external-change rule (onemark-g61.11, PRD v2 Writing): equal text is
+  // our own autosave write — no reload, no prompt; a clean tab reloads, a
+  // dirty tab asks. The watch surface is desktop-only and lives on the
+  // wrapped provider; WatchCore (g61.9) coalesces bursts.
+  const onChangedExternal = createExternalChangeHandler({
+    read: async (ref) => {
+      if (!desktop) throw new Error('no desktop provider');
+      return desktop.read({ id: ref.path, name: ref.path.split('/').pop() ?? ref.path, path: ref.path, size: 0, modifiedAt: 0 });
+    },
+    tabFor: (ref) => {
+      const summary = workspace.tabs().find((tab) => tab.refId === ref.id);
+      if (!summary) return undefined;
+      const fullRef = { id: ref.id, name: summary.title, path: summary.refId ?? ref.id, size: 0, modifiedAt: 0 };
+      return {
+        text: () => workspace.tabState(summary.id)?.text ?? '',
+        dirty: () => workspace.tabs().some((tab) => tab.id === summary.id && tab.dirty),
+        reload: () => workspace.openDocument(fullRef),
+      };
+    },
+    askReload: async (ref) =>
+      window.confirm(`"${ref.name}" changed on disk. Reload it and lose your local changes?`),
+  });
+
+  /** Arms the per-document watch (one at a time; the last opened document wins). */
+  function armWatch(ref: import('@onemark/storage').DocumentRef): void {
     unwatchExternal?.();
-    await workspace.openDocument(ref);
-    // The watch surface is desktop-only and lives on the wrapped provider,
-    // not on the atomic v1 wrapper. WatchCore (g61.9) coalesces bursts.
+    unwatchExternal = undefined;
     if (desktop?.capabilities.canWatch) {
-      unwatchExternal = await desktop.watch(ref, () => {
-        if (!workspace.isDirty()) void workspace.openDocument(ref);
-      });
+      void desktop.watch(ref, () => void onChangedExternal(ref));
     }
+  }
+
+  async function openAndWatch(ref: import('@onemark/storage').DocumentRef): Promise<void> {
+    await workspace.openDocument(ref);
+    armWatch(ref);
   }
 
   if (openFolderButton instanceof HTMLButtonElement) {
@@ -367,6 +390,10 @@ async function boot(): Promise<void> {
         // Phase 1.4 (onemark-g61.10): favourites, pins and recents in app
         // data; the sections and the tree pin order read from here.
         ...(libraryStore ? { library: libraryStore } : {}),
+        // Phase 2.3 (onemark-g61.11): the desktop tree serves real
+        // documents; every open arms its external-change watch.
+        ...(IN_TAURI ? { realTreeOpens: true } : {}),
+        ...(IN_TAURI ? { onDocumentOpen: (ref: import('@onemark/storage').DocumentRef) => armWatch(ref) } : {}),
         // onemark-4mr.4: every toolbar action is reachable by palette
         // (Cmd/Ctrl+Shift+P). The shell adds its own mode-switch command.
         commands: paletteCommands(),

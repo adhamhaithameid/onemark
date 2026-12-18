@@ -101,6 +101,8 @@ export interface TabSummary {
   dirty: boolean;
   saveState: SaveState;
   active: boolean;
+  /** The document id when the tab holds a real document (the watch seam, onemark-g61.11). */
+  refId?: string;
 }
 
 /** One entry of a persisted tab session (onemark-4mr.3 restore). */

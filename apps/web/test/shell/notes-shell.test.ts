@@ -41,7 +41,13 @@ function memoryKV(): KV {
 async function makeShell(
   storage: StorageProvider = new MemoryStorage(),
   kv = memoryKV(),
-  opts?: { storageDegraded?: boolean; autosave?: { intervalMs: number } },
+  opts?: {
+    storageDegraded?: boolean;
+    autosave?: { intervalMs: number };
+    realTreeOpens?: boolean;
+    onDocumentOpen?: (ref: { id: string; name: string; path: string }) => void;
+    tree?: MemoryTreeStorage;
+  },
 ) {
   document.body.replaceChildren();
   const container = document.createElement('div');
@@ -65,6 +71,9 @@ async function makeShell(
     engine,
     outlineDebounceMs: 0,
     ...(opts?.storageDegraded === undefined ? {} : { storageDegraded: opts.storageDegraded }),
+    ...(opts?.realTreeOpens ? { realTreeOpens: opts.realTreeOpens } : {}),
+    ...(opts?.onDocumentOpen ? { onDocumentOpen: opts.onDocumentOpen } : {}),
+    ...(opts?.tree ? { tree: opts.tree } : {}),
   });
   return { ws, storage, kv, handle, onSwitchMode, root };
 }
@@ -72,6 +81,43 @@ async function makeShell(
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
 
 describe('notes shell (onemark-4mr.9/4mr.1)', () => {
+  it('opens a tree file as a real document when the provider serves them', async () => {
+    // The desktop flow (onemark-g61.11): a real open gives the tab its ref,
+    // so save-back works and the entry can arm the external-change watch.
+    const opened: Array<{ id: string; name: string; path: string }> = [];
+    // The desktop shape: the tree provider IS the storage.
+    const tree = new MemoryTreeStorage();
+    await tree.createFile('real.md', '# real\n');
+    const { ws, handle } = await makeShell(tree, memoryKV(), {
+      realTreeOpens: true,
+      tree,
+      onDocumentOpen: (ref) => opened.push(ref),
+    });
+    await settle();
+    (document.querySelector('.om-tree-item[data-path="real.md"]') as HTMLElement).click();
+    await settle();
+    await settle();
+    const summary = ws.tabs().find((tab) => tab.title === 'real.md');
+    expect(summary?.refId).toBe('real.md');
+    expect(opened.map((ref) => [ref.id, ref.name, ref.path])).toEqual([['real.md', 'real.md', 'real.md']]);
+    handle.destroy();
+    ws.destroy();
+  });
+
+  it('opens a tree file as a display-only snapshot without the flag', async () => {
+    const tree = new MemoryTreeStorage();
+    await tree.createFile('view.md', '# view\n');
+    const { ws, handle } = await makeShell(new MemoryStorage(), memoryKV(), { tree });
+    await settle();
+    (document.querySelector('.om-tree-item[data-path="view.md"]') as HTMLElement).click();
+    await settle();
+    await settle();
+    const summary = ws.tabs().find((tab) => tab.title === 'view.md');
+    expect(summary?.refId).toBeUndefined();
+    handle.destroy();
+    ws.destroy();
+  });
+
   it('mounts a folder tree after the shell exists, and replaces it on a second mount', async () => {
     // The desktop flow (onemark-g61.9): the folder opens after the shell is
     // up (openFolder), so the handle must accept a tree provider later.
