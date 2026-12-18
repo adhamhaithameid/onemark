@@ -3,25 +3,16 @@
  * Folder tree (onemark-4mr.2): the MemoryTreeStorage adapter honours the
  * g61.1 contract shapes; the component is virtualised, fully keyboard
  * operable (roving tabindex, type-ahead, F2 rename, Delete, context menu),
- * supports drag-to-move and favourites.
+ * supports drag-to-move, favourites and pins (onemark-g61.10).
  */
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { InMemoryLibraryStore } from '@onemark/storage';
 import { MemoryTreeStorage } from '../../src/shell/tree-fake.js';
-import { flattenRows, visibleWindow, FAVOURITES_KEY, type TreeRow } from '../../src/shell/tree-view.js';
+import { flattenRows, visibleWindow, type TreeRow } from '../../src/shell/tree-view.js';
 import { createTreeView, type TreeViewHandle } from '../../src/shell/tree-view.js';
-import type { KV, } from '../../src/shell/mode.js';
 import type { TreeEntry, TreeStorageProvider } from '../../src/shell/tree-types.js';
-
-function memoryKV(): KV {
-  const map = new Map<string, string>();
-  return {
-    getItem: (key) => map.get(key) ?? null,
-    setItem: (key, value) => void map.set(key, value),
-    removeItem: (key) => void map.delete(key),
-  };
-}
 
 describe('tree storage adapter (onemark-4mr.2 local fake)', () => {
   it('lists depth-first, folders before files, name order', async () => {
@@ -121,7 +112,6 @@ describe('flatten + windowing math (onemark-4mr.2)', () => {
 
 describe('tree view component (onemark-4mr.2)', () => {
   let tree: MemoryTreeStorage;
-  let kv: KV;
   let container: HTMLElement;
   let handle: TreeViewHandle;
   const opened: string[] = [];
@@ -137,20 +127,23 @@ describe('tree view component (onemark-4mr.2)', () => {
     } as unknown as DataTransfer;
   }
 
-  async function mount(seed?: (t: MemoryTreeStorage) => Promise<void>): Promise<void> {
+  async function mount(
+    seed?: (t: MemoryTreeStorage) => Promise<void>,
+    library?: { store: InMemoryLibraryStore; workspaceId(): string },
+  ): Promise<InMemoryLibraryStore | undefined> {
     document.body.replaceChildren();
     tree = new MemoryTreeStorage();
     if (seed) await seed(tree);
     container = document.createElement('div');
     document.body.append(container);
-    kv = memoryKV();
     handle = createTreeView({
       tree,
-      kv,
       container,
+      ...(library ? { library } : {}),
       onOpen: (entry) => opened.push(entry.path),
     });
     await handle.refresh();
+    return library?.store;
   }
 
   function rowButton(path: string | undefined, index?: number): HTMLButtonElement {
@@ -269,24 +262,43 @@ describe('tree view component (onemark-4mr.2)', () => {
     handle.destroy();
   });
 
-  it('toggles favourites from the context menu and persists them', async () => {
+  it('toggles favourites through the context menu and the store keeps them', async () => {
+    const library = new InMemoryLibraryStore();
     await mount(async (t) => {
       await t.createFile('keep.md', 'x');
-    });
+    }, { store: library, workspaceId: () => 'root' });
     rowButton('keep.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     const menu = document.querySelector('.om-tree-menu') as HTMLElement;
     expect(menu.hidden).toBe(false);
     const fav = [...menu.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Add to favourites'));
     fav!.click();
     await new Promise((r) => setTimeout(r, 10));
-    expect(JSON.parse(kv.getItem(FAVOURITES_KEY) as string)).toEqual(['keep.md']);
+    expect((await library.listFavourites('root')).map((e) => e.path)).toEqual(['keep.md']);
     expect(document.querySelectorAll('.om-tree-item--fav').length).toBe(1);
     // Remove again through the reopened menu.
     rowButton('keep.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     const unfav = [...menu.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Remove from favourites'));
     unfav!.click();
     await new Promise((r) => setTimeout(r, 10));
-    expect(JSON.parse(kv.getItem(FAVOURITES_KEY) as string)).toEqual([]);
+    expect(await library.listFavourites('root')).toEqual([]);
+    handle.destroy();
+  });
+
+  it('pins a file to the top of its folder through the context menu', async () => {
+    const library = new InMemoryLibraryStore();
+    await mount(async (t) => {
+      await t.createFile('aaa.md', 'x');
+      await t.createFile('zzz.md', 'x');
+    }, { store: library, workspaceId: () => 'root' });
+    rowButton('zzz.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    const menu = document.querySelector('.om-tree-menu') as HTMLElement;
+    const pin = [...menu.querySelectorAll('button')].find((b) => b.textContent === 'Pin');
+    pin!.click();
+    await new Promise((r) => setTimeout(r, 10));
+    const paths = [
+      ...document.querySelectorAll<HTMLElement>('.om-tree-item:not(.om-tree-item--fav):not([data-kind="folder"])'),
+    ].map((el) => el.dataset['path']);
+    expect(paths).toEqual(['zzz.md', 'aaa.md']);
     handle.destroy();
   });
 
@@ -342,7 +354,6 @@ describe('long-press context menu (onemark-4mr.8)', () => {
     document.body.append(container);
     const handle = createTreeView({
       tree,
-      kv: memoryKV(),
       container,
       onOpen: () => {},
     });

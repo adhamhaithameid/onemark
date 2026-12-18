@@ -15,8 +15,9 @@ import { GFM_OPTIONS, walk, type MarkdownEngine, type MarkdownNode } from '@onem
 import { loadSettings, saveSettings, type Settings } from './settings.js';
 import { createTreeView, type TreeViewHandle } from './tree-view.js';
 import type { TreeStorageProvider } from './tree-types.js';
-import type { DocumentRef, StorageProvider, WorkspaceStore, OpfsDirectoryHandle } from '@onemark/storage';
+import type { DocumentRef, LibraryStore, StorageProvider, WorkspaceStore, OpfsDirectoryHandle } from '@onemark/storage';
 import { createWorkspacesSection } from './workspaces.js';
+import { createLibrarySection } from './library-section.js';
 import type { SaveState, SessionTab, Workspace } from '../workspace.js';
 
 export const NOTES_SESSION_KEY = 'onemark.notes.session';
@@ -81,6 +82,13 @@ export interface NotesShellOptions {
    * sidebar tree to its provider.
    */
   workspaces?: { store: WorkspaceStore; opfsRoot: OpfsDirectoryHandle };
+  /**
+   * Library markers (PRD v2 Library must #3, onemark-g61.10, ADR-0031):
+   * favourites, pins, and recents in app data, keyed by (workspace id,
+   * path). Renders the Favourites and Recents sections and hands the store
+   * to the tree, whose mutations keep the markers current.
+   */
+  library?: LibraryStore;
   /** Fired after tree mutations so the entry can refresh its own views. */
   onChanged?: () => void;
 }
@@ -145,10 +153,45 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
     const section = createWorkspacesSection({
       store: options.workspaces.store,
       opfsRoot: options.workspaces.opfsRoot,
-      onAttach: (storage) => mountTree(storage),
+      onAttach: (provider, workspace) => {
+        workspaceId = workspace.id;
+        mountTree(provider);
+      },
     });
     section.el.classList.add('om-workspaces-in-sidebar');
     sidebar.insertBefore(section.el, list);
+  }
+
+  // ── Library markers (PRD v2 Library must #3, onemark-g61.10, ADR-0031):
+  //    Favourites and Recents above the document list; the same store
+  //    drives the tree's pin order. Every open records a recent. ─────────
+  let workspaceId = 'root';
+  let activeTree: TreeStorageProvider | undefined;
+  let librarySection: ReturnType<typeof createLibrarySection> | undefined;
+  if (options.library) {
+    librarySection = createLibrarySection({
+      store: options.library,
+      workspaceId: () => workspaceId,
+      onOpen: (path) => void openStorePath(path),
+    });
+    sidebar.insertBefore(librarySection.el, list);
+  }
+
+  /** Records an open for the recents list and refreshes the sections. */
+  async function recordOpen(path: string): Promise<void> {
+    if (!options.library) return;
+    await options.library.markOpened(workspaceId, path);
+    await librarySection?.refresh();
+  }
+
+  /** Opens a store path (library row) through the active provider. */
+  async function openStorePath(path: string): Promise<void> {
+    const name = path.split('/').pop() ?? path;
+    const ref: DocumentRef = { id: path, name, path, size: 0, modifiedAt: 0 };
+    const content = activeTree ? await activeTree.read(ref) : await storage.read(ref);
+    await workspace.openSnapshot(ref, content);
+    await recordOpen(path);
+    options.onChanged?.();
   }
 
   // ── Folder tree (onemark-4mr.2): rendered when a TreeStorageProvider is
@@ -158,6 +201,7 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
   function mountTree(tree: TreeStorageProvider): void {
     list.hidden = true;
     empty.hidden = true;
+    activeTree = tree;
     let treeContainer = sidebar.querySelector<HTMLElement>('.om-tree-container');
     if (!treeContainer) {
       treeContainer = document.createElement('div');
@@ -168,14 +212,17 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
     treeContainer.replaceChildren();
     treeHandle = createTreeView({
       tree,
-      kv,
       container: treeContainer,
+      ...(options.library
+        ? { library: { store: options.library, workspaceId: () => workspaceId } }
+        : {}),
       onOpen: (entry) => {
         // Pre-merge (g61.4): the tree provider owns reads, so the tab opens
         // as a snapshot; save-back lands with the real provider.
         void tree
           .read(entry)
           .then((content) => workspace.openSnapshot({ ...entry, id: entry.path }, content))
+          .then(() => recordOpen(entry.path))
           .then(() => options.onChanged?.());
       },
       onChanged: () => {
@@ -475,11 +522,14 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
         item.className = 'om-sidebar-item';
         item.setAttribute('role', 'listitem');
         item.textContent = ref.name;
-        item.addEventListener('click', () => void workspace.openInTab(ref));
+        item.addEventListener('click', () => {
+          void workspace.openInTab(ref).then(() => recordOpen(ref.path));
+        });
         return item;
       }),
     );
     empty.hidden = library.length > 0;
+    await librarySection?.refresh();
   }
 
   // ── Quick-open palette (onemark-4mr.10: palette command carries the
@@ -545,7 +595,9 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
           row.type = 'button';
           row.className = 'om-palette-item';
           row.textContent = ref.name;
-          row.addEventListener('click', () => void workspace.openInTab(ref));
+          row.addEventListener('click', () => {
+            void workspace.openInTab(ref).then(() => recordOpen(ref.path));
+          });
           return row;
         }),
       ];

@@ -17,17 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OpfsStorage, type OpfsDirectoryHandle } from '@onemark/storage';
 
 import { createTreeView, type TreeViewHandle } from '../../src/shell/tree-view.js';
-import type { KV } from '../../src/shell/mode.js';
 import { makeFakeOpfsRoot, readFakeFile } from './fake-opfs-root.js';
-
-function memoryKV(): KV {
-  const map = new Map<string, string>();
-  return {
-    getItem: (key) => map.get(key) ?? null,
-    setItem: (key, value) => void map.set(key, value),
-    removeItem: (key) => void map.delete(key),
-  };
-}
 
 /** jsdom has no DataTransfer constructor; a record-keeping double is enough. */
 function fakeDataTransfer(payload?: string): DataTransfer {
@@ -54,7 +44,7 @@ describe('tree CRUD over a web provider (onemark-p8i)', () => {
     tree = new OpfsStorage(root);
     container = document.createElement('div');
     document.body.append(container);
-    handle = createTreeView({ tree, kv: memoryKV(), container, onOpen: () => {} });
+    handle = createTreeView({ tree, container, onOpen: () => {} });
     await handle.refresh();
   }
 
