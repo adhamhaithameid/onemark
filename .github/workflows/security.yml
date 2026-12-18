@@ -98,6 +98,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: nightly
+          # cargo-fuzz builds with -Z build-std, which needs the source of
+          # core/alloc (found in the first real Actions run).
+          components: rust-src
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
         with:
           workspaces: |
