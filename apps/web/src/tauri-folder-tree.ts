@@ -94,6 +94,13 @@ export interface FolderTreeAdapter {
   /** OS trash (Rust `trash_path`, verified). */
   trash(path: string): Promise<void>;
   /**
+   * POSIX replace rename for the atomic seam (onemark-76u.5.1, ADR-0035):
+   * renames `from` over `to` through the verified Rust command, replacing
+   * an existing target, never touching the OS trash. Optional — fakes
+   * without it keep the seam's trash-then-rename fallback.
+   */
+  renameReplace?(from: string, to: string): Promise<void>;
+  /**
    * The shell verify command (Rust `verify_tree_path`): canonicalises
    * `root` + `relPath` and refuses any resolution outside the folder,
    * including through symlinks. Optional — absent in fakes without one;
@@ -327,6 +334,22 @@ export class TauriFolderTree implements TreeStorageProvider {
     }
     await this.verify(parsed.normalized);
     await this.adapter.trash(this.abs(parsed.normalized));
+  }
+
+  /**
+   * POSIX replace rename for the atomic seam (onemark-76u.5.1, ADR-0035):
+   * renames `from` over `to`, replacing an existing target. The OS trash is
+   * never touched, so autosave cannot fill it. Both paths are verified
+   * first; a refused path leaves the file system untouched.
+   */
+  async renameReplace(from: string, to: string): Promise<void> {
+    const source = parseTreePath(from);
+    const target = parseTreePath(to);
+    await this.verify(source.normalized);
+    await this.verify(target.normalized);
+    const replace = this.adapter.renameReplace;
+    if (!replace) throw new Error('this adapter does not support a replace rename');
+    await replace.call(this.adapter, this.abs(source.normalized), this.abs(target.normalized));
   }
 
   // --- internals ---

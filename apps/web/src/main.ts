@@ -328,10 +328,10 @@ async function boot(): Promise<void> {
       notesHandle.destroy();
       notesHandle = undefined;
     }
-    // Autosave (onemark-b97, PRD v2 Writing) belongs to Notes. The desktop
-    // shell stays off until onemark-76u.5.1: its overwrite save moves the
-    // old version of the document to the OS trash.
-    workspace.setAutosave(next === 'notes' && !IN_TAURI);
+    // Autosave (onemark-b97, PRD v2 Writing) belongs to Notes on every
+    // platform: the desktop save replaces through rename_path_replace, so
+    // the OS trash stays out of the save path (onemark-76u.5.1).
+    workspace.setAutosave(next === 'notes');
     document.body.dataset['mode'] = next;
     document.body.classList.remove('om-sidebar-open');
     modeButton.textContent = `Mode: ${next === 'viewer' ? 'Viewer' : 'Notes'}`;

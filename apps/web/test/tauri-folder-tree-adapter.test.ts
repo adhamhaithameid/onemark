@@ -40,7 +40,12 @@ function fakeBridge(seed: Record<string, { kind: 'file' | 'dir' | 'symlink'; con
           }));
         return rows as T;
       }
-      if (command === 'verify_tree_path' || command === 'trash_path' || command === 'copy_dir') {
+      if (
+        command === 'verify_tree_path' ||
+        command === 'trash_path' ||
+        command === 'copy_dir' ||
+        command === 'rename_path_replace'
+      ) {
         return undefined as T; // recorded above; the real commands are cargo-tested
       }
       throw new Error(`unexpected command in fake: ${command}`);
@@ -190,6 +195,12 @@ describe('buildFolderTreeAdapter', () => {
       command: 'copy_dir',
       args: { root: ROOT, from: 'src', to: 'src (2)' },
     });
+
+    await adapter.renameReplace(`${ROOT}/notes.md.onemark-tmp`, `${ROOT}/notes.md`);
+    expect(fake.invokes.at(-1)).toEqual({
+      command: 'rename_path_replace',
+      args: { root: ROOT, from: 'notes.md.onemark-tmp', to: 'notes.md' },
+    });
   });
 
   it('refuses to derive a relative path outside the open root', async () => {
@@ -198,6 +209,7 @@ describe('buildFolderTreeAdapter', () => {
     await adapter.openFolder();
     await expect(adapter.trash('/etc/hosts')).rejects.toThrow(/outside|root/i);
     await expect(adapter.copyDir('/other/src', `${ROOT}/x`)).rejects.toThrow(/outside|root/i);
+    await expect(adapter.renameReplace('/etc/hosts', `${ROOT}/x`)).rejects.toThrow(/outside|root/i);
     expect(fake.invokes).toHaveLength(0); // nothing reached the shell
   });
 

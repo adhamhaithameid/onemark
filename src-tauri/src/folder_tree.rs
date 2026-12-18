@@ -99,6 +99,19 @@ pub fn trash_path(root: &str, rel_path: &str) -> Result<(), String> {
     trash::delete(&canonical).map_err(|e| format!("cannot move to trash: {e}"))
 }
 
+/// Verified POSIX replace for the atomic save path (onemark-76u.5.1,
+/// ADR-0035): renames `rel_from` over `rel_to`, replacing an existing
+/// target, so an overwrite save never moves the old version to the OS
+/// trash. POSIX rename(2) replaces files; a refused path never touches the
+/// file system, and a crash before the rename leaves the temp for the
+/// journal replay.
+#[tauri::command]
+pub fn rename_path_replace(root: &str, from: &str, to: &str) -> Result<(), String> {
+    let from = verify_tree_path(root, from)?;
+    let to = verify_tree_path(root, to)?;
+    std::fs::rename(&from, &to).map_err(|e| format!("cannot rename over the target: {e}"))
+}
+
 /// One recursive walk of `root`, reporting every entry with its kind.
 /// Symlinks are reported as `symlink` and never followed — no loop can hang
 /// the walk, and a linked directory cannot widen it. Empty folders appear.
@@ -200,7 +213,7 @@ fn copy_contents(source: &Path, target: &Path) -> std::io::Result<()> {
 mod tests {
     //! Real temp directories; symlink fixtures on Unix only.
 
-    use super::{copy_dir, list_tree, trash_path, verify_tree_path, TreeKind};
+    use super::{copy_dir, list_tree, rename_path_replace, trash_path, verify_tree_path, TreeKind};
     use std::fs;
     use std::path::{Path, PathBuf};
 
@@ -407,6 +420,46 @@ mod tests {
         fs::write(root.join("a.md"), "x").expect("file");
         assert!(trash_path(str(&root), "../escape.md").is_err());
         assert!(root.join("a.md").exists(), "verification happens first");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // --- rename_path_replace ---
+
+    #[test]
+    fn replaces_an_existing_target_and_creates_an_absent_one() {
+        let root = temp_dir("rename-replace");
+        fs::write(root.join("notes.md .onemark-tmp"), "new text").expect("temp");
+        fs::write(root.join("notes.md"), "old text").expect("target");
+        rename_path_replace(str(&root), "notes.md .onemark-tmp", "notes.md").expect("replace");
+        assert_eq!(
+            fs::read_to_string(root.join("notes.md")).expect("read"),
+            "new text"
+        );
+        assert!(
+            !root.join("notes.md .onemark-tmp").exists(),
+            "the temp is gone"
+        );
+
+        // A first save: the target does not exist yet.
+        fs::write(root.join("fresh.md .onemark-tmp"), "first").expect("temp");
+        rename_path_replace(str(&root), "fresh.md .onemark-tmp", "fresh.md").expect("create");
+        assert_eq!(
+            fs::read_to_string(root.join("fresh.md")).expect("read"),
+            "first"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refuses_an_escaping_path_before_touching_the_file_system() {
+        let root = temp_dir("rename-escape");
+        fs::write(root.join("temp .onemark-tmp"), "x").expect("temp");
+        assert!(rename_path_replace(str(&root), "../../escape.md", "notes.md").is_err());
+        assert!(rename_path_replace(str(&root), "temp .onemark-tmp", "../../escape.md").is_err());
+        assert!(
+            root.join("temp .onemark-tmp").exists(),
+            "verification happens first: the temp stays"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

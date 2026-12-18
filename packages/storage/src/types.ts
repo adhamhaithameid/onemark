@@ -134,4 +134,12 @@ export interface TreeStorageProvider extends StorageProvider {
    * Rejects for an unknown path.
    */
   deleteToTrash(path: string): Promise<void>;
+
+  /**
+   * POSIX replace rename for the atomic save seam (onemark-76u.5.1,
+   * ADR-0035): renames `from` over `to`, replacing an existing target,
+   * without touching the OS trash. Providers that offer it keep overwrite
+   * saves trash-free; the seam falls back to trash-then-rename without it.
+   */
+  renameReplace?(from: string, to: string): Promise<void>;
 }
