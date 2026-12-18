@@ -72,6 +72,27 @@ async function makeShell(
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
 
 describe('notes shell (onemark-4mr.9/4mr.1)', () => {
+  it('mounts a folder tree after the shell exists, and replaces it on a second mount', async () => {
+    // The desktop flow (onemark-g61.9): the folder opens after the shell is
+    // up (openFolder), so the handle must accept a tree provider later.
+    const { ws, handle } = await makeShell();
+    const first = new MemoryTreeStorage();
+    await first.createFile('alpha.md', '# a\n');
+    handle.mountTree(first);
+    await settle();
+    expect(document.querySelector('.om-tree-container')).toBeTruthy();
+    expect((document.querySelector('.om-tree-item') as HTMLElement)?.textContent).toBe('alpha.md');
+
+    const second = new MemoryTreeStorage();
+    await second.createFile('beta.md', '# b\n');
+    handle.mountTree(second);
+    await settle();
+    const paths = [...document.querySelectorAll<HTMLElement>('.om-tree-item')].map((el) => el.textContent);
+    expect(paths).toEqual(['beta.md']);
+    handle.destroy();
+    ws.destroy();
+  });
+
   it('lists stored documents in the sidebar and opens one into a tab', async () => {
     const { ws, storage, handle } = await makeShell();
     await storage.put({ name: 'idea.md', content: '# Idea\n' });

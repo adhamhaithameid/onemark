@@ -95,6 +95,12 @@ export interface NotesShellOptions {
 
 export interface NotesShellHandle {
   refreshLibrary(): Promise<void>;
+  /**
+   * Renders the sidebar tree for a folder provider that arrived after the
+   * shell did (the desktop openFolder flow, onemark-g61.9). A second call
+   * replaces the tree.
+   */
+  mountTree(tree: TreeStorageProvider): void;
   openPalette(): void;
   closePalette(): void;
   openSettings(): void;
@@ -699,6 +705,7 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
 
   return {
     refreshLibrary,
+    mountTree: (tree) => mountTree(tree),
     openPalette: () => showPalette('files'),
     closePalette,
     openSettings,
