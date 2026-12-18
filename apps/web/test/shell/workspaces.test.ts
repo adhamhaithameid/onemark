@@ -8,36 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { InMemoryWorkspaceStore, type OpfsDirectoryHandle } from '@onemark/storage';
 
 import { createWorkspacesSection } from '../../src/shell/workspaces.js';
-
-/** In-memory structural stand-in for the OPFS root handle. */
-function fakeRoot(): OpfsDirectoryHandle {
-  const dirs = new Map<string, OpfsDirectoryHandle>();
-  const make = (name: string): OpfsDirectoryHandle => ({
-    async *values() {
-      for (const key of dirs.keys()) {
-        const child = key.startsWith('/') ? key.slice(1) : key;
-        if (child.split('/').length === 1) yield { kind: 'directory' as const, name: child };
-      }
-    },
-    getFileHandle: async () => {
-      throw new Error('not needed in this fake');
-    },
-    getDirectoryHandle: async (child: string, options?: { create?: boolean }) => {
-      const key = `${name}/${child}`;
-      const existing = dirs.get(key);
-      if (existing) return existing;
-      if (!options?.create) throw new Error(`NotFoundError: ${key}`);
-      const created = make(child);
-      dirs.set(key, created);
-      return created;
-    },
-    removeEntry: async (child: string) => {
-      dirs.delete(`${name}/${child}`);
-    },
-  });
-  const root = make('');
-  return root;
-}
+import { makeFakeOpfsRoot } from './fake-opfs-root.js';
 
 describe('workspaces section (onemark-mw1)', () => {
   let store: InMemoryWorkspaceStore;
@@ -47,7 +18,7 @@ describe('workspaces section (onemark-mw1)', () => {
 
   beforeEach(() => {
     store = new InMemoryWorkspaceStore();
-    opfsRoot = fakeRoot();
+    opfsRoot = makeFakeOpfsRoot();
     attached = [];
     section = createWorkspacesSection({
       store,
