@@ -71,6 +71,12 @@ jobs:
   gates:
     name: Gates — always-run, aggregated (the sis-backend pattern)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # The report step posts the gate table on the pull request. Without
+      # this grant GitHub refused every post, and the step still passed
+      # (first real runs, 2026-12-18).
+      pull-requests: write
     env:
       # Diff-scoped gates compare against the PR base; pushes compare to master.
       CHANGE_TARGET: ${{ github.event.pull_request.base.ref || 'master' }}

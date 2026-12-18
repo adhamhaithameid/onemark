@@ -60,15 +60,27 @@ async function main() {
     Accept: 'application/vnd.github+json',
   };
   const api = (path) => `https://api.github.com/repos/${repo}${path}`;
+  // A refused request must fail the step. The first three green runs printed
+  // "report posted" while GitHub had refused every post: the job held no
+  // pull-requests write permission (found 2026-12-18). A report that never
+  // reached the PR is not a green pipeline.
+  const call = async (path, init = {}) => {
+    const response = await fetch(api(path), { ...init, headers });
+    if (!response.ok) {
+      const detail = (await response.text()).slice(0, 400);
+      throw new Error(`report not posted: HTTP ${response.status} on ${init.method ?? 'GET'} ${path} — ${detail}`);
+    }
+    return response.json();
+  };
   // Dedupe: find our previous comment and update it in place.
-  const list = await (await fetch(api(`/issues/${prNumber}/comments?per_page=100`), { headers })).json();
+  const list = await call(`/issues/${prNumber}/comments?per_page=100`);
   const existing = Array.isArray(list) ? list.find((c) => c.body?.includes(MARKER)) : undefined;
   const payload = JSON.stringify({ body });
   if (existing) {
-    await fetch(api(`/issues/comments/${existing.id}`), { method: 'PATCH', headers, body: payload });
+    await call(`/issues/comments/${existing.id}`, { method: 'PATCH', body: payload });
     console.log(`report updated on comment ${existing.id}`);
   } else {
-    await fetch(api(`/issues/${prNumber}/comments`), { method: 'POST', headers, body: payload });
+    await call(`/issues/${prNumber}/comments`, { method: 'POST', body: payload });
     console.log(`report posted on PR ${prNumber}`);
   }
 }
