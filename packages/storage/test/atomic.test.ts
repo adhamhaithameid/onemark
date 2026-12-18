@@ -213,6 +213,7 @@ describe('providerSeam over a real provider', () => {
     const files = new Map<string, string>([['notes.md', 'v1']]);
     const calls: string[] = [];
     const provider = {
+      id: 'memory' as const,
       capabilities: { canOpenFolder: false, canWrite: true, canWatch: false, canTrash: true },
       list: async () => [],
       read: async (ref: { path: string }) => {
@@ -239,6 +240,12 @@ describe('providerSeam over a real provider', () => {
       renamePath: async () => {
         calls.push('renamePath');
         throw new Error('the replace path must not fall back');
+      },
+      movePath: async () => {
+        throw new Error('unused by the seam');
+      },
+      duplicatePath: async () => {
+        throw new Error('unused by the seam');
       },
       deleteToTrash: async (path: string) => {
         calls.push(`trash:${path}`);
