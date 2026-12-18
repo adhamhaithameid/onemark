@@ -12,7 +12,17 @@
  * the cross-theme guarantees; this layer catches visual regressions that
  * declarations alone hide.
  *
- * Not part of the default suite. Run with `pnpm --filter @onemark/renderer test:visual`.
+ * Part of the default suite (onemark-x50): a stale baseline must fail CI,
+ * not wait for a manual run. The suite needs a Playwright Chromium:
+ * `pnpm --filter @onemark/renderer exec playwright install chromium`.
+ *
+ * Baselines are per platform (`<theme>.<platform>.baseline.png`). Text
+ * metrics and font raster differ between macOS and Linux, so the pixels of
+ * one platform cannot arbitrate the other. Locally, the first run writes a
+ * missing baseline and the developer commits it. In CI, a missing baseline
+ * fails the run, and the image is written as `<theme>.<platform>.generated.png`
+ * (the ci-gates artifact carries it), so no run passes on an image that
+ * nobody reviewed.
  */
 
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -34,13 +44,17 @@ const fixtureMd = readFileSync(join(here, 'fixtures', 'reference-document.md'), 
 
 const THEMES = ['github-light.css', 'github-dark.css'] as const;
 
+const platform = process.platform;
+
 let browser: Browser;
 let page: Page;
 
+// A cold Chromium start is slow on a loaded CI runner; the 10 s default for
+// hooks timed out there (onemark-x50).
 beforeAll(async () => {
   browser = await chromium.launch();
   page = await browser.newPage({ viewport: { width: 900, height: 800 }, deviceScaleFactor: 1 });
-});
+}, 60_000);
 
 afterAll(async () => {
   await browser?.close();
@@ -48,7 +62,7 @@ afterAll(async () => {
 
 describe('theme screenshots vs committed baselines (ADR-0015 layer 3)', () => {
   for (const theme of THEMES) {
-    it(`${theme} matches its baseline`, async () => {
+    it(`${theme} matches its baseline`, { timeout: 60_000 }, async () => {
       const engine = await loadNodeEngine();
       const ast = await engine.parse(fixtureMd, GFM_OPTIONS);
       const html = renderToSafeHtml(ast);
@@ -63,8 +77,16 @@ describe('theme screenshots vs committed baselines (ADR-0015 layer 3)', () => {
       const shot: Buffer = await el.screenshot();
 
       mkdirSync(baselineDir, { recursive: true });
-      const baselinePath = join(baselineDir, `${theme}.baseline.png`);
+      const baselinePath = join(baselineDir, `${theme}.${platform}.baseline.png`);
       if (!existsSync(baselinePath)) {
+        if (process.env.CI) {
+          // Never under the baseline name: a gate that retries would then
+          // pass on an image that nobody reviewed. The ci-gates artifact
+          // carries the generated file; commit it under the baseline name.
+          const generatedPath = join(baselineDir, `${theme}.${platform}.generated.png`);
+          writeBaseline(generatedPath, shot);
+          throw new Error(`no ${platform} baseline for ${theme}: ${generatedPath} was generated; commit it as ${theme}.${platform}.baseline.png`);
+        }
         writeBaseline(baselinePath, shot);
         console.warn(`baseline generated (commit it): ${baselinePath}`);
         return;
@@ -82,7 +104,7 @@ describe('theme screenshots vs committed baselines (ADR-0015 layer 3)', () => {
       );
       const ratio = changed / (actual.width * actual.height);
       if (ratio > 0.001) {
-        writeBaseline(join(baselineDir, `${theme}.diff.png`), PNG.sync.write(diff));
+        writeBaseline(join(baselineDir, `${theme}.${platform}.diff.png`), PNG.sync.write(diff));
       }
       expect(ratio, `${theme}: ${(ratio * 100).toFixed(3)}% pixels differ`).toBeLessThanOrEqual(0.001);
     });

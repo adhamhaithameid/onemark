@@ -3,7 +3,8 @@ import { normalize, structuralDiff } from '../src/normalize.mjs';
 
 /**
  * OQ-2 resolution (PRD §12): each rule is named after the GitHub artifact it
- * neutralises. Anything NOT covered by R1–R6 counts as a real difference.
+ * neutralises. Anything NOT covered by a numbered rule counts as a real
+ * difference.
  */
 
 describe('R1 — strip heading anchors', () => {
@@ -295,6 +296,20 @@ describe('R30 — math-renderer element', () => {
   it('different math content still differs', () => {
     const github = normalize('<p><math-renderer class="js-inline-math">$a$</math-renderer></p>');
     const ours = normalize('<p><span>$b$</span></p>');
+    expect(structuralDiff(github, ours)).toBe(false);
+  });
+});
+
+describe('R31 — image referrer policy', () => {
+  it('OneMark\'s privacy attribute on an image is not a fidelity difference', () => {
+    const github = '<p><img src="https://camo.githubusercontent.com/x" alt="badge"></p>';
+    const ours = '<p><img src="https://img.shields.io/pypi/v/uv.svg" alt="badge" referrerpolicy="no-referrer"></p>';
+    expect(structuralDiff(normalize(github), normalize(ours))).toBe(true);
+  });
+
+  it('a different image still differs', () => {
+    const github = normalize('<p><img src="https://example.com/a.png" alt="a" referrerpolicy="no-referrer"></p>');
+    const ours = normalize('<p><img src="https://example.com/b.png" alt="b" referrerpolicy="no-referrer"></p>');
     expect(structuralDiff(github, ours)).toBe(false);
   });
 });

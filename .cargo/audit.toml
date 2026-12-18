@@ -1,0 +1,6 @@
+# cargo-audit configuration. Vulnerabilities fail the gate; the list below
+# holds dated exceptions registered in docs/security/dependency-ignores.md
+# (the onemark-k0p discipline: dated expiry, reason, review procedure).
+# It is empty: fix by lockfile update first, ignore only with a register entry.
+[advisories]
+ignore = []
