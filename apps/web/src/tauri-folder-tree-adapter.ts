@@ -278,6 +278,22 @@ export function createAppDataJournal(invoke?: TauriBridge['invoke'], name = 'dra
   };
 }
 
+/** The kill -9 harness's launch overrides (onemark-76u.5.2). */
+export interface HarnessConfig {
+  folder?: string | null;
+  mode?: string | null;
+  file?: string | null;
+}
+
+/**
+ * Reads the harness config from the Rust side (a browser cannot read
+ * process environment). Null outside the shell or without the variables.
+ */
+export async function readHarnessConfig(): Promise<HarnessConfig | null> {
+  const invoke = shellInvoke();
+  return (await invoke('e2e_harness_config', {})) as HarnessConfig | null;
+}
+
 /** The shell's invoke bridge; shell-only by construction. */
 function shellInvoke(): TauriBridge['invoke'] {
   const internals = (window as unknown as {
@@ -301,6 +317,10 @@ export async function createDesktopAdapter(): Promise<DesktopFolderTreeAdapter> 
 
   const bridge: TauriBridge = {
     pickFolder: async () => {
+      // The kill -9 harness opens its workspace without the dialog
+      // (onemark-76u.5.2); the command answers null for normal launches.
+      const harness = await invoke<{ folder?: string | null } | null>('e2e_harness_config', {}).catch(() => null);
+      if (typeof harness?.folder === 'string' && harness.folder !== '') return harness.folder;
       const picked = await dialog.open(FOLDER_OPEN_OPTIONS);
       return typeof picked === 'string' ? picked : null;
     },

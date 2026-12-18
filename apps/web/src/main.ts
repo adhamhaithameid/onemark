@@ -99,6 +99,19 @@ async function boot(): Promise<void> {
     loadWebEngine().catch(() => undefined), // warm the direct build for worker fallback
   ]);
 
+  // The kill -9 harness's launch config (onemark-76u.5.2): the environment
+  // overrides live on the Rust side (a browser cannot read process env).
+  // Absent for every normal launch.
+  const harness = IN_TAURI
+    ? await import('./tauri-folder-tree-adapter.js')
+        .then(({ readHarnessConfig }) => readHarnessConfig())
+        .catch(() => null)
+    : null;
+
+  // The harness folder opens before the mode settles, so the Notes tree
+  // mounts with it (the picker override answers the environment folder).
+  if (harness?.folder && desktop) await desktop.openFolder();
+
   // Crash recovery (onemark-76u.5): replay the journal once at boot, so a
   // draft caught between write and rename lands in its document. A corrupt
   // or unwritable journal must not block the app.
@@ -320,6 +333,8 @@ async function boot(): Promise<void> {
     // The settings default applies only when no mode was ever recorded.
     lastMode: loadLastMode(kv) ?? (settings.defaultMode === 'notes' ? 'notes' : undefined),
   });
+  // The kill -9 harness launches straight into Notes (onemark-76u.5.2).
+  if (harness?.mode === 'notes' || harness?.mode === 'viewer') mode = harness.mode;
   let notesHandle: NotesShellHandle | undefined;
 
   async function setMode(next: AppMode, opts?: { persist?: boolean }): Promise<void> {
@@ -463,6 +478,13 @@ async function boot(): Promise<void> {
 
   // Boot state: the launch rule is applied once the storage pick resolves.
   await setMode(mode);
+
+  // The harness's document opens with its watch armed (onemark-76u.5.2).
+  if (harness?.file && desktop) {
+    const rows = await storage.list();
+    const ref = rows.find((row) => row.name === harness.file);
+    if (ref) await openAndWatch(ref);
+  }
 
   // Task 1.17: drag & drop and paste bring documents into the store. The
   // launch rule (DECIDED 2026-11-15): a file opened by drag-and-drop starts

@@ -268,6 +268,7 @@ pub fn run() {
             folder_tree::verify_tree_path,
             folder_tree::trash_path,
             folder_tree::rename_path_replace,
+            folder_tree::e2e_harness_config,
             folder_tree::list_tree,
             folder_tree::copy_dir
         ])
