@@ -382,6 +382,38 @@ body[data-mode='notes'] {
   background: var(--om-surface-raised);
 }
 
+/* ── Library sections (onemark-g61.10): favourites and recents; the rows
+   read like sidebar items, at the muted list tier. ─────────────────────── */
+.om-library-list {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--om-space-2);
+}
+
+.om-library-row {
+  display: flex;
+  align-items: center;
+  height: var(--om-control-sm);
+  padding: 0 var(--om-space-2);
+  border: none;
+  border-radius: var(--om-radius-sm);
+  background: transparent;
+  color: var(--om-text-muted);
+  font:
+    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: var(--om-transition-colors);
+}
+
+.om-library-row:hover {
+  background: var(--om-surface-raised);
+  color: var(--om-text);
+}
+
 .om-sidebar-empty {
   padding: var(--om-space-3) var(--om-space-4);
   font-size: var(--om-font-size-sm);

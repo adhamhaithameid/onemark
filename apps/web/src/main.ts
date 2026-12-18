@@ -3,7 +3,7 @@ import './styles.css';
 
 import { loadWebEngine } from '@onemark/engine';
 import { createSyntaxHighlighter } from '@onemark/renderer';
-import { AtomicStorageProvider, IdbWorkspaceStore, MemoryJournalStore, MemoryStorage, OpfsStorage, openOpfsRoot, type JournalStore, type OpfsDirectoryHandle, type TreeStorageProvider, type WorkspaceStore } from '@onemark/storage';
+import { AtomicStorageProvider, IdbLibraryStore, IdbWorkspaceStore, MemoryJournalStore, MemoryStorage, OpfsStorage, openOpfsRoot, type JournalStore, type LibraryStore, type OpfsDirectoryHandle, type TreeStorageProvider, type WorkspaceStore } from '@onemark/storage';
 
 import { applyTheme, onSystemThemeChange, type ThemeChoice } from './theme.js';
 import { createWorkspace } from './workspace.js';
@@ -119,6 +119,18 @@ async function boot(): Promise<void> {
       workspacesSection = { store: await IdbWorkspaceStore.open(globalThis.indexedDB), opfsRoot };
     } catch {
       workspacesSection = undefined;
+    }
+  }
+
+  // Library markers (onemark-g61.10, ADR-0031): IndexedDB app data, never a
+  // sidecar in the user's folder. Without the store the sections do not
+  // mount; the tree and the documents keep working.
+  let libraryStore: LibraryStore | undefined;
+  if (!IN_TAURI) {
+    try {
+      libraryStore = await IdbLibraryStore.open(globalThis.indexedDB);
+    } catch {
+      libraryStore = undefined;
     }
   }
 
@@ -344,6 +356,9 @@ async function boot(): Promise<void> {
         // app tree its folders live in (web only; the desktop face reads
         // real folders through its own provider).
         ...(workspacesSection ? { workspaces: workspacesSection } : {}),
+        // Phase 1.4 (onemark-g61.10): favourites, pins and recents in app
+        // data; the sections and the tree pin order read from here.
+        ...(libraryStore ? { library: libraryStore } : {}),
         // onemark-4mr.4: every toolbar action is reachable by palette
         // (Cmd/Ctrl+Shift+P). The shell adds its own mode-switch command.
         commands: paletteCommands(),

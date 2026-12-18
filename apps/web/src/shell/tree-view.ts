@@ -5,15 +5,20 @@
  * `tree-fake.ts` stands in until then).
  *
  * Features per acceptance: roving tabindex, type-ahead, inline rename,
- * drag-to-move, favourites toggle (app metadata via KV), context menu
- * (right-click, keyboard `Shift+F10`, and the long-press touch path), and a
- * bounded DOM window over any row count — 10k nodes render ~40 rows.
+ * drag-to-move, context menu (right-click, keyboard `Shift+F10`, and the
+ * long-press touch path), and a bounded DOM window over any row count — 10k
+ * nodes render ~40 rows.
+ *
+ * Markers (onemark-g61.10, ADR-0031): favourites and pins come from the
+ * LibraryStore, keyed by (workspace id, path). The tree only reads them and
+ * forwards its mutations — rename, move, delete, favourite, pin — through
+ * the store's surgery API, so markers follow the files. Without a library
+ * dependency the tree simply shows no markers.
  */
 
-import type { KV } from './mode.js';
+import type { LibraryStore } from '@onemark/storage';
 import type { TreeEntry, TreeStorageProvider } from './tree-types.js';
 
-export const FAVOURITES_KEY = 'onemark.favourites';
 const ROW_HEIGHT = 28;
 const OVERSCAN = 8;
 const TYPEAHEAD_RESET_MS = 500;
@@ -32,6 +37,7 @@ export function flattenRows(
   entries: TreeEntry[],
   expanded: ReadonlySet<string>,
   favourites: readonly string[],
+  pinned: readonly string[] = [],
 ): TreeRow[] {
   const byPath = new Map(entries.map((entry) => [entry.path, entry]));
   // One pass: parent path -> children in the provider's own (folders-first)
@@ -42,6 +48,12 @@ export function flattenRows(
     const list = childrenOf.get(parent);
     if (list) list.push(entry);
     else childrenOf.set(parent, [entry]);
+  }
+  // Pins float their files to the top of their folder (ADR-0031), in pin
+  // order (oldest first). The stable sort keeps the provider order below.
+  const pinRank = new Map(pinned.map((path, index) => [path, index]));
+  for (const list of childrenOf.values()) {
+    list.sort((a, b) => (pinRank.get(a.path) ?? Number.POSITIVE_INFINITY) - (pinRank.get(b.path) ?? Number.POSITIVE_INFINITY));
   }
   const rows: TreeRow[] = [];
   if (favourites.length > 0) {
@@ -86,10 +98,14 @@ export function visibleWindow(
 
 export interface TreeViewOptions {
   tree: TreeStorageProvider;
-  kv: KV;
   container: HTMLElement;
   onOpen(entry: TreeEntry & { id: string }): void;
   onChanged?(): void;
+  /**
+   * The library store and the workspace the markers belong to
+   * (onemark-g61.10). Without it the tree shows no favourites and no pins.
+   */
+  library?: { store: LibraryStore; workspaceId(): string };
 }
 
 export interface TreeViewHandle {
@@ -105,7 +121,7 @@ interface MenuAction {
 }
 
 export function createTreeView(options: TreeViewOptions): TreeViewHandle {
-  const { tree, kv, container, onOpen } = options;
+  const { tree, container, onOpen } = options;
 
   container.classList.add('om-tree');
   container.setAttribute('role', 'tree');
@@ -121,27 +137,42 @@ export function createTreeView(options: TreeViewOptions): TreeViewHandle {
   let rows: TreeRow[] = [];
   let activeIndex = 0;
   let expanded = new Set<string>();
-  let favourites = loadFavourites();
+  /** Marker paths of the attached workspace, in the store's list order. */
+  let favourites: string[] = [];
+  let pinnedOrder: string[] = [];
   let renaming: { index: number; input: HTMLInputElement } | undefined;
   let creating: { kind: 'file' | 'folder'; parentPath: string; input: HTMLInputElement } | undefined;
   let typeahead = '';
   let typeaheadTimer: ReturnType<typeof setTimeout> | undefined;
   let longPress: { timer: ReturnType<typeof setTimeout>; x: number; y: number } | undefined;
 
-  function loadFavourites(): string[] {
-    const raw = kv.getItem(FAVOURITES_KEY);
-    if (!raw) return [];
+  /** Reads the workspace's markers; a broken store must not break the tree. */
+  async function loadMarkers(): Promise<void> {
+    const library = options.library;
+    if (!library) {
+      favourites = [];
+      pinnedOrder = [];
+      return;
+    }
     try {
-      const parsed: unknown = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter((p): p is string => typeof p === 'string');
+      const workspace = library.workspaceId();
+      const [favs, pins] = await Promise.all([
+        library.store.listFavourites(workspace),
+        library.store.listPinned(workspace),
+      ]);
+      favourites = favs.map((entry) => entry.path);
+      pinnedOrder = pins.map((entry) => entry.path);
     } catch {
-      return [];
+      favourites = [];
+      pinnedOrder = [];
     }
   }
 
-  function saveFavourites(): void {
-    kv.setItem(FAVOURITES_KEY, JSON.stringify(favourites));
+  /** Runs a marker write; without a library there is nothing to write to. */
+  function withLibrary(operation: (store: LibraryStore, workspaceId: string) => Promise<unknown>): Promise<void> {
+    const library = options.library;
+    if (!library) return Promise.resolve();
+    return operation(library.store, library.workspaceId()).then(() => undefined);
   }
 
   // ── Context menu ───────────────────────────────────────────────────────
@@ -160,6 +191,7 @@ export function createTreeView(options: TreeViewOptions): TreeViewHandle {
           ? entry.path
           : entry.path.split('/').slice(0, -1).join('/');
     const isFav = entry !== undefined && favourites.includes(entry.path);
+    const isPinned = entry !== undefined && pinnedOrder.includes(entry.path);
     menuActions = [
       { id: 'new-file', label: 'New file…', run: () => startCreate('file', parentPath) },
       { id: 'new-folder', label: 'New folder…', run: () => startCreate('folder', parentPath) },
@@ -176,16 +208,29 @@ export function createTreeView(options: TreeViewOptions): TreeViewHandle {
         run: () => void mutate(() => tree.duplicatePath(entry!.path)),
       },
       {
+        id: 'pin',
+        label: isPinned ? 'Unpin' : 'Pin',
+        disabled: entry?.kind !== 'file',
+        run: () => {
+          if (!entry || entry.kind !== 'file') return;
+          void mutate(() =>
+            withLibrary((store, workspace) =>
+              isPinned ? store.unpin(workspace, entry.path) : store.pin(workspace, entry.path),
+            ),
+          );
+        },
+      },
+      {
         id: 'favourite',
         label: isFav ? 'Remove from favourites' : 'Add to favourites',
         disabled: entry?.kind !== 'file',
         run: () => {
           if (!entry || entry.kind !== 'file') return;
-          favourites = isFav
-            ? favourites.filter((p) => p !== entry.path)
-            : [...favourites, entry.path];
-          saveFavourites();
-          void refresh();
+          void mutate(() =>
+            withLibrary((store, workspace) =>
+              isFav ? store.removeFavourite(workspace, entry.path) : store.addFavourite(workspace, entry.path),
+            ),
+          );
         },
       },
       {
@@ -198,8 +243,7 @@ export function createTreeView(options: TreeViewOptions): TreeViewHandle {
           if (window.confirm !== undefined && window.confirm(permanent ? `Delete "${entry.name}" permanently?` : `Move "${entry.name}" to trash?`)) {
             void mutate(async () => {
               await tree.deleteToTrash(entry.path);
-              favourites = favourites.filter((p) => p !== entry.path);
-              saveFavourites();
+              await withLibrary((store, workspace) => store.deletePath(workspace, entry.path));
             });
           }
         },
@@ -322,7 +366,7 @@ export function createTreeView(options: TreeViewOptions): TreeViewHandle {
   // ── Rendering ──────────────────────────────────────────────────────────
   /** Re-flattens after any expansion/favourites change, then repaints. */
   function relayout(): void {
-    rows = flattenRows(entries, expanded, favourites);
+    rows = flattenRows(entries, expanded, favourites, pinnedOrder);
     if (activeIndex >= rows.length) activeIndex = Math.max(0, rows.length - 1);
     render();
   }
@@ -404,7 +448,12 @@ export function createTreeView(options: TreeViewOptions): TreeViewHandle {
       if (entry.kind !== 'folder') return;
       e.preventDefault();
       const from = e.dataTransfer?.getData('text/onemark-tree');
-      if (from && from !== entry.path) void mutate(() => tree.movePath(from, entry.path));
+      if (from && from !== entry.path) {
+        void mutate(async () => {
+          await tree.movePath(from, entry.path);
+          await withLibrary((store, workspace) => store.movePath(workspace, from, entry.path));
+        });
+      }
     });
     // Long press opens the same context menu (onemark-4mr.8).
     button.addEventListener('pointerdown', (e) => {
@@ -455,7 +504,12 @@ export function createTreeView(options: TreeViewOptions): TreeViewHandle {
     if (row?.entry && input) {
       const newName = input.value.trim();
       if (newName !== '' && newName !== row.entry.name) {
-        void mutate(() => tree.renamePath(row.entry!.path, newName));
+        const oldPath = row.entry.path;
+        void mutate(async () => {
+          await tree.renamePath(oldPath, newName);
+          // The markers follow the file (ADR-0031 surgery).
+          await withLibrary((store, workspace) => store.renamePath(workspace, oldPath, newName));
+        });
         return;
       }
     }
@@ -620,7 +674,8 @@ export function createTreeView(options: TreeViewOptions): TreeViewHandle {
 
   async function refresh(): Promise<void> {
     entries = await tree.listTree();
-    rows = flattenRows(entries, expanded, favourites);
+    await loadMarkers();
+    rows = flattenRows(entries, expanded, favourites, pinnedOrder);
     if (activeIndex >= rows.length) activeIndex = Math.max(0, rows.length - 1);
     render();
   }
