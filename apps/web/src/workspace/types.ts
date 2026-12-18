@@ -72,12 +72,34 @@ export interface WorkspaceOptions {
    * inject a small value to exercise the path without a huge document.
    */
   virtualiseThresholdBytes?: number;
+  /**
+   * Autosave (onemark-b97, PRD v2 Writing): a changed tab that has a
+   * document writes itself after `intervalMs` without typing, and at the
+   * latest `intervalMs` after its first change. Without this option no tab
+   * writes by itself. The mode matrix grants autosave to Notes, so a shell
+   * stops it for the Viewer with `setAutosave(false)`.
+   */
+  autosave?: AutosaveOptions;
 }
+
+export interface AutosaveOptions {
+  /** Quiet period after the last change before a write starts. Default 1000 ms (PRD v2). */
+  intervalMs?: number;
+}
+
+/**
+ * Where the text of a tab stands against its document (onemark-b97):
+ * idle (on disk, or no document to write to), pending (changed; the write
+ * starts when the quiet period ends), saving, saved, failed (the last write
+ * failed; the text is still in the tab).
+ */
+export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'failed';
 
 export interface TabSummary {
   id: string;
   title: string;
   dirty: boolean;
+  saveState: SaveState;
   active: boolean;
 }
 
@@ -100,6 +122,8 @@ export interface Tab {
   /** Display title for ref-less tabs (tree snapshots, onemark-4mr.2). */
   title?: string;
   dirty: boolean;
+  /** Write status of the tab's text; autosave owns it (onemark-b97). */
+  saveState: SaveState;
   view: EditorView;
   /** Wrapper that owns visibility — CodeMirror's base theme forces
       `display: flex !important` on `.cm-editor`, so the view's own inline
@@ -130,8 +154,9 @@ export interface Workspace {
   newTab(): TabSummary;
   activateTab(id: string): void;
   /**
-   * Closes a tab. A dirty tab first asks `confirmDirty`; a refusal keeps the
-   * tab and resolves false. A clean tab closes without asking.
+   * Closes a tab. With autosave on, a changed tab saves its text first. A
+   * tab that is still dirty asks `confirmDirty`; a refusal keeps the tab
+   * and resolves false. A clean tab closes without asking.
    */
   closeTab(id: string, opts?: { confirmDirty?: () => Promise<boolean> }): Promise<boolean>;
   moveTab(from: number, to: number): void;
@@ -165,7 +190,20 @@ export interface Workspace {
   reopenClosedTab(): Promise<TabSummary | undefined>;
   onTabsChanged(listener: () => void): () => void;
   setDocumentText(text: string): void;
+  /** Writes the text of the active tab now. It waits for a write in flight. */
   save(): Promise<DocumentRef | undefined>;
+  /**
+   * Starts or stops autosave for every tab (the mode matrix: Notes yes,
+   * Viewer no). Stopping ends the quiet periods. A write in flight lands,
+   * and `save` still writes.
+   */
+  setAutosave(on: boolean): void;
+  /**
+   * Writes every changed tab that has a document now (hide, unload).
+   * Does nothing while autosave is off. Resolves false when a write failed;
+   * that tab keeps its text and its dirty marker.
+   */
+  flushSaves(): Promise<boolean>;
   setTheme(choice: ThemeChoice): void;
   currentRef(): DocumentRef | undefined;
   isDirty(): boolean;
