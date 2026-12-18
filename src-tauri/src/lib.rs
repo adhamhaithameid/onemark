@@ -217,10 +217,7 @@ pub fn run() {
                     .maximize()
                     .close_window()
                     .build()?;
-                let menu = MenuBuilder::new(app)
-                    .item(&edit)
-                    .item(&window)
-                    .build()?;
+                let menu = MenuBuilder::new(app).item(&edit).item(&window).build()?;
                 app.set_menu(menu)?;
             }
 

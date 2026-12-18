@@ -200,7 +200,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: "1.97.1"
+          # build-wasm.sh needs the wasm target and the matching
+          # wasm-bindgen-cli (found in the first real Actions run).
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.127
 
       # The committed fixtures are what the TypeScript tests assert against, and what
       # the WASM build is checked for byte-equality against. If the engine's output

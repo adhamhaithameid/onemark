@@ -135,7 +135,11 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<TreeEntryDto>) -> std::io::Resul
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
-        let size = if kind == TreeKind::File { meta.len() } else { 0 };
+        let size = if kind == TreeKind::File {
+            meta.len()
+        } else {
+            0
+        };
         out.push(TreeEntryDto {
             name,
             path,
@@ -201,10 +205,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     fn temp_dir(label: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "onemark-g61_4-{}-{label}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("onemark-g61_4-{}-{label}", std::process::id()));
         fs::create_dir_all(&dir).expect("temp dir must be creatable");
         dir
     }
@@ -264,7 +266,10 @@ mod tests {
         fs::write(&outside, "do not touch").expect("outside file");
         std::os::unix::fs::symlink(&outside, root.join("proj/link.md")).expect("symlink");
         let result = verify_tree_path(str(&root), "proj/link.md");
-        assert!(result.is_err(), "leaf link outside must be refused: {result:?}");
+        assert!(
+            result.is_err(),
+            "leaf link outside must be refused: {result:?}"
+        );
         assert_eq!(fs::read_to_string(&outside).unwrap(), "do not touch");
         let _ = fs::remove_dir_all(&base);
     }
@@ -294,7 +299,10 @@ mod tests {
         fs::create_dir_all(&real).expect("real dir");
         std::os::unix::fs::symlink(&real, base.join("alias")).expect("symlink");
         let result = verify_tree_path(str(&base.join("alias")), "proj/new.md");
-        assert!(result.is_ok(), "a symlinked root must canonicalise first: {result:?}");
+        assert!(
+            result.is_ok(),
+            "a symlinked root must canonicalise first: {result:?}"
+        );
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -306,10 +314,16 @@ mod tests {
         fs::create_dir_all(root.join("proj/empty")).expect("dirs");
         fs::write(root.join("proj/a.md"), "hello").expect("file");
         #[cfg(unix)]
-        std::os::unix::fs::symlink(root.join("proj/a.md"), root.join("proj/link.md")).expect("symlink");
+        std::os::unix::fs::symlink(root.join("proj/a.md"), root.join("proj/link.md"))
+            .expect("symlink");
 
         let entries = list_tree(str(&root)).expect("walk must succeed");
-        let find = |name: &str| entries.iter().find(|e| e.name == name).expect("entry present");
+        let find = |name: &str| {
+            entries
+                .iter()
+                .find(|e| e.name == name)
+                .expect("entry present")
+        };
 
         let a = find("a.md");
         assert_eq!(a.kind, TreeKind::File);
@@ -333,7 +347,10 @@ mod tests {
         std::os::unix::fs::symlink(&root, root.join("inside/loop")).expect("symlink");
         let entries = list_tree(str(&root)).expect("the walk must terminate");
         // The cycle appears once, as a symlink, and nothing recursed into it.
-        let loops = entries.iter().filter(|e| e.kind == TreeKind::Symlink).count();
+        let loops = entries
+            .iter()
+            .filter(|e| e.kind == TreeKind::Symlink)
+            .count();
         assert_eq!(loops, 1, "the cycle is reported once as a symlink");
         let _ = fs::remove_dir_all(&root);
     }
@@ -349,7 +366,10 @@ mod tests {
 
         copy_dir(str(&root), "src", "src (2)").expect("copy must succeed");
         assert_eq!(fs::read_to_string(root.join("src (2)/a.md")).unwrap(), "A");
-        assert_eq!(fs::read_to_string(root.join("src (2)/inner/b.md")).unwrap(), "B");
+        assert_eq!(
+            fs::read_to_string(root.join("src (2)/inner/b.md")).unwrap(),
+            "B"
+        );
 
         let occupied = copy_dir(str(&root), "src", "src (2)");
         assert!(occupied.is_err(), "an occupied target must be refused");
@@ -399,9 +419,15 @@ mod tests {
         // is the verification gate above, so an environment denial is not a
         // failure — but the file must then still be in place.
         match result {
-            Ok(()) => assert!(!root.join("gone.md").exists(), "trashed file must leave the root"),
+            Ok(()) => assert!(
+                !root.join("gone.md").exists(),
+                "trashed file must leave the root"
+            ),
             Err(e) => {
-                assert!(root.join("gone.md").exists(), "denied trash must not lose the file: {e}");
+                assert!(
+                    root.join("gone.md").exists(),
+                    "denied trash must not lose the file: {e}"
+                );
                 eprintln!("trash unavailable in this environment: {e}");
             }
         }

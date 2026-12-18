@@ -36,12 +36,22 @@ tracking bead is a policy violation.
 | RUSTSEC-2026-0371 | `zbus_names` | `zbus` (Linux portal stack) | 2027-05-19 |
 | RUSTSEC-2026-0370 | `zvariant` | `zbus` (Linux portal stack) | 2027-05-19 |
 | RUSTSEC-2026-0372 | `zvariant_derive` | `zbus` (Linux portal stack) | 2027-05-19 |
+| RUSTSEC-2026-0594 | `chrono` | `tauri` (cookie nonces) | 2027-06-18 |
 
 **Why ignoring is sound (reviewed 2026-11-19, `onemark-5bw.3`):** every
 crate arrives only as a transitive of Tauri's own dependency tree. None is
 reachable from untrusted input in the shell — the commands take strings and
 paths through the IPC boundary, and the `fs`/`dialog` plugins own the raw
 I/O. The fix belongs to Tauri's dependency graph, not ours.
+
+**RUSTSEC-2026-0594 (added 2026-12-18, first real Actions run of
+`security.yml`):** chrono < 0.18.3 — private-cookie nonces can repeat in
+forked processes. The patched line (0.18) is a new version series Tauri has
+not adopted; `serde_json` and `url` advisories from the same run were fixed
+by lockfile updates, not ignored. This app keeps no cookies in the webview,
+so the nonce path is unreachable. `serde/serde_derive/serde_core` 1.0.229
+yanked warnings are informational (the 0.229 line was re-published as
+1.0.230+; the next lockfile refresh should pick it up).
 
 ## What happens on 2027-05-19
 
