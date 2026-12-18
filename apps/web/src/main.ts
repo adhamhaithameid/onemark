@@ -166,11 +166,18 @@ async function boot(): Promise<void> {
   });
 
   /** Arms the per-document watch (one at a time; the last opened document wins). */
+  let watchToken = 0;
   function armWatch(ref: import('@onemark/storage').DocumentRef): void {
+    const token = ++watchToken;
     unwatchExternal?.();
     unwatchExternal = undefined;
     if (desktop?.capabilities.canWatch) {
-      void desktop.watch(ref, () => void onChangedExternal(ref));
+      // The subscription resolves late: a stale one unwatches itself, the
+      // current one stores its handle so the next arm can release it.
+      void desktop.watch(ref, () => void onChangedExternal(ref)).then((unwatch) => {
+        if (token === watchToken) unwatchExternal = unwatch;
+        else unwatch();
+      });
     }
   }
 
