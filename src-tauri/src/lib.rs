@@ -267,6 +267,7 @@ pub fn run() {
             appdata::appdata_write,
             folder_tree::verify_tree_path,
             folder_tree::trash_path,
+            folder_tree::rename_path_replace,
             folder_tree::list_tree,
             folder_tree::copy_dir
         ])
