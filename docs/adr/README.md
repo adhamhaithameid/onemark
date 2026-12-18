@@ -36,5 +36,6 @@ One file per decision. Each records **what was rejected and why** — that is th
 | [0025](0025-two-app-modes-viewer-and-notes.md) | Two app modes: Viewer and Notes | Accepted · amends PRD §3.1, §6.2 |
 | [0026](0026-rust-core-tauri-ui-confirmed.md) | Keep the Rust core with a Tauri and TypeScript UI; move work into Rust only when measured | Accepted |
 | [0027](0027-live-view-lezer-decorations.md) | Build the Live view as decorations over the Lezer tree that CodeMirror already has | Accepted · amends 0006 |
+| [0035](0035-autosave-write-queues-notes-only.md) | Autosave: one write queue per tab, Notes only, desktop deferred | Accepted |
 
 [Template](0000-template.md)
