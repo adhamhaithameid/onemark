@@ -12,6 +12,12 @@ env:
   # runtime rather than at build time.
   WASM_BINDGEN_VERSION: 0.2.127
 
+# One push supersedes its predecessors: a stale run can never block a merge
+# with an out-of-date failure.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   rust:
     name: Rust — fmt, clippy, tests, CommonMark gate
@@ -81,6 +87,11 @@ jobs:
         run: ls -lh packages/engine/wasm/*/*.wasm
 
       - run: pnpm -r typecheck
+
+      # Deep-module boundaries (packages/README.md): entry points are the only
+      # way into a package; no cycles. Blocks coupling before it compiles.
+      - name: Module boundary gate
+        run: pnpm lint:boundaries
 
       # Includes the M0.3 round-trip gate, the NFR-6 determinism assertions, the
       # CommonMark/GFM conformance suites, the XSS corpus and the robustness
