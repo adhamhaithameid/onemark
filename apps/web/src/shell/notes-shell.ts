@@ -91,6 +91,14 @@ export interface NotesShellOptions {
   library?: LibraryStore;
   /** Fired after tree mutations so the entry can refresh its own views. */
   onChanged?: () => void;
+  /**
+   * The tree provider serves real documents: opens go through `openInTab`
+   * with a ref, so save-back and the per-document watch work (the desktop
+   * tree, onemark-g61.11). Without it, opens stay display-only snapshots.
+   */
+  realTreeOpens?: boolean;
+  /** A real document was opened; the entry arms its external-change watch. */
+  onDocumentOpen?(ref: DocumentRef): void;
 }
 
 export interface NotesShellHandle {
@@ -223,11 +231,24 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
         ? { library: { store: options.library, workspaceId: () => workspaceId } }
         : {}),
       onOpen: (entry) => {
-        // Pre-merge (g61.4): the tree provider owns reads, so the tab opens
-        // as a snapshot; save-back lands with the real provider.
+        if (!options.realTreeOpens) {
+          // Pre-merge (g61.4): the tree provider owns reads, so the tab
+          // opens as a snapshot; save-back lands with the real provider.
+          void tree
+            .read(entry)
+            .then((content) => workspace.openSnapshot({ ...entry, id: entry.path }, content))
+            .then(() => recordOpen(entry.path))
+            .then(() => options.onChanged?.());
+          return;
+        }
+        // The provider is the real storage (onemark-g61.11): a real open
+        // gives the tab its ref, so save-back and the watch work.
         void tree
-          .read(entry)
-          .then((content) => workspace.openSnapshot({ ...entry, id: entry.path }, content))
+          .stat(entry.path)
+          .then((meta) => workspace.openInTab({ id: entry.path, name: entry.name, path: entry.path, size: meta.size, modifiedAt: meta.modifiedAt }))
+          .then((summary) => {
+            if (summary.refId) options.onDocumentOpen?.({ id: summary.refId, name: summary.title, path: entry.path, size: 0, modifiedAt: 0 });
+          })
           .then(() => recordOpen(entry.path))
           .then(() => options.onChanged?.());
       },

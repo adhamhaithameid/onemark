@@ -7,6 +7,7 @@ import { AtomicStorageProvider, IdbLibraryStore, IdbWorkspaceStore, MemoryJourna
 
 import { applyTheme, onSystemThemeChange, type ThemeChoice } from './theme.js';
 import { createWorkspace } from './workspace.js';
+import { createExternalChangeWatch } from './external-change.js';
 import { startWorkerEngine, type WorkerEngine } from './worker-engine.js';
 import { createAppDataJournal, createDesktopAdapter } from './tauri-folder-tree-adapter.js';
 import type { TauriFolderTree } from './tauri-folder-tree.js';
@@ -139,21 +140,10 @@ async function boot(): Promise<void> {
 
   // Desktop-only affordance: folder open (tasks 2.3–2.4). Hidden on web.
   const openFolderButton = document.getElementById('open-folder-button');
-  let unwatchExternal: (() => void) | undefined;
 
   async function openAndWatch(ref: import('@onemark/storage').DocumentRef): Promise<void> {
-    // Re-arm the watcher per document (task 2.6): external changes (e.g. a
-    // git pull in another terminal) reload the doc when there are no local
-    // edits to lose.
-    unwatchExternal?.();
     await workspace.openDocument(ref);
-    // The watch surface is desktop-only and lives on the wrapped provider,
-    // not on the atomic v1 wrapper. WatchCore (g61.9) coalesces bursts.
-    if (desktop?.capabilities.canWatch) {
-      unwatchExternal = await desktop.watch(ref, () => {
-        if (!workspace.isDirty()) void workspace.openDocument(ref);
-      });
-    }
+    externalChangeWatch.arm(ref);
   }
 
   if (openFolderButton instanceof HTMLButtonElement) {
@@ -201,6 +191,12 @@ async function boot(): Promise<void> {
     editing: true,
     ...(assets ? { assets } : {}),
   });
+  // The external-change rule (onemark-g61.11, PRD v2 Writing): equal text is
+  // our own autosave write — no reload, no prompt; a clean tab reloads, a
+  // dirty tab asks. The watch surface is desktop-only and lives on the
+  // wrapped provider; WatchCore (g61.9) coalesces bursts.
+  const externalChangeWatch = createExternalChangeWatch(workspace, desktop);
+
 
   // View switcher (onemark-76u.2): Read / Source / Split / Live, remembered
   // per document inside the workspace. The switch keeps the cursor and the
@@ -367,6 +363,10 @@ async function boot(): Promise<void> {
         // Phase 1.4 (onemark-g61.10): favourites, pins and recents in app
         // data; the sections and the tree pin order read from here.
         ...(libraryStore ? { library: libraryStore } : {}),
+        // Phase 2.3 (onemark-g61.11): the desktop tree serves real
+        // documents; every open arms its external-change watch.
+        ...(IN_TAURI ? { realTreeOpens: true } : {}),
+        ...(IN_TAURI ? { onDocumentOpen: (ref: import('@onemark/storage').DocumentRef) => externalChangeWatch.arm(ref) } : {}),
         // onemark-4mr.4: every toolbar action is reachable by palette
         // (Cmd/Ctrl+Shift+P). The shell adds its own mode-switch command.
         commands: paletteCommands(),
