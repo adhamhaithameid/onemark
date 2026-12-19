@@ -283,6 +283,7 @@ export interface HarnessConfig {
   folder?: string | null;
   mode?: string | null;
   file?: string | null;
+  phase?: string | null;
 }
 
 /**
@@ -292,6 +293,15 @@ export interface HarnessConfig {
 export async function readHarnessConfig(): Promise<HarnessConfig | null> {
   const invoke = shellInvoke();
   return (await invoke('e2e_harness_config', {})) as HarnessConfig | null;
+}
+
+/**
+ * The harness's boot marker (onemark-76u.5.2): app data, read by the
+ * harness to see how far the boot hooks got. Never written without them.
+ */
+export async function writeHarnessMarker(state: Record<string, unknown>): Promise<void> {
+  const invoke = shellInvoke();
+  await invoke('appdata_write', { name: 'harness-boot.json', contents: JSON.stringify(state) });
 }
 
 /** The shell's invoke bridge; shell-only by construction. */

@@ -12,6 +12,13 @@ license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
 
 [workspace]
 
+# Tauri v2 serves the embedded frontendDist only with this feature
+# (otherwise the context keeps `devUrl` and a plain `cargo build` needs a
+# dev server). The tauri CLI enables it for `tauri build`; it stays off by
+# default so `tauri dev` keeps its hot reload.
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

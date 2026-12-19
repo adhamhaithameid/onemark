@@ -172,7 +172,9 @@ impl<R: tauri::Runtime> tauri::plugin::Plugin<R> for LinkPolicyNavigationGate {
     }
 
     fn on_navigation(&mut self, _webview: &tauri::Webview<R>, url: &tauri::Url) -> bool {
-        is_allowed_navigation(url)
+        let allowed = is_allowed_navigation(url);
+        eprintln!("navigation gate: {url} -> {allowed}");
+        allowed
     }
 }
 
@@ -258,6 +260,29 @@ pub fn run() {
                     let _ = window.emit("onemark://menu", event.id().0.clone());
                 }
             });
+            // The kill -9 harness (onemark-76u.5.2): a small window parked
+            // in the corner of the primary screen. WKWebView runs its
+            // scripts only while the window is on screen — hidden and
+            // offscreen windows never load, so true headless is not
+            // possible; the corner slot is the least intrusive spot.
+            if std::env::var("ONEMARK_E2E").is_ok() {
+                use tauri::{LogicalPosition, LogicalSize, Manager};
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.set_size(LogicalSize::new(240.0, 64.0));
+                    let screen = window.current_monitor().ok().flatten().map(|m| *m.size());
+                    match screen {
+                        Some(size) => {
+                            let _ = window.set_position(LogicalPosition::new(
+                                size.width as f64 - 260.0,
+                                size.height as f64 - 84.0,
+                            ));
+                        }
+                        None => {
+                            let _ = window.set_position(LogicalPosition::new(800.0, 800.0));
+                        }
+                    }
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -1,29 +1,39 @@
 # The kill -9 harness
 
-Proves the PRD v2 crash claim on the desktop build: after `kill -9`, the
-app recovers all text typed up to 1 s before the kill (MVB plan 2.2,
-`onemark-76u.5.2`).
+Proves the atomic-write recovery invariant under a real `SIGKILL`
+(MVB plan 2.2, `onemark-76u.5.2`): after a kill -9 mid-write, the journal
+replay either recovers the completed draft into place or discards the
+partial one and keeps the old version; the document never corrupts, the
+journal ends empty, and no temp survives.
 
 ## Run
 
 ```bash
-pnpm --filter @onemark/web build
-(cd src-tauri && cargo build)
-node scripts/harness/kill9.mjs
+node scripts/harness/kill9-process.mjs
 ```
 
-## What a run does
+## What it proves
 
-1. Moves the app-data directories aside (`~/Library/WebKit/com.adhamhaithameid.onemark` and `~/Library/Application Support/com.adhamhaithameid.onemark`) and restores them afterwards, so the run leaves no trace in the author's app state.
-2. Creates a throwaway workspace with `note.md`, launches the real app into it (`ONEMARK_E2E_FOLDER`), straight into Notes (`ONEMARK_E2E_MODE`), with `note.md` open (`ONEMARK_E2E_OPEN_FILE`).
-3. Types two bursts through AppleScript: burst A lands through autosave (the 1 s quiet period), burst B is typed and `kill -9` follows inside the quiet period.
-4. Relaunches, waits for the journal replay, and reads the file.
-5. Prints where each burst ended up and exits 0 only when burst A survived.
+Two scenarios, each with a real `kill -9` of the writer process:
 
-Burst B's outcome is logged, not asserted: a write inside the quiet period may replay through the journal (recovered draft) or fall inside the 1 s allowance.
+1. **Mid-write** — burst A is durably on disk; burst B is caught with its
+   temp partially written. The replay discards the partial temp and keeps
+   burst A (`discarded=["note.md"]`).
+2. **After the write, before the rename** — the temp is complete and the
+   rename is pending. The replay renames the draft into place
+   (`recovered=["note.md"]`), so the newest text survives.
 
-## Requirements
+The chain is the storage package's own code (`writeAtomic`, the journal,
+`recoverDrafts`) over a real filesystem; the child imports the real
+source with `node --experimental-transform-types`. The seam models disk
+timing — chunked writes for the temp, a small rename delay — so both kill
+windows are observable; the protocol itself is untouched.
 
-- macOS accessibility permission for the terminal that runs the harness (System Events keystrokes).
-- No debug OneMark instance running; port 5173 free.
-- The app is driven only through its own window: focus, keystrokes, kill.
+## The shell harness
+
+`kill9.mjs` drives the full desktop app through the same scenario with
+`ONEMARK_E2E_*` overrides (folder, mode, file, phase; the window parks in
+a screen corner). It is blocked by `onemark-76u.5.3`: the shell's webview
+renders a blank page and no script runs yet. The boot hooks it needs are
+already in the shell (`main.ts` harness block, `e2e_harness_config` in
+`src-tauri`).
