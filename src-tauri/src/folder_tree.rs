@@ -112,6 +112,45 @@ pub fn rename_path_replace(root: &str, from: &str, to: &str) -> Result<(), Strin
     std::fs::rename(&from, &to).map_err(|e| format!("cannot rename over the target: {e}"))
 }
 
+/// The kill -9 harness's launch config (onemark-76u.5.2): the folder to
+/// open, the mode to launch into, and the file to open — all from the
+/// environment, so the harness never touches the dialog or the mode
+/// button. Absent (null) for every normal launch; a browser cannot read
+/// process environment, which is why this lives on the Rust side.
+#[derive(Debug, serde::Serialize)]
+pub struct HarnessConfig {
+    pub folder: Option<String>,
+    pub mode: Option<String>,
+    pub file: Option<String>,
+    pub phase: Option<String>,
+}
+
+#[tauri::command]
+pub fn e2e_harness_config() -> Option<HarnessConfig> {
+    let read = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+    let has = |name: &str| read(name).is_some();
+    eprintln!(
+        "e2e_harness_config invoked: folder={} mode={} file={}",
+        has("ONEMARK_E2E_FOLDER"),
+        has("ONEMARK_E2E_MODE"),
+        has("ONEMARK_E2E_OPEN_FILE")
+    );
+    let config = HarnessConfig {
+        folder: read("ONEMARK_E2E_FOLDER"),
+        mode: read("ONEMARK_E2E_MODE"),
+        file: read("ONEMARK_E2E_OPEN_FILE"),
+        phase: read("ONEMARK_E2E_PHASE"),
+    };
+    if config.folder.is_none()
+        && config.mode.is_none()
+        && config.file.is_none()
+        && config.phase.is_none()
+    {
+        return None;
+    }
+    Some(config)
+}
+
 /// One recursive walk of `root`, reporting every entry with its kind.
 /// Symlinks are reported as `symlink` and never followed — no loop can hang
 /// the walk, and a linked directory cannot widen it. Empty folders appear.
@@ -485,5 +524,40 @@ mod tests {
             }
         }
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod harness_config_tests {
+    use super::e2e_harness_config;
+
+    #[test]
+    fn reports_the_harness_variables_and_stays_absent_without_them() {
+        std::env::remove_var("ONEMARK_E2E_FOLDER");
+        std::env::remove_var("ONEMARK_E2E_MODE");
+        std::env::remove_var("ONEMARK_E2E_OPEN_FILE");
+        assert!(e2e_harness_config().is_none(), "no variables, no config");
+
+        std::env::set_var("ONEMARK_E2E_FOLDER", "/tmp/harness-ws");
+        std::env::set_var("ONEMARK_E2E_MODE", "notes");
+        std::env::set_var("ONEMARK_E2E_OPEN_FILE", "note.md");
+        std::env::set_var("ONEMARK_E2E_PHASE", "ready");
+        let config = e2e_harness_config().expect("config");
+        assert_eq!(config.folder.as_deref(), Some("/tmp/harness-ws"));
+        assert_eq!(config.mode.as_deref(), Some("notes"));
+        assert_eq!(config.file.as_deref(), Some("note.md"));
+        assert_eq!(config.phase.as_deref(), Some("ready"));
+        std::env::remove_var("ONEMARK_E2E_PHASE");
+
+        std::env::remove_var("ONEMARK_E2E_FOLDER");
+        std::env::remove_var("ONEMARK_E2E_MODE");
+        std::env::remove_var("ONEMARK_E2E_OPEN_FILE");
+        std::env::remove_var("ONEMARK_E2E_PHASE");
+        std::env::set_var("ONEMARK_E2E_FOLDER", "");
+        assert!(
+            e2e_harness_config().is_none(),
+            "an empty variable is absent"
+        );
+        std::env::remove_var("ONEMARK_E2E_FOLDER");
     }
 }

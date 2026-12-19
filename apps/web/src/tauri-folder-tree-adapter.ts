@@ -24,6 +24,8 @@ import { WatchCore } from '@onemark/storage';
 import type { JournalEntry, JournalStore } from '@onemark/storage';
 import type { FolderTreeAdapter, NativeTreeRow } from './tauri-folder-tree.js';
 import { FOLDER_OPEN_OPTIONS } from './folder-open-options.js';
+import { shellInvoke } from './shell-invoke.js';
+import { pickFolderWithHarnessOverride } from './harness.js';
 
 /** One entry of the fs plugin's `readDir`. */
 export interface BridgeDirEntry {
@@ -278,15 +280,6 @@ export function createAppDataJournal(invoke?: TauriBridge['invoke'], name = 'dra
   };
 }
 
-/** The shell's invoke bridge; shell-only by construction. */
-function shellInvoke(): TauriBridge['invoke'] {
-  const internals = (window as unknown as {
-    __TAURI_INTERNALS__?: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
-  }).__TAURI_INTERNALS__;
-  if (!internals) throw new Error('not inside the Tauri shell');
-  return internals.invoke.bind(internals) as TauriBridge['invoke'];
-}
-
 /**
  * The real bridge, from the dynamically imported plugin APIs. Shell-only:
  * it must never be called from the web build (the imports stay dynamic, so
@@ -300,10 +293,11 @@ export async function createDesktopAdapter(): Promise<DesktopFolderTreeAdapter> 
   const invoke = shellInvoke();
 
   const bridge: TauriBridge = {
-    pickFolder: async () => {
-      const picked = await dialog.open(FOLDER_OPEN_OPTIONS);
-      return typeof picked === 'string' ? picked : null;
-    },
+    pickFolder: async () =>
+      pickFolderWithHarnessOverride(invoke, async () => {
+        const picked = await dialog.open(FOLDER_OPEN_OPTIONS);
+        return typeof picked === 'string' ? picked : null;
+      }),
     invoke: <T>(command: string, args?: Record<string, unknown>) => invoke(command, args) as Promise<T>,
     readDir: (path) => fs.readDir(path),
     mkdir: (path, options) => fs.mkdir(path, options),
