@@ -18,6 +18,7 @@ function fakeBridge(seed: Record<string, { kind: 'file' | 'dir' | 'symlink'; con
   );
   fs.set(ROOT, { kind: 'dir', content: '' });
   const invokes: Array<{ command: string; args: Record<string, unknown> }> = [];
+  const appData = new Map<string, string>();
   let watchCallback: ((event: BridgeWatchEvent) => void) | undefined;
   let unwatched = 0;
   const kv = new Map<string, string>();
@@ -39,6 +40,13 @@ function fakeBridge(seed: Record<string, { kind: 'file' | 'dir' | 'symlink'; con
             modified_at_ms: 1000,
           }));
         return rows as T;
+      }
+      if (command === 'appdata_read') {
+        return (appData.get(String(args?.name)) ?? null) as T;
+      }
+      if (command === 'appdata_write') {
+        appData.set(String(args?.name), String(args?.contents));
+        return undefined as T;
       }
       if (
         command === 'verify_tree_path' ||
@@ -210,7 +218,8 @@ describe('buildFolderTreeAdapter', () => {
     await expect(adapter.trash('/etc/hosts')).rejects.toThrow(/outside|root/i);
     await expect(adapter.copyDir('/other/src', `${ROOT}/x`)).rejects.toThrow(/outside|root/i);
     await expect(adapter.renameReplace('/etc/hosts', `${ROOT}/x`)).rejects.toThrow(/outside|root/i);
-    expect(fake.invokes).toHaveLength(0); // nothing reached the shell
+    // Only the open's own app-data write reached the shell.
+    expect(fake.invokes.filter((call) => call.command !== 'appdata_write')).toHaveLength(0);
   });
 
   it('maps list_tree rows into native tree rows', async () => {
@@ -237,20 +246,12 @@ describe('buildFolderTreeAdapter', () => {
 
   it('restores the remembered root and reports it', async () => {
     const fake = fakeBridge();
-    let remembered: string | null = null;
-    const kvBridge: TauriBridge = {
-      ...fake.bridge,
-      kvGet: async () => remembered,
-      kvSet: async (_key, value) => {
-        remembered = value;
-      },
-    };
-    const first = buildFolderTreeAdapter(kvBridge);
-    expect(await first.restore()).toBe(false);
+    const first = buildFolderTreeAdapter(fake.bridge);
+    expect(await first.restore()).toBe(false); // nothing remembered yet
     await first.openFolder();
-    expect(remembered).toBe(ROOT);
+    expect(await first.restore()).toBe(true); // the write persisted
 
-    const second = buildFolderTreeAdapter(kvBridge);
+    const second = buildFolderTreeAdapter(fake.bridge);
     expect(await second.restore()).toBe(true);
     expect(second.currentRoot()).toBe(ROOT);
   });

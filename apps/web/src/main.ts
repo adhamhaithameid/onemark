@@ -7,7 +7,7 @@ import { AtomicStorageProvider, IdbLibraryStore, IdbWorkspaceStore, MemoryJourna
 
 import { applyTheme, onSystemThemeChange, type ThemeChoice } from './theme.js';
 import { createWorkspace } from './workspace.js';
-import { readHarnessOrError, runHarnessBootPhase, type HarnessConfig } from './harness.js';
+import { readHarnessOrError, runHarnessBootPhase, writeHarnessMarker } from './harness.js';
 import { createExternalChangeWatch } from './external-change.js';
 import { startWorkerEngine, type WorkerEngine } from './worker-engine.js';
 import { createAppDataJournal, createDesktopAdapter } from './tauri-folder-tree-adapter.js';
@@ -30,8 +30,10 @@ const THEME_CYCLE: ThemeChoice[] = ['system', 'light', 'dark'];
 /** True only inside the Tauri shell (M2 desktop build). */
 const IN_TAURI = '__TAURI_INTERNALS__' in window;
 
-/** Browser KV (app metadata). Notes writes it; Viewer never does (ADR-0025). */
-const kv: KV = {
+/** Browser KV (app metadata). Notes writes it; Viewer never does (ADR-0025).
+ * On the shell this is replaced with the app-data KV (76u.5.3): WebKit's
+ * localStorage deadlocks in the instance after a SIGKILL. */
+let kv: KV = {
   getItem: (key) => (typeof localStorage === 'undefined' ? null : localStorage.getItem(key)),
   setItem: (key, value) => {
     if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
@@ -66,12 +68,26 @@ async function pickStorage(): Promise<{
     // Rust commands; everything Tauri is dynamically imported so the web
     // build never pulls it. The v1 document surface (list/read/put/watch)
     // is unchanged — the Viewer path is untouched.
+    const marker = async (stage: string): Promise<void> => {
+      try {
+        const { writeHarnessMarker } = await import('./harness.js');
+        await writeHarnessMarker({ stage });
+      } catch {
+        // the harness channel is diagnostic only
+      }
+    };
+    await marker('pick-storage-start');
     const adapter = await createDesktopAdapter();
+    await marker('adapter-created');
+    await marker('tree-import-start');
     const { TauriFolderTree } = await import('./tauri-folder-tree.js');
+    await marker('tree-imported');
     desktop = new TauriFolderTree(adapter);
+    await marker('tree-new');
     // The remembered folder reopens at boot ("Call once at boot"), so the
     // library and the Notes tree are there without a re-pick (onemark-g61.9).
     await desktop.restore();
+    await marker('restored');
     inner = desktop;
     journal = createAppDataJournal();
   } else {
@@ -91,6 +107,29 @@ async function pickStorage(): Promise<{
 }
 
 async function boot(): Promise<void> {
+  if (IN_TAURI) {
+    try {
+      const { writeHarnessMarker } = await import('./harness.js');
+      await writeHarnessMarker({ stage: 'boot-start' });
+    } catch {
+      // the harness channel is diagnostic only
+    }
+  }
+  // The shell KV reads/writes app data, never localStorage (76u.5.3):
+  // WebKit's localStorage deadlocks in the instance after a SIGKILL.
+  if (IN_TAURI) {
+    try {
+      const { appDataKV } = await import('./app-data-kv.js');
+      kv = await appDataKV();
+    } catch {
+      // keep the localStorage fallback; boot continues
+    }
+  }
+
+  // The harness config load happens FIRST: its command grants the fs
+  // scope for the harness folder, which pickStorage's restore needs.
+  const harnessLoad = await readHarnessOrError(IN_TAURI);
+  const harness = harnessLoad.config;
   const [engine, highlighter, { storage, desktop, degraded: storageDegraded }] = await Promise.all([
     startWorkerEngine(() =>
       new Worker(new URL('./parse.worker.ts', import.meta.url), { type: 'module' }),
@@ -100,15 +139,12 @@ async function boot(): Promise<void> {
     loadWebEngine().catch(() => undefined), // warm the direct build for worker fallback
   ]);
 
-  // The kill -9 harness's launch config (onemark-76u.5.2): the environment
-  // overrides live on the Rust side (a browser cannot read process env).
-  // Absent for every normal launch.
-  const harnessLoad = await readHarnessOrError(IN_TAURI);
-  const harness = harnessLoad.config;
-
   // The harness folder opens before the mode settles, so the Notes tree
   // mounts with it (the picker override answers the environment folder).
-  if (harness?.folder && desktop) await desktop.openFolder();
+  if (harness) {
+    if (harness.folder && desktop) await desktop.openFolder();
+    await writeHarnessMarker({ stage: 'storage', folder: desktop?.currentRoot() ?? null });
+  }
 
   // Crash recovery (onemark-76u.5): replay the journal once at boot, so a
   // draft caught between write and rename lands in its document. A corrupt
@@ -362,7 +398,9 @@ async function boot(): Promise<void> {
       // Lazy shell (onemark-4mr.9): the Notes composition is a dynamic
       // import, so the Viewer entry never carries its bytes.
       const { mountNotesShell } = await import('./shell/notes-shell.js');
-      notesHandle = await mountNotesShell({
+      if (harness) await writeHarnessMarker({ stage: 'notes-shell-imported' });
+      try {
+        notesHandle = await mountNotesShell({
         workspace,
         storage,
         root: document.body,
@@ -385,10 +423,28 @@ async function boot(): Promise<void> {
         commands: paletteCommands(),
         onSwitchMode: () => void setMode('viewer', { persist: true }),
         onSettingsChange: () => applySettings(loadSettings(kv)),
+        onDocumentOpen: (ref) => externalChangeWatch.arm(ref),
+        ...(IN_TAURI ? { realTreeOpens: true } : {}),
+        ...(harness
+          ? {
+              onMounted: () => {
+                void writeHarnessMarker({ stage: 'notes-shell-mounted' });
+              },
+              onStage: (stage: string) => {
+                void writeHarnessMarker({ stage });
+              },
+            }
+          : {}),
       });
+      if (harness) await writeHarnessMarker({ stage: 'notes-shell-mounted' });
+      } catch (error) {
+        if (harness) await writeHarnessMarker({ stage: 'mount-error', error: String(error).slice(0, 300) });
+        throw error;
+      }
       // The desktop tree is the restored or picked folder (onemark-g61.9);
       // web mounts a tree only through the Workspaces section.
       if (IN_TAURI && desktop?.currentRoot()) notesHandle.mountTree(desktop);
+      if (harness) await writeHarnessMarker({ stage: 'tree-mounted', folder: desktop?.currentRoot() ?? null });
     }
   }
 
@@ -475,7 +531,9 @@ async function boot(): Promise<void> {
   setPane('split');
 
   // Boot state: the launch rule is applied once the storage pick resolves.
+  if (harness) await writeHarnessMarker({ stage: 'before-setmode', wanted: mode });
   await setMode(mode);
+  if (harness) await writeHarnessMarker({ stage: 'after-setmode', mode });
 
   // The headless kill -9 harness (onemark-76u.5.2): the app drives its own
   // scenario, phase by phase; the outer script only launches, kills at the

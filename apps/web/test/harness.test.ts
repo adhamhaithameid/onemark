@@ -74,8 +74,9 @@ function fakeDeps(seedText: string, fileText: string) {
         texts.push(text);
         calls.push(`text(${text.length})`);
       },
-      tabs: () => [{ id: 'tab-1' }],
+      tabs: () => [{ id: 'tab-1', saveState: 'pending', dirty: true }],
       tabState: () => ({ text: seedText }),
+      save: async () => {},
     },
     storage: {
       list: async () => [{ name: 'note.md' }],
@@ -103,7 +104,9 @@ describe('the scenario', () => {
     expect(h.sleeps[0]).toBe(2_500);
     expect(h.texts[1]).toContain('harness burst B marker');
     expect(h.texts[1]).toContain('harness burst A marker');
-    expect(h.markers).toEqual([{ phase: 'ready-for-kill' }]);
+    expect(h.markers).toEqual([
+      { phase: 'ready-for-kill', saveState: 'pending', dirty: true },
+    ]);
   });
 
   it('assert: reports both the tab text and the file text', async () => {
@@ -148,6 +151,10 @@ describe('the boot phase hook', () => {
         order.push('folder');
       },
       writeMarker: h.deps.writeMarker,
+      sleep: async (ms) => {
+        h.sleeps.push(ms);
+        h.calls.push(`sleep(${ms})`);
+      },
     });
     expect(order).toEqual(['folder', 'open']);
   });

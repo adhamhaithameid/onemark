@@ -97,7 +97,10 @@ export type DesktopFolderTreeAdapter = Omit<FolderTreeAdapter, 'verifyInRootPath
 };
 
 export function buildFolderTreeAdapter(bridge: TauriBridge): DesktopFolderTreeAdapter {
-  const ROOT_KEY = 'onemark.folder.root';
+  // The remembered root lives in app data (ADR-0031: app metadata never in
+  // localStorage) — WebKit's localStorage can deadlock for a long time in
+  // the instance after a SIGKILL, which froze crash recovery (76u.5.3).
+  const ROOT_FILE = 'root.json';
   let root: string | null = null;
   let watcher: (() => void) | null = null;
   let core: WatchCore | null = null;
@@ -201,10 +204,10 @@ export function buildFolderTreeAdapter(bridge: TauriBridge): DesktopFolderTreeAd
 
     // --- root + watch management ---
     async restore() {
-      const remembered = await bridge.kvGet(ROOT_KEY);
+      const remembered = await bridge.invoke<string | null>('appdata_read', { name: ROOT_FILE });
       if (!remembered) return false;
       if (!(await bridge.exists(remembered))) {
-        await bridge.kvSet(ROOT_KEY, '');
+        await bridge.invoke('appdata_write', { name: ROOT_FILE, contents: '' });
         return false;
       }
       root = remembered;
@@ -214,7 +217,7 @@ export function buildFolderTreeAdapter(bridge: TauriBridge): DesktopFolderTreeAd
       const picked = await bridge.pickFolder();
       if (!picked) return false;
       root = picked;
-      await bridge.kvSet(ROOT_KEY, picked);
+      await bridge.invoke('appdata_write', { name: ROOT_FILE, contents: picked });
       return true;
     },
     currentRoot: () => root,

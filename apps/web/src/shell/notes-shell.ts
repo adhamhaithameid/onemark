@@ -91,6 +91,10 @@ export interface NotesShellOptions {
   library?: LibraryStore;
   /** Fired after tree mutations so the entry can refresh its own views. */
   onChanged?: () => void;
+  /** Dev diagnostic (onemark-76u.5.3): the mount finished booting. */
+  onMounted?: () => void;
+  /** Dev diagnostic (onemark-76u.5.3): the mount's async stages. */
+  onStage?: (stage: string) => void;
   /**
    * The tree provider serves real documents: opens go through `openInTab`
    * with a ref, so save-back and the per-document watch work (the desktop
@@ -718,11 +722,15 @@ export async function mountNotesShell(options: NotesShellOptions): Promise<Notes
     updateStatusbar();
   });
 
+  options.onStage?.('restore-session-start');
   await restoreSession();
+  options.onStage?.('restore-session-done');
   await refreshLibrary();
+  options.onStage?.('refresh-library-done');
   persistSession();
   scheduleOutlineRefresh();
   updateStatusbar();
+  options.onMounted?.();
 
   return {
     refreshLibrary,

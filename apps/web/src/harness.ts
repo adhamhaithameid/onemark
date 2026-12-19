@@ -52,8 +52,10 @@ export interface HarnessScenarioDependencies {
   workspace: {
     openDocument(ref: { id: string; name: string; path: string }): Promise<void>;
     setDocumentText(text: string): void;
-    tabs(): ReadonlyArray<{ id: string }>;
+    tabs(): ReadonlyArray<{ id: string; saveState: string; dirty: boolean }>;
     tabState(id: string): { text: string } | undefined;
+    /** Writes the active tab now; rejects with the write error. */
+    save(): Promise<unknown>;
   };
   storage: {
     list(): Promise<Array<{ name: string }>>;
@@ -85,10 +87,18 @@ export async function runKill9Scenario(
       const tabId = deps.workspace.tabs()[0]!.id;
       const seed = deps.workspace.tabState(tabId)?.text ?? '';
       deps.workspace.setDocumentText(`${seed}\n${BURST_A}\n`);
-      // The quiet period is 1 s; wait past it so the write lands.
+      // The quiet period is 1 s; wait past it so burst A lands durably.
       await deps.sleep(2_500);
+      // Burst B goes in and the marker goes out AT ONCE: the marker sits
+      // inside burst B's quiet period, so the outer script's kill -9 races
+      // the autosave — the exact window the PRD talks about.
       deps.workspace.setDocumentText(`${seed}\n${BURST_A}\n${BURST_B}\n`);
-      await deps.writeMarker({ phase: 'ready-for-kill' });
+      const tab = deps.workspace.tabs()[0]!;
+      await deps.writeMarker({
+        phase: 'ready-for-kill',
+        saveState: tab.saveState,
+        dirty: tab.dirty,
+      });
     } else if (harness.phase === 'assert') {
       await deps.workspace.openDocument(fullRef);
       const tabId = deps.workspace.tabs()[0]!.id;
@@ -122,6 +132,8 @@ export async function runHarnessBootPhase(options: {
   openFolder(): Promise<void>;
   /** Injectable for tests; the real writer goes to app data. */
   writeMarker?(state: Record<string, unknown>): Promise<void>;
+  /** Injectable for tests; the real wait is a 2.5 s timer. */
+  sleep?(ms: number): Promise<void>;
 }): Promise<void> {
   const { harness, load, insideShell, isDev } = options;
   // The harness folder opens before the mode settles, so the Notes tree
@@ -139,6 +151,6 @@ export async function runHarnessBootPhase(options: {
     workspace: options.workspace,
     storage: options.storage,
     writeMarker,
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    sleep: options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
   });
 }

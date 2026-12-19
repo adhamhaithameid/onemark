@@ -126,21 +126,21 @@ pub struct HarnessConfig {
 }
 
 #[tauri::command]
-pub fn e2e_harness_config() -> Option<HarnessConfig> {
+pub fn e2e_harness_config(app: tauri::AppHandle) -> Option<HarnessConfig> {
     let read = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
     let has = |name: &str| read(name).is_some();
-    eprintln!(
-        "e2e_harness_config invoked: folder={} mode={} file={}",
-        has("ONEMARK_E2E_FOLDER"),
-        has("ONEMARK_E2E_MODE"),
-        has("ONEMARK_E2E_OPEN_FILE")
-    );
     let config = HarnessConfig {
         folder: read("ONEMARK_E2E_FOLDER"),
         mode: read("ONEMARK_E2E_MODE"),
         file: read("ONEMARK_E2E_OPEN_FILE"),
         phase: read("ONEMARK_E2E_PHASE"),
     };
+    // A real dialog pick auto-scopes the folder for the fs plugin; the
+    // harness override must grant the same scope itself.
+    if let Some(folder) = config.folder.as_deref() {
+        use tauri_plugin_fs::FsExt;
+        let _ = app.fs_scope().allow_directory(folder, true);
+    }
     if config.folder.is_none()
         && config.mode.is_none()
         && config.file.is_none()
