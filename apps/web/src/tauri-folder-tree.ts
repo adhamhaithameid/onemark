@@ -94,6 +94,17 @@ export interface FolderTreeAdapter {
   /** OS trash (Rust `trash_path`, verified). */
   trash(path: string): Promise<void>;
   /**
+   * Opens (picks) the working folder and REMEMBERS it — the adapter owns
+   * the root, and every adapter method guards on it (onemark-76u.5.3:
+   * the provider used to set only its own root, so the real adapter
+   * refused every call with "no folder open").
+   */
+  openFolder(): Promise<boolean>;
+  /** Restores the remembered folder and reports it. */
+  restore(): Promise<boolean>;
+  /** The currently open folder, or null. */
+  currentRoot(): string | null;
+  /**
    * POSIX replace rename for the atomic seam (onemark-76u.5.1, ADR-0035):
    * renames `from` over `to` through the verified Rust command, replacing
    * an existing target, never touching the OS trash. Optional — fakes
@@ -109,7 +120,8 @@ export interface FolderTreeAdapter {
   verifyInRootPath?(root: string, relPath: string): Promise<string>;
 }
 
-const ROOT_KEY = 'onemark.folder.root';
+/** The adapter KV key of the remembered root (the adapter owns it, 76u.5.3). */
+export const ROOT_KEY = 'onemark.folder.root';
 const MD_RE = /\.md$/i;
 
 export interface TauriFolderTreeOptions {
@@ -141,22 +153,19 @@ export class TauriFolderTree implements TreeStorageProvider {
 
   /** Restores the remembered folder, if any. Call once at boot. */
   async restore(): Promise<boolean> {
-    const remembered = await this.adapter.kvGet(ROOT_KEY);
-    if (!remembered) return false;
-    if (!(await this.adapter.exists(remembered))) {
-      await this.adapter.kvSet(ROOT_KEY, '');
-      return false;
-    }
-    this.root = remembered;
+    // The adapter owns the root (its methods guard on it): it restores,
+    // and the provider mirrors it.
+    const restored = await this.adapter.restore();
+    if (!restored) return false;
+    this.root = this.adapter.currentRoot();
     return true;
   }
 
   /** Opens the OS folder picker; remembers the choice across launches. */
   async openFolder(): Promise<boolean> {
-    const picked = await this.adapter.pickFolder();
-    if (!picked) return false;
-    this.root = picked;
-    await this.adapter.kvSet(ROOT_KEY, picked);
+    const opened = await this.adapter.openFolder();
+    if (!opened) return false;
+    this.root = this.adapter.currentRoot();
     return true;
   }
 

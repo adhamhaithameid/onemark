@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { storageContract, treeContract } from '@onemark/storage/test/contract.js';
-import { TauriFolderTree, type DirEntry, type FolderTreeAdapter } from '../src/tauri-folder-tree.js';
+import { ROOT_KEY, TauriFolderTree, type DirEntry, type FolderTreeAdapter } from '../src/tauri-folder-tree.js';
 
 /**
  * FolderStorage v2 (onemark-g61.4) against a fake filesystem adapter. The
@@ -154,6 +154,17 @@ function fakeAdapter(seed: Record<string, Node> = {}) {
       if (!fs.has(path)) throw new Error(`not found: ${path}`);
       trashed.push(path);
       await adapter.remove(path);
+    },
+    currentRoot() {
+      return ROOT;
+    },
+    async openFolder() {
+      // Through this.* so kv wrappers in tests see the writes.
+      await this.kvSet(ROOT_KEY, ROOT);
+      return true;
+    },
+    async restore() {
+      return (await this.kvGet(ROOT_KEY)) !== null;
     },
     async verifyInRootPath(root, relPath) {
       if (vetoed.has(relPath)) throw new Error(`vetoed by verify: ${relPath}`);
