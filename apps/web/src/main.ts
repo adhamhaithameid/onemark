@@ -7,7 +7,7 @@ import { AtomicStorageProvider, IdbLibraryStore, IdbWorkspaceStore, MemoryJourna
 
 import { applyTheme, onSystemThemeChange, type ThemeChoice } from './theme.js';
 import { createWorkspace } from './workspace.js';
-import { createExternalChangeHandler, createWorkspaceBridge } from './external-change.js';
+import { createExternalChangeWatch } from './external-change.js';
 import { startWorkerEngine, type WorkerEngine } from './worker-engine.js';
 import { createAppDataJournal, createDesktopAdapter } from './tauri-folder-tree-adapter.js';
 import type { TauriFolderTree } from './tauri-folder-tree.js';
@@ -140,27 +140,10 @@ async function boot(): Promise<void> {
 
   // Desktop-only affordance: folder open (tasks 2.3–2.4). Hidden on web.
   const openFolderButton = document.getElementById('open-folder-button');
-  let unwatchExternal: (() => void) | undefined;
-
-  /** Arms the per-document watch (one at a time; the last opened document wins). */
-  let watchToken = 0;
-  function armWatch(ref: import('@onemark/storage').DocumentRef): void {
-    const token = ++watchToken;
-    unwatchExternal?.();
-    unwatchExternal = undefined;
-    if (desktop?.capabilities.canWatch) {
-      // The subscription resolves late: a stale one unwatches itself, the
-      // current one stores its handle so the next arm can release it.
-      void desktop.watch(ref, () => void onChangedExternal(ref)).then((unwatch) => {
-        if (token === watchToken) unwatchExternal = unwatch;
-        else unwatch();
-      });
-    }
-  }
 
   async function openAndWatch(ref: import('@onemark/storage').DocumentRef): Promise<void> {
     await workspace.openDocument(ref);
-    armWatch(ref);
+    externalChangeWatch.arm(ref);
   }
 
   if (openFolderButton instanceof HTMLButtonElement) {
@@ -212,18 +195,7 @@ async function boot(): Promise<void> {
   // our own autosave write — no reload, no prompt; a clean tab reloads, a
   // dirty tab asks. The watch surface is desktop-only and lives on the
   // wrapped provider; WatchCore (g61.9) coalesces bursts.
-  const onChangedExternal = createExternalChangeHandler(
-    createWorkspaceBridge(workspace, async (path) => {
-      if (!desktop) throw new Error('no desktop provider');
-      return desktop.read({
-        id: path,
-        name: path.split('/').pop() ?? path,
-        path,
-        size: 0,
-        modifiedAt: 0,
-      });
-    }),
-  );
+  const externalChangeWatch = createExternalChangeWatch(workspace, desktop);
 
 
   // View switcher (onemark-76u.2): Read / Source / Split / Live, remembered
@@ -394,7 +366,7 @@ async function boot(): Promise<void> {
         // Phase 2.3 (onemark-g61.11): the desktop tree serves real
         // documents; every open arms its external-change watch.
         ...(IN_TAURI ? { realTreeOpens: true } : {}),
-        ...(IN_TAURI ? { onDocumentOpen: (ref: import('@onemark/storage').DocumentRef) => armWatch(ref) } : {}),
+        ...(IN_TAURI ? { onDocumentOpen: (ref: import('@onemark/storage').DocumentRef) => externalChangeWatch.arm(ref) } : {}),
         // onemark-4mr.4: every toolbar action is reachable by palette
         // (Cmd/Ctrl+Shift+P). The shell adds its own mode-switch command.
         commands: paletteCommands(),

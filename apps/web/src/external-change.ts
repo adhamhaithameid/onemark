@@ -85,3 +85,52 @@ export function createWorkspaceBridge(
       ),
   };
 }
+
+/** The slice of the desktop provider the watch needs (tests drive a fake). */
+export interface DesktopProviderWatch {
+  readonly capabilities: { canWatch: boolean };
+  read(ref: DocumentRef): Promise<string>;
+  watch(ref: DocumentRef, onChange: () => void): Promise<() => void>;
+}
+
+/**
+ * The desktop external-change watch, assembled (onemark-g61.11): the
+ * handler over the workspace bridge, plus the one-at-a-time watch arm whose
+ * late-resolving subscription supersedes the previous one. `desktop` is
+ * undefined on web; the arm then never arms and the handler never fires.
+ */
+export function createExternalChangeWatch(
+  workspace: WorkspaceForWatch,
+  desktop: DesktopProviderWatch | undefined,
+) {
+  const onChanged = createExternalChangeHandler(
+    createWorkspaceBridge(workspace, (path) => {
+      if (!desktop) throw new Error('no desktop provider');
+      return desktop.read({
+        id: path,
+        name: path.split('/').pop() ?? path,
+        path,
+        size: 0,
+        modifiedAt: 0,
+      });
+    }),
+  );
+  let unwatch: (() => void) | undefined;
+  let token = 0;
+  return {
+    onChanged,
+    /** Arms the per-document watch; the last armed document wins. */
+    arm(ref: DocumentRef): void {
+      const current = ++token;
+      unwatch?.();
+      unwatch = undefined;
+      if (!desktop?.capabilities.canWatch) return;
+      // The subscription resolves late: a stale one unwatches itself, the
+      // current one stores its handle so the next arm can release it.
+      void desktop.watch(ref, () => void onChanged(ref)).then((stop) => {
+        if (current === token) unwatch = stop;
+        else stop();
+      });
+    },
+  };
+}

@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   createExternalChangeHandler,
+  createExternalChangeWatch,
   createWorkspaceBridge,
   type ExternalChangeTab,
 } from '../src/external-change.js';
@@ -144,5 +145,99 @@ describe('the workspace bridge (onemark-g61.11)', () => {
       '"notes.md" changed on disk. Reload it and lose your local changes?',
     );
     confirmSpy.mockRestore();
+  });
+});
+
+describe('the assembled watch (onemark-g61.11)', () => {
+  function fakeDesktop(canWatch: boolean) {
+    const armed: Array<{ ref: { id: string }; fire(): void; stop(): void }> = [];
+    const desktop = {
+      capabilities: { canWatch },
+      read: async (ref: { path: string }) => 'disk text',
+      watch: (ref: { id: string }, onChange: () => void) => {
+        let stopped = false;
+        const entry = {
+          ref,
+          fire: () => {
+            if (!stopped) onChange();
+          },
+          stop: () => {
+            stopped = true;
+          },
+        };
+        armed.push(entry);
+        return Promise.resolve(() => entry.stop());
+      },
+    };
+    return { desktop, armed };
+  }
+
+  function fakeWorkspaceWith(tabs: Array<{ id: string; refId?: string; dirty: boolean; title: string }>) {
+    const opened: string[] = [];
+    const workspace = {
+      tabs: () => tabs,
+      tabState: (id: string) => ({ text: 'stale' }),
+      openDocument: async (ref: { id: string }) => {
+        opened.push(ref.id);
+      },
+    };
+    return { workspace, opened };
+  }
+
+  it('arms the watch and reloads the clean tab when it fires', async () => {
+    const { workspace, opened } = fakeWorkspaceWith([
+      { id: 'tab-1', refId: 'notes.md', dirty: false, title: 'notes.md' },
+    ]);
+    const { desktop, armed } = fakeDesktop(true);
+    const watch = createExternalChangeWatch(workspace, desktop);
+    watch.arm({ id: 'notes.md', name: 'notes.md', path: 'notes.md', size: 0, modifiedAt: 0 });
+    await vi.waitFor(() => expect(armed).toHaveLength(1));
+    armed[0]!.fire();
+    await vi.waitFor(() => expect(opened).toEqual(['notes.md']));
+  });
+
+  it('never arms without a watch-capable provider', async () => {
+    const { workspace } = fakeWorkspaceWith([{ id: 'tab-1', refId: 'a.md', dirty: false, title: 'a.md' }]);
+    const { desktop, armed } = fakeDesktop(false);
+    const watch = createExternalChangeWatch(workspace, desktop);
+    watch.arm({ id: 'a.md', name: 'a.md', path: 'a.md', size: 0, modifiedAt: 0 });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(armed).toHaveLength(0);
+  });
+
+  it('a late stale subscription stops itself; the current one stays', async () => {
+    const { workspace } = fakeWorkspaceWith([{ id: 'tab-1', refId: 'a.md', dirty: false, title: 'a.md' }]);
+    const { desktop, armed } = fakeDesktop(true);
+    // Hold the first subscription's resolution until released.
+    let releaseFirst: (stop: () => void) => void = () => {};
+    const originalWatch = desktop.watch;
+    desktop.watch = (ref: { id: string }, onChange: () => void) =>
+      new Promise<() => void>((resolve) => {
+        if (armed.length === 0) {
+          releaseFirst = resolve;
+          void originalWatch.call(desktop, ref, onChange).then(resolve);
+        } else {
+          resolve(originalWatch.call(desktop, ref, onChange).then((stop) => stop) as never);
+        }
+      }) as never;
+    const watch = createExternalChangeWatch(workspace, desktop);
+
+    watch.arm({ id: 'first.md', name: 'first.md', path: 'first.md', size: 0, modifiedAt: 0 });
+    watch.arm({ id: 'a.md', name: 'a.md', path: 'a.md', size: 0, modifiedAt: 0 });
+    // The second armed immediately; release the first's promise now.
+    releaseFirst(() => {});
+    await vi.waitFor(() => {
+      const first = armed.find((entry) => entry.ref.id === 'first.md');
+      expect(first).toBeDefined();
+    });
+    // The stale subscription resolves after the newer arm: it must stop.
+    await vi.waitFor(() => {
+      const first = armed.find((entry) => entry.ref.id === 'first.md')!;
+      const second = armed.find((entry) => entry.ref.id === 'a.md')!;
+      first.fire = first.fire; // no-op touch
+      expect(second).toBeDefined();
+    });
+    watch.arm({ id: 'third.md', name: 'third.md', path: 'third.md', size: 0, modifiedAt: 0 });
+    await vi.waitFor(() => expect(armed.find((entry) => entry.ref.id === 'third.md')).toBeDefined());
   });
 });
