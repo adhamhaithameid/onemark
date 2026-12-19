@@ -6,8 +6,8 @@ import { createSyntaxHighlighter } from '@onemark/renderer';
 import { AtomicStorageProvider, IdbLibraryStore, IdbWorkspaceStore, MemoryJournalStore, MemoryStorage, OpfsStorage, openOpfsRoot, type JournalStore, type LibraryStore, type OpfsDirectoryHandle, type TreeStorageProvider, type WorkspaceStore } from '@onemark/storage';
 
 import { applyTheme, onSystemThemeChange, type ThemeChoice } from './theme.js';
-import type { HarnessConfig } from './tauri-folder-tree-adapter.js';
 import { createWorkspace } from './workspace.js';
+import { readHarnessOrError, runKill9Scenario, writeHarnessMarker, type HarnessConfig } from './harness.js';
 import { createExternalChangeWatch } from './external-change.js';
 import { startWorkerEngine, type WorkerEngine } from './worker-engine.js';
 import { createAppDataJournal, createDesktopAdapter } from './tauri-folder-tree-adapter.js';
@@ -103,12 +103,7 @@ async function boot(): Promise<void> {
   // The kill -9 harness's launch config (onemark-76u.5.2): the environment
   // overrides live on the Rust side (a browser cannot read process env).
   // Absent for every normal launch.
-  const harnessLoad = IN_TAURI
-    ? await import('./tauri-folder-tree-adapter.js')
-        .then(({ readHarnessConfig }) => readHarnessConfig())
-        .then((config) => ({ config, error: undefined as string | undefined }))
-        .catch((error: unknown) => ({ config: null as HarnessConfig | null, error: String(error) }))
-    : { config: null as HarnessConfig | null, error: 'not the shell' as string | undefined };
+  const harnessLoad = await readHarnessOrError(IN_TAURI);
   const harness = harnessLoad.config;
 
   // The harness folder opens before the mode settles, so the Notes tree
@@ -484,55 +479,24 @@ async function boot(): Promise<void> {
 
   // The headless kill -9 harness (onemark-76u.5.2): the app drives its own
   // scenario, phase by phase; the outer script only launches, kills at the
-  // ready marker, and asserts. Life one types burst A, lets autosave land
-  // it, appends burst B inside the quiet period, and reports ready. Life
-  // two runs after the boot replay and reports both sources of truth.
+  // ready marker, and asserts.
   const writeMarker = IN_TAURI
-    ? await import('./tauri-folder-tree-adapter.js')
+    ? await import('./harness.js')
         .then(({ writeHarnessMarker }) => writeHarnessMarker)
         .catch(() => undefined)
     : undefined;
   if (harness?.file && desktop) {
-    const rows = await storage.list();
-    const ref = rows.find((row) => row.name === harness.file);
-    try {
-      if (!ref) throw new Error(`the harness file is not in the workspace: ${harness.file}`);
-      if (harness.phase === 'ready') {
-        await workspace.openDocument(ref);
-        const tabId = workspace.tabs()[0]!.id;
-        const seed = workspace.tabState(tabId)?.text ?? '';
-        workspace.setDocumentText(`${seed}\nharness burst A marker\n`);
-        // The quiet period is 1 s; wait past it so the write lands.
-        await new Promise((resolve) => setTimeout(resolve, 2_500));
-        workspace.setDocumentText(
-          `${seed}\nharness burst A marker\nharness burst B marker\n`,
-        );
-        await writeMarker?.({ phase: 'ready-for-kill' });
-      } else if (harness.phase === 'assert') {
-        await workspace.openDocument(ref);
-        const tabId = workspace.tabs()[0]!.id;
-        const tabText = workspace.tabState(tabId)?.text ?? '';
-        const fileText = await storage.read(ref);
-        await writeMarker?.({
-          phase: 'result',
-          tabText: tabText.slice(0, 2_000),
-          fileText: fileText.slice(0, 2_000),
-        });
-      } else {
-        await writeMarker?.({ phase: 'unknown-phase', wanted: harness.phase ?? null });
-      }
-    } catch (error) {
-      await writeMarker?.({ phase: 'error', error: String(error) });
-    }
+    await runKill9Scenario(harness, {
+      workspace,
+      storage,
+      writeMarker: async (state) => {
+        if (writeMarker) await writeMarker(state);
+      },
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    });
   } else if (import.meta.env.DEV && IN_TAURI) {
     // Diagnostic only: a dev shell without the harness variables.
-    await writeMarker?.({
-      mode,
-      folder: desktop?.currentRoot() ?? null,
-      fileOpened: false,
-      harness: harness ?? null,
-      harnessLoadError: harnessLoad.error ?? null,
-    });
+    await writeMarker?.({ ...harnessLoad });
   }
 
   // Task 1.17: drag & drop and paste bring documents into the store. The

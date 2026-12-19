@@ -24,6 +24,8 @@ import { WatchCore } from '@onemark/storage';
 import type { JournalEntry, JournalStore } from '@onemark/storage';
 import type { FolderTreeAdapter, NativeTreeRow } from './tauri-folder-tree.js';
 import { FOLDER_OPEN_OPTIONS } from './folder-open-options.js';
+import { shellInvoke } from './shell-invoke.js';
+import { pickFolderWithHarnessOverride } from './harness.js';
 
 /** One entry of the fs plugin's `readDir`. */
 export interface BridgeDirEntry {
@@ -278,41 +280,6 @@ export function createAppDataJournal(invoke?: TauriBridge['invoke'], name = 'dra
   };
 }
 
-/** The kill -9 harness's launch overrides (onemark-76u.5.2). */
-export interface HarnessConfig {
-  folder?: string | null;
-  mode?: string | null;
-  file?: string | null;
-  phase?: string | null;
-}
-
-/**
- * Reads the harness config from the Rust side (a browser cannot read
- * process environment). Null outside the shell or without the variables.
- */
-export async function readHarnessConfig(): Promise<HarnessConfig | null> {
-  const invoke = shellInvoke();
-  return (await invoke('e2e_harness_config', {})) as HarnessConfig | null;
-}
-
-/**
- * The harness's boot marker (onemark-76u.5.2): app data, read by the
- * harness to see how far the boot hooks got. Never written without them.
- */
-export async function writeHarnessMarker(state: Record<string, unknown>): Promise<void> {
-  const invoke = shellInvoke();
-  await invoke('appdata_write', { name: 'harness-boot.json', contents: JSON.stringify(state) });
-}
-
-/** The shell's invoke bridge; shell-only by construction. */
-function shellInvoke(): TauriBridge['invoke'] {
-  const internals = (window as unknown as {
-    __TAURI_INTERNALS__?: { invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
-  }).__TAURI_INTERNALS__;
-  if (!internals) throw new Error('not inside the Tauri shell');
-  return internals.invoke.bind(internals) as TauriBridge['invoke'];
-}
-
 /**
  * The real bridge, from the dynamically imported plugin APIs. Shell-only:
  * it must never be called from the web build (the imports stay dynamic, so
@@ -326,14 +293,11 @@ export async function createDesktopAdapter(): Promise<DesktopFolderTreeAdapter> 
   const invoke = shellInvoke();
 
   const bridge: TauriBridge = {
-    pickFolder: async () => {
-      // The kill -9 harness opens its workspace without the dialog
-      // (onemark-76u.5.2); the command answers null for normal launches.
-      const harness = await invoke<{ folder?: string | null } | null>('e2e_harness_config', {}).catch(() => null);
-      if (typeof harness?.folder === 'string' && harness.folder !== '') return harness.folder;
-      const picked = await dialog.open(FOLDER_OPEN_OPTIONS);
-      return typeof picked === 'string' ? picked : null;
-    },
+    pickFolder: async () =>
+      pickFolderWithHarnessOverride(invoke, async () => {
+        const picked = await dialog.open(FOLDER_OPEN_OPTIONS);
+        return typeof picked === 'string' ? picked : null;
+      }),
     invoke: <T>(command: string, args?: Record<string, unknown>) => invoke(command, args) as Promise<T>,
     readDir: (path) => fs.readDir(path),
     mkdir: (path, options) => fs.mkdir(path, options),
