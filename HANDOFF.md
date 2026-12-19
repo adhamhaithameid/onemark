@@ -4,8 +4,8 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-18 |
-| Phase | **Phase 1 (Notes done-line on web) done and merged through PR #13; Phase 2 (macOS) started** — the desktop save replaces (`onemark-76u.5.1`) and the Notes tree mounts the desktop folder (`onemark-g61.9`). MVB plan: [`docs/09`](docs/09-MVB-Implementation-Plan.md) |
+| Last updated | 2026-12-19 |
+| Phase | **Phase 2 (macOS) in progress** — 2.1 and 2.3 merged (the desktop tree, external-change reloads), the save replaces (`onemark-76u.5.1`), and the kill -9 harness passes both windows (`onemark-76u.5.2`). **Blocker: the desktop shell's webview never runs scripts (`onemark-76u.5.3`, P1)** — it gates MVB 2.2's desktop run and 2.5's author run. MVB plan: [`docs/09`](docs/09-MVB-Implementation-Plan.md) |
 | Live | https://adhamhaithameid.github.io/onemark/ (v0.1.0 site + app — the dashboard layout deploys from `master` after the next merge+push) |
 | Repo | https://github.com/adhamhaithameid/onemark — master carries the org CI/CD port and Phases 1.1–1.4 |
 
@@ -36,15 +36,23 @@ showed the report comment):
   stays out of the save path; desktop autosave on (`onemark-76u.5.1`).
 - **Desktop Notes tree** (PR #15) — `NotesShellHandle.mountTree`, the
   remembered folder restores at boot, marker actions hide without a
-  store (`onemark-g61.9`). Its runtime acceptance (open a real folder in
-  the built app) waits for the author run in MVB 2.5.
+  store (`onemark-g61.9`).
+- **External-change reloads** (PR #17, `04efddb`) — MVB 2.3: tree opens
+  are real documents; the watch drives clean reloads and dirty prompts;
+  the app's own autosave never triggers either (`onemark-g61.11`).
+- **The kill -9 harness** (PR #18, `272c17f`) — MVB 2.2: real SIGKILL,
+  both kill windows proven (mid-write discards; post-write recovers),
+  headless at the process level (`onemark-76u.5.2`).
+- **The desktop shell is broken** (`onemark-76u.5.3`, P1) — the webview
+  never runs its scripts; see the bead for the evidence and next steps.
+  It gates the desktop-build parts of MVB 2.2 and the 2.5 author run.
 
 The verified scoreboard below predates this session's merges; CI is now
 the arbiter (PR-only, gates + report comment before merge).
 
 ## Next actions (roadmap, not tickets)
 
-1. **Phase 2 — macOS to the done-line** ([`docs/09`](docs/09-MVB-Implementation-Plan.md) §Phase 2): the kill -9 harness (2.2, unblocked by PR #14), the watch-driven reload rule on the desktop tree (2.3), determinism (2.4), the author run (2.5).
+1. **Fix the desktop shell** — `onemark-76u.5.3` (P1): the webview never runs scripts; `tauri dev` with devtools is the recorded next step. It gates MVB 2.2's desktop run and the 2.5 author run.
 2. **Author decisions pending** — Q2 PWA fallback, Q3 RTL, Q4 wikilinks, Q6 metadata sync (`07-PRD` §8).
 3. **`bd dolt push`** — publish the migrated beads schema (author approval needed; only one clone may migrate).
 4. **Perf** — quiet-machine arbitration for rungs 2–4 (`onemark-wjc`, `onemark-7et.2`); quick-open p95 (MVB 1.5) waits on it. `onemark-7et.4.1`: three timing tests need explicit timeouts (the fixed 5 s default is the root cause).
@@ -72,3 +80,4 @@ the arbiter (PR-only, gates + report comment before merge).
 | 2026-11-19 | Overnight v2 coordination | Five-branch merge plan, quota incidents — see [log](docs/session-logs/2026-11-19-overnight.md) |
 | 2026-12-18 | **MVB plan + Phase 0** | Plan approved ([docs/09](docs/09-MVB-Implementation-Plan.md)); app-shell + renderer-gate merged, workspace split, boundaries in CI, beads repaired — see [log](docs/session-logs/2026-12-18-mvb-plan-phase-0.md) |
 | 2026-12-18 | **Phase 1 + desktop replace** | CI ported and green (PR #9); Phases 1.1–1.4 on web (PRs #10–#13); the desktop save replaces (PR #14); the desktop Notes tree (PR #15) — see [log](docs/session-logs/2026-12-18-phase-1.md) |
+| 2026-12-19 | **Phase 2: reloads + crash harness** | External changes drive the desktop tabs (PR #17); the kill -9 harness passes both windows headlessly (PR #18); the shell webview bug found (`onemark-76u.5.3`) — see [log](docs/session-logs/2026-12-18-phase-2.md) |
