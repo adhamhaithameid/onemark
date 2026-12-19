@@ -7,7 +7,7 @@ import { AtomicStorageProvider, IdbLibraryStore, IdbWorkspaceStore, MemoryJourna
 
 import { applyTheme, onSystemThemeChange, type ThemeChoice } from './theme.js';
 import { createWorkspace } from './workspace.js';
-import { readHarnessOrError, runKill9Scenario, writeHarnessMarker, type HarnessConfig } from './harness.js';
+import { readHarnessOrError, runHarnessBootPhase, type HarnessConfig } from './harness.js';
 import { createExternalChangeWatch } from './external-change.js';
 import { startWorkerEngine, type WorkerEngine } from './worker-engine.js';
 import { createAppDataJournal, createDesktopAdapter } from './tauri-folder-tree-adapter.js';
@@ -480,24 +480,17 @@ async function boot(): Promise<void> {
   // The headless kill -9 harness (onemark-76u.5.2): the app drives its own
   // scenario, phase by phase; the outer script only launches, kills at the
   // ready marker, and asserts.
-  const writeMarker = IN_TAURI
-    ? await import('./harness.js')
-        .then(({ writeHarnessMarker }) => writeHarnessMarker)
-        .catch(() => undefined)
-    : undefined;
-  if (harness?.file && desktop) {
-    await runKill9Scenario(harness, {
-      workspace,
-      storage,
-      writeMarker: async (state) => {
-        if (writeMarker) await writeMarker(state);
-      },
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    });
-  } else if (import.meta.env.DEV && IN_TAURI) {
-    // Diagnostic only: a dev shell without the harness variables.
-    await writeMarker?.({ ...harnessLoad });
-  }
+  await runHarnessBootPhase({
+    harness,
+    load: harnessLoad,
+    insideShell: IN_TAURI,
+    isDev: import.meta.env.DEV === true,
+    workspace,
+    storage,
+    openFolder: async () => {
+      if (desktop) await desktop.openFolder();
+    },
+  });
 
   // Task 1.17: drag & drop and paste bring documents into the store. The
   // launch rule (DECIDED 2026-11-15): a file opened by drag-and-drop starts

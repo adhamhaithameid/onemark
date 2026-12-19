@@ -106,3 +106,39 @@ export async function runKill9Scenario(
     await deps.writeMarker({ phase: 'error', error: String(error) });
   }
 }
+
+/**
+ * The entry point's boot-phase hook (onemark-76u.5.2): opens the harness
+ * folder before the mode settles, drives the scenario, and keeps the
+ * diagnostic marker for a dev shell without the variables.
+ */
+export async function runHarnessBootPhase(options: {
+  harness: HarnessConfig | null;
+  load: HarnessLoad;
+  insideShell: boolean;
+  isDev: boolean;
+  workspace: HarnessScenarioDependencies['workspace'];
+  storage: HarnessScenarioDependencies['storage'];
+  openFolder(): Promise<void>;
+  /** Injectable for tests; the real writer goes to app data. */
+  writeMarker?(state: Record<string, unknown>): Promise<void>;
+}): Promise<void> {
+  const { harness, load, insideShell, isDev } = options;
+  // The harness folder opens before the mode settles, so the Notes tree
+  // mounts with it (the picker override answers the environment folder).
+  const writeMarker = options.writeMarker ?? writeHarnessMarker;
+  if (harness?.folder && insideShell) await options.openFolder();
+  if (!harness?.file || !insideShell) {
+    if (isDev && insideShell) {
+      // Diagnostic only: a dev shell without the harness variables.
+      await writeMarker({ ...load });
+    }
+    return;
+  }
+  await runKill9Scenario(harness, {
+    workspace: options.workspace,
+    storage: options.storage,
+    writeMarker,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  });
+}
