@@ -297,6 +297,14 @@ pub fn run() {
             folder_tree::list_tree,
             folder_tree::copy_dir
         ])
+        .on_page_load(|webview, payload| match payload.event() {
+            tauri::webview::PageLoadEvent::Started => {
+                eprintln!("page load started: {:?}", webview.url());
+            }
+            tauri::webview::PageLoadEvent::Finished => {
+                eprintln!("page load finished: {:?}", webview.url());
+            }
+        })
         .run(tauri::generate_context!())
         .expect("error while running OneMark shell");
 }
