@@ -65,7 +65,9 @@ test('fingers: a swipe on a row, and two fingers go back', async ({ page, browse
   // axe does not look at icons.
   const colours = await page.locator('.om-row-actions .om-icon').evaluateAll((all) => all.map((node) => getComputedStyle(node).stroke));
   expect(new Set(colours).size).toBe(1);
-  const contrast = await new AxeBuilder({ page }).include('.om-row-actions').withRules(['color-contrast']).analyze();
+  // Without `legacy`, axe opens and closes a second tab here. On Linux in CI,
+  // the tap right after that sometimes never reached the page.
+  const contrast = await new AxeBuilder({ page }).setLegacyMode().include('.om-row-actions').withRules(['color-contrast']).analyze();
   expect(contrast.violations).toEqual([]);
   expect(contrast.passes).toHaveLength(1);
   await page.getByRole('button', { name: 'Pin', exact: true }).tap();
