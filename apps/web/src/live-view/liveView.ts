@@ -37,6 +37,7 @@ import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { type EditorState, type Range } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 
+import { drawnBlocks, type DrawBlock } from './blocks.js';
 import { TaskWidget, TextWidget } from './extensions.js';
 import { taskWidgetKeymap } from './widgets.js';
 
@@ -306,7 +307,7 @@ export function styledLinkCount(state: EditorState): number {
   return sure;
 }
 
-export function liveView(scope: RevealScope = 'element') {
+export function liveView(scope: RevealScope = 'element', drawBlock?: DrawBlock) {
   const plugin = ViewPlugin.fromClass(
     class {
       /** `Decoration.none` until the constructor's rebuild sets real values. */
@@ -342,6 +343,7 @@ export function liveView(scope: RevealScope = 'element') {
   );
   return [
     plugin,
+    ...(drawBlock ? [drawnBlocks(drawBlock)] : []),
     // Arrow keys, double-click, deletion and selection edges treat each
     // hidden marker (and each checkbox widget) as one unit. Returns the
     // plugin's own set, so the atomic ranges always match what is on screen.

@@ -120,7 +120,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     afterRender: (source) => frontmatter?.refresh(source),
     ...(options.onRendered ? { onMounted: options.onRendered } : {}),
   });
-  const live = createLiveWiring(options.liveScope ?? 'element');
+  const live = createLiveWiring(options.liveScope ?? 'element', (markdown) => renderer.drawBlock(markdown));
 
   // Autosave (onemark-b97): one write queue per tab. A shell turns it on
   // for Notes and off for the Viewer.

@@ -14,6 +14,7 @@ import { Prec } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
 import type { MarkdownExtension, MarkdownParser } from '@lezer/markdown';
 
+import type { DrawBlock } from '../live-view/blocks.js';
 import type { RevealScope } from '../live-view/liveView.js';
 import type { Tab } from './types.js';
 
@@ -64,7 +65,7 @@ export interface LiveWiring {
   markdownFactory(): LanguageSupport;
 }
 
-export function createLiveWiring(initialScope: RevealScope): LiveWiring {
+export function createLiveWiring(initialScope: RevealScope, drawBlock?: DrawBlock): LiveWiring {
   let scope: RevealScope = initialScope;
   let wanted = false;
   let liveModule: LiveModule | undefined;
@@ -73,7 +74,7 @@ export function createLiveWiring(initialScope: RevealScope): LiveWiring {
   function applyToTab(tab: Tab | undefined): void {
     if (!tab || !liveModule) return;
     const effects = [
-      tab.liveComp.reconfigure([...liveModule.liveView(scope), liveModule.liveViewTheme]),
+      tab.liveComp.reconfigure([...liveModule.liveView(scope, drawBlock), liveModule.liveViewTheme]),
     ];
     if (!tab.extApplied && extensionsModule) {
       tab.extApplied = true;
@@ -126,7 +127,7 @@ export function createLiveWiring(initialScope: RevealScope): LiveWiring {
       if (wanted && liveModule && tab?.liveApplied) {
         tab.view.dispatch({
           effects: [
-            tab.liveComp.reconfigure([...liveModule.liveView(scope), liveModule.liveViewTheme]),
+            tab.liveComp.reconfigure([...liveModule.liveView(scope, drawBlock), liveModule.liveViewTheme]),
           ],
         });
       }

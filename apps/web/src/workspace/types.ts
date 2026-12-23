@@ -65,7 +65,7 @@ export interface WorkspaceOptions {
    */
   renderHtml?: (source: string, theme: 'light' | 'dark') => Promise<string[]>;
   /** Runs after each render, with the element that holds the new content. */
-  onRendered?(root: HTMLElement): void;
+  onRendered?(root: HTMLElement): void | Promise<void>;
   /** The "+" of the tab strip. Without it, "+" opens an empty tab. */
   onNewTab?(): void;
   /** Asks a question with a named action. Default `window.confirm`. */

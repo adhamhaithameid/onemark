@@ -101,8 +101,8 @@ function taskName(item: HTMLElement | null): string {
 }
 
 export interface NotePreview {
-  /** Call with each part that the renderer mounts. */
-  enhance(root: HTMLElement): void;
+  /** Call with each part that the renderer mounts; resolves when its images are there. */
+  enhance(root: HTMLElement): Promise<void>;
   destroy(): void;
 }
 
@@ -160,7 +160,7 @@ export function createNotePreview(pane: HTMLElement, hooks: NotePreviewHooks): N
   // Capture: this runs before the policy that swallows in-app links.
   pane.addEventListener('click', onClick, true);
   return {
-    enhance(root) {
+    async enhance(root) {
       const from = hooks.currentPath();
       linkTokens(root);
       // GitHub shows a task as disabled. The owner of a note can tick it.
@@ -178,8 +178,7 @@ export function createNotePreview(pane: HTMLElement, hooks: NotePreviewHooks): N
       // GitHub hides the link beside a heading from screen readers, so the
       // keyboard must skip it too. The contents panel lists all headings.
       for (const anchor of root.querySelectorAll<HTMLElement>('a.anchor')) anchor.tabIndex = -1;
-      void markMissing(root, from);
-      void loadImages(root, from);
+      await Promise.all([markMissing(root, from), loadImages(root, from)]);
     },
     destroy: () => pane.removeEventListener('click', onClick, true),
   };

@@ -782,6 +782,30 @@
   font-family: var(--om-font-mono);
 }
 
+/* ── Drawn blocks of the Live editor ───────────────────────────────────── */
+.om-drawn {
+  padding: var(--om-space-2) 0;
+  background: none;
+  cursor: text;
+  white-space: normal;
+  overflow-x: auto;
+}
+
+.om-drawn > :last-child {
+  margin-bottom: 0;
+}
+
+.om-drawn img {
+  display: block;
+  margin: 0 auto;
+}
+
+/* The text shows until the drawing is ready, without a jump of style. */
+.om-drawn > pre:only-child {
+  background: none;
+  white-space: pre-wrap;
+}
+
 /* ── Folding ───────────────────────────────────────────────────────────── */
 .om-editor-host .cm-line.om-foldable {
   position: relative;
@@ -910,9 +934,16 @@
 
 /* ── Diagrams ──────────────────────────────────────────────────────────── */
 .onemark-mermaid {
-  --pele-bg: transparent;
+  /* Every colour of Pele: one that is missing stays light in the dark. */
+  --pele-bg: var(--om-bg);
   --pele-fg: var(--om-text);
+  --pele-muted: var(--om-text-muted);
   --pele-line: var(--om-text-muted);
+  --pele-surface: var(--om-surface);
+  --pele-surface-alt: var(--om-surface-raised);
+  --pele-border: var(--om-border-strong);
+  --pele-accent: var(--om-primary);
+  --pele-font: var(--om-font-ui);
   margin-bottom: 16px;
   overflow-x: auto;
 }
