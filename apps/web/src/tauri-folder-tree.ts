@@ -27,7 +27,7 @@
  *   adapter `exists` (which the OS answers case-insensitively on APFS/NTFS),
  *   so a rename onto a case-variant sibling is refused instead of silently
  *   replacing it via POSIX rename.
- * - **Markdown filter**: file listings show `.md` only by default (v1
+ * - **Markdown filter**: file listings show notes and canvases only by default (v1
  *   behaviour), with the `markdownOnly: false` option to show all. Folders
  *   always show — a linked or non-markdown folder never hides the tree.
  */
@@ -106,7 +106,7 @@ export interface FolderTreeAdapter {
   verifyInRootPath?(root: string, relPath: string): Promise<string>;
 }
 
-const MD_RE = /\.(md|markdown)$/i;
+const MD_RE = /\.(md|markdown|canvas)$/i;
 
 export interface TauriFolderTreeOptions {
   /** `true` (default): file listings show markdown files only. */

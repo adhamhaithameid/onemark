@@ -30,6 +30,9 @@ export interface NavigationHooks {
   onFolderMenu(path: string, x: number, y: number): void;
   onTagMenu(tag: string, x: number, y: number): void;
   onNewFolder(): void;
+  onOpenCanvas(path: string): void;
+  onCanvasMenu(path: string, x: number, y: number): void;
+  onNewCanvas(): void;
   /** The right arrow on a row without anything to open. */
   onLeave(): void;
   /** A note was dropped on a folder; the empty path is the library itself. */
@@ -41,6 +44,8 @@ export const NOTE_DRAG_TYPE = 'text/onemark-note';
 export interface NavigationState {
   overview: NoteOverview;
   folders: string[];
+  /** Paths of the `.canvas` files. */
+  canvases: string[];
   scope: Scope;
   pinnedNotes: number;
   pinnedTags: ReadonlySet<string>;
@@ -62,7 +67,7 @@ function byPin(tags: NoteOverview['tags'], pinned: ReadonlySet<string>): NoteOve
 export function createNavigation(hooks: NavigationHooks): Navigation {
   const root = el('nav', 'om-nav-list');
   root.setAttribute('aria-label', 'Library');
-  const open = new Set<string>(['folder', 'tag']);
+  const open = new Set<string>(['folder', 'tag', 'canvas']);
   let last: NavigationState | undefined;
 
   function row(scope: Scope, label: string, symbol: IconName, count: number | undefined, depth = 0): HTMLElement {
@@ -129,7 +134,27 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
       });
   }
 
-  function group(key: 'folder' | 'tag', title: string, rows: HTMLElement[], action?: HTMLElement): HTMLElement {
+  function canvasRow(path: string): HTMLElement {
+    const name = (path.split('/').pop() as string).replace(/\.canvas$/i, '');
+    const button = el('button', 'om-nav-row', icon('canvas'), el('span', 'om-nav-label', name));
+    button.type = 'button';
+    button.title = path;
+    button.addEventListener('click', () => hooks.onOpenCanvas(path));
+    onContextMenu(button, (x, y) => hooks.onCanvasMenu(path, x, y));
+    return el('div', 'om-nav-line', button);
+  }
+
+  /** The plus sign beside the name of a group. */
+  function addButton(label: string, run: () => void): HTMLElement {
+    const button = el('button', 'om-nav-add', icon('plus'));
+    button.type = 'button';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.addEventListener('click', run);
+    return button;
+  }
+
+  function group(key: 'folder' | 'tag' | 'canvas', title: string, rows: HTMLElement[], action?: HTMLElement): HTMLElement {
     const head = el('div', 'om-nav-head', chevron(key, `Show ${title.toLowerCase()}`), el('h2', '', title));
     if (action) head.append(action);
     const section = el('section', 'om-nav-group', head);
@@ -150,11 +175,6 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
       : -1;
     const all = row({ kind: 'all' }, workspace === undefined ? 'All notes' : `#${workspace}`, 'notes', overview.notes);
     dropTarget(all, '');
-    const newFolder = el('button', 'om-nav-add', icon('plus'));
-    newFolder.type = 'button';
-    newFolder.title = 'New folder';
-    newFolder.setAttribute('aria-label', 'New folder');
-    newFolder.addEventListener('click', () => hooks.onNewFolder());
     root.replaceChildren(
       el(
         'section',
@@ -167,7 +187,10 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
         ...(state.pinnedNotes > 0 ? [row({ kind: 'pinned' }, 'Pinned', 'pin', workspace === undefined ? state.pinnedNotes : undefined)] : []),
       ),
       ...(workspace === undefined
-        ? [group('folder', 'Folders', tree('folder', folders.map((value) => ({ value }))), newFolder)]
+        ? [group('folder', 'Folders', tree('folder', folders.map((value) => ({ value }))), addButton('New folder', () => hooks.onNewFolder()))]
+        : []),
+      ...(workspace === undefined
+        ? [group('canvas', 'Canvases', state.canvases.map(canvasRow), addButton('New canvas', () => hooks.onNewCanvas()))]
         : []),
       ...(overview.tags.length > 0
         ? [group('tag', 'Tags', tree('tag', byPin(overview.tags, state.pinnedTags).map(({ tag, count }) => ({ value: tag, count }))))]

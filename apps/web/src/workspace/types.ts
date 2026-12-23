@@ -236,6 +236,8 @@ export interface Workspace {
   currentRef(): DocumentRef | undefined;
   isDirty(): boolean;
   previewHtml(): string;
+  /** Draws Markdown as Read does, for a place outside the note. */
+  drawBlock(markdown: string): Promise<HTMLElement>;
   /** The active view of the document. */
   view(): DocumentView;
   /**

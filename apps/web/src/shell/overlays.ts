@@ -139,10 +139,12 @@ export async function promptDialog(options: {
   label: string;
   value?: string;
   action: string;
+  /** An empty text is an answer too: it removes a name. */
+  allowEmpty?: boolean;
 }): Promise<string | null> {
   const input = el('input', 'om-input');
   input.type = 'text';
-  input.required = true;
+  input.required = !options.allowEmpty;
   input.value = options.value ?? '';
   input.setAttribute('aria-label', options.label);
   const node = form(options.title, '', options.action, false, input);
@@ -158,7 +160,7 @@ export async function promptDialog(options: {
   input.setSelectionRange(0, input.value.replace(/\.(md|markdown)$/i, '').length);
   const answer = await closed;
   const text = input.value.trim();
-  return answer === 'ok' && text !== '' ? text : null;
+  return answer === 'ok' && (text !== '' || options.allowEmpty) ? text : null;
 }
 
 // ── Toast ───────────────────────────────────────────────────────────────

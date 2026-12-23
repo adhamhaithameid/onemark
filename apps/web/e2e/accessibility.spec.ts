@@ -32,6 +32,25 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.keyboard.press(`${mod}+p`);
     await check(page);
   });
+
+  test(`a canvas passes WCAG 2.2 AA (${colorScheme})`, async ({ page, isMobile }) => {
+    test.skip(isMobile, 'the library is a drawer there');
+    await page.emulateMedia({ colorScheme });
+    await start(page);
+    const card = (id: string, x: number, more: object) => ({ id, x, y: 0, width: 200, height: 120, ...more });
+    const nodes = [
+      card('a', 0, { type: 'text', text: '# Card\n\ntext', color: '3' }),
+      card('b', 300, { type: 'link', url: 'https://x.example/a' }),
+      card('c', 600, { type: 'file', file: 'gone.md' }),
+      card('g', -40, { type: 'group', label: 'Group', width: 900, height: 200, y: -40, color: '6' }),
+    ];
+    await seed(page, { 'Board.canvas': JSON.stringify({ nodes, edges: [{ id: 'e', fromNode: 'a', toNode: 'b', label: 'to' }] }) });
+    await page.locator('.om-nav-row', { hasText: 'Board' }).click();
+    await expect(page.locator('.om-card h1')).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('toolbar', { name: 'Chosen cards' })).toBeVisible();
+    await check(page);
+  });
 }
 
 test('a whole task works with the keyboard alone', async ({ page, isMobile }) => {
