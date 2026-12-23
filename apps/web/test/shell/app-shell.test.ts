@@ -189,7 +189,7 @@ describe('managing files', () => {
     document.querySelector('dialog')!.close('ok');
   };
 
-  it('repairs the links of other notes after a rename and a move', async () => {
+  it('repairs the links of other notes after a rename', async () => {
     await tree.createFile('docs/Beta.md', '[p](Plan.md) and [[Home]]\n');
     await start();
     await shell!.openNote('Home.md'); // the repair also reaches an open note
@@ -199,6 +199,37 @@ describe('managing files', () => {
     await vi.waitFor(async () => expect(await read('docs/Beta.md')).toBe('[p](Road%20map.md) and [[Home]]\n'));
     await vi.waitFor(() => expect(pane().textContent).toContain('Road map'));
     expect(document.querySelector('.om-toast')?.textContent).toBe('Links updated in 2 notes');
+  });
+
+  it('repairs the links from a note that moves, and moves it back with Undo', async () => {
+    await tree.createFile('docs/Beta.md', '[p](Plan.md)\n');
+    await start();
+    menuOf('docs/Beta.md', 'Move to…');
+    const target = await vi.waitFor(() => {
+      const row = [...document.querySelectorAll<HTMLElement>('dialog button, dialog [role="option"]')].find((r) => r.textContent?.includes('Notes'));
+      expect(row).toBeTruthy();
+      return row!;
+    });
+    target.click();
+    await vi.waitFor(async () => expect(await read('Beta.md')).toBe('[p](docs/Plan.md)\n'));
+    await vi.waitFor(() => expect(document.querySelector('.om-toast')?.textContent).toContain('Links updated in 1 note'));
+    press('Undo');
+    await vi.waitFor(async () => expect(await read('docs/Beta.md')).toBe('[p](Plan.md)\n'));
+  });
+
+  it('opens a note from the graph', async () => {
+    HTMLCanvasElement.prototype.getContext = (() => null) as never; // jsdom has none
+    const app = await start();
+    await app.openNote('Home.md');
+    app.run('graph');
+    const canvas = await vi.waitFor(() => {
+      const found = document.querySelector('canvas');
+      expect(found?.getAttribute('aria-label')).toContain('2 notes and 1 link.');
+      return found!;
+    });
+    press('This note', document.querySelector('dialog')!);
+    for (const key of ['ArrowUp', 'ArrowUp', 'Enter']) canvas.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe('docs/Plan.md'));
   });
 
   it('renames a tag in every note, and removes it', async () => {

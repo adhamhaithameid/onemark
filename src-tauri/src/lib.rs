@@ -34,6 +34,7 @@ const MENU: &[(&str, &str, &str, &str)] = &[
     ("View", "toggle-sidebar", "Toggle Sidebar", "CmdOrCtrl+\\"),
     ("View", "search", "Search Notes", "CmdOrCtrl+Shift+F"),
     ("View", "commands", "Command Palette…", "CmdOrCtrl+Shift+P"),
+    ("View", "graph", "Graph", "CmdOrCtrl+Shift+G"),
     ("View", "toggle-theme", "Change Theme", "CmdOrCtrl+Shift+D"),
     ("Format", "bold", "Bold", "CmdOrCtrl+B"),
     ("Format", "italic", "Italic", "CmdOrCtrl+I"),

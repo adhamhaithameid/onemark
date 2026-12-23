@@ -15,6 +15,7 @@ import { isNotePath, type NoteIndex, type NoteOverview, type NoteQuery, type Not
 import { createNotePreview, resolveRelative, scrollToHeading, toggleTask, type NotePreview } from '../note-preview.js';
 import { createWorkspace, type DocumentView, type SaveState, type SessionTab, type Workspace } from '../workspace.js';
 import { el, iconButton, segmented, setLabel } from './dom.js';
+import { openGraph } from './graph-view.js';
 import { icon } from './icons.js';
 import { createInfoPanel } from './info-panel.js';
 import { createNavigation, sameScope, scopeTitle, type Scope } from './navigation.js';
@@ -159,10 +160,13 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   libraryButton.type = 'button';
   libraryButton.title = 'Change library';
   libraryButton.addEventListener('click', () => openMenu(libraryButton, options.libraryMenu()));
+  const graphButton = el('button', 'om-nav-row', icon('graph'), el('span', 'om-nav-label', 'Graph'));
+  graphButton.type = 'button';
+  graphButton.addEventListener('click', () => run('graph'));
   const settingsButton = el('button', 'om-nav-row', icon('settings'), el('span', 'om-nav-label', 'Settings'));
   settingsButton.type = 'button';
   settingsButton.addEventListener('click', () => run('settings'));
-  const navColumn = el('aside', 'om-nav', el('header', 'om-nav-top', libraryButton), navigation.el, el('footer', '', settingsButton));
+  const navColumn = el('aside', 'om-nav', el('header', 'om-nav-top', libraryButton), navigation.el, el('footer', '', graphButton, settingsButton));
 
   const list = createNoteList({
     onOpen: (path) => void openNote(path),
@@ -787,6 +791,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         showColumn('list');
         list.focusSearch();
         return true;
+      case 'graph': if (!single) void showGraph(); return true;
       case 'toggle-theme': {
         const order = ['system', 'light', 'dark'] as const;
         const theme = order[(order.indexOf(settings.theme) + 1) % order.length] as Settings['theme'];
@@ -801,6 +806,17 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         return true;
       default: return false;
     }
+  }
+
+  async function showGraph(): Promise<void> {
+    await attempt('The graph did not open.', async () => {
+      await index.refresh();
+      openGraph(await index.graph(), {
+        current: currentPath(),
+        onOpen: (path) => void openNote(path),
+        onCreate: (name) => void createLinked(name),
+      });
+    });
   }
 
   // ── Imports ─────────────────────────────────────────────────────────────

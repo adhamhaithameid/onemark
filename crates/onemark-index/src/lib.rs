@@ -9,6 +9,7 @@
 //! structure to keep correct.
 
 mod extract;
+mod layout;
 mod names;
 mod protocol;
 mod rewrite;
@@ -104,6 +105,15 @@ pub struct GraphNode {
 pub struct Graph {
     pub nodes: Vec<GraphNode>,
     pub links: Vec<(usize, usize)>,
+    /// Where to draw each node, after [`Graph::place`].
+    pub places: Vec<(f32, f32)>,
+}
+
+impl Graph {
+    pub fn place(mut self) -> Self {
+        self.places = layout::layout(self.nodes.len(), &self.links);
+        self
+    }
 }
 
 #[derive(Default)]
