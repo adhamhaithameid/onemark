@@ -8,14 +8,31 @@
  * extensions up on their own first Live activation.
  */
 
-import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import type { LanguageSupport } from '@codemirror/language';
+import { markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
+import { Language, LanguageSupport } from '@codemirror/language';
+import { Prec } from '@codemirror/state';
+import { keymap } from '@codemirror/view';
+import type { MarkdownExtension, MarkdownParser } from '@lezer/markdown';
 
 import type { RevealScope } from '../live-view/liveView.js';
 import type { Tab } from './types.js';
 
 type LiveModule = typeof import('../live-view/liveView.js');
 type ExtensionsModule = typeof import('../live-view/extensions.js');
+
+/**
+ * GitHub's Markdown for the editor. `markdown()` of CodeMirror also parses the
+ * HTML inside a note, and for that it walks the whole note after each key: 70%
+ * of the time of a key in a note of 100 KB. The Markdown parser alone still
+ * marks HTML as HTML. The keys that continue and delete list markers stay.
+ */
+function gfm(extension: MarkdownExtension = []): LanguageSupport {
+  const parser = (markdownLanguage.parser as MarkdownParser).configure(extension);
+  return new LanguageSupport(
+    new Language(markdownLanguage.data, parser, [], 'markdown'),
+    Prec.high(keymap.of([...markdownKeymap])),
+  );
+}
 
 export interface LiveWiring {
   /** True while the active view is Live (or a switch into it is pending). */
@@ -44,9 +61,7 @@ export function createLiveWiring(initialScope: RevealScope): LiveWiring {
     if (!tab.extApplied && extensionsModule) {
       tab.extApplied = true;
       effects.push(
-        tab.langComp.reconfigure(
-          markdown({ base: markdownLanguage, extensions: extensionsModule.liveMarkdownExtension }),
-        ),
+        tab.langComp.reconfigure(gfm(extensionsModule.liveMarkdownExtension)),
       );
     }
     tab.liveApplied = true;
@@ -101,9 +116,7 @@ export function createLiveWiring(initialScope: RevealScope): LiveWiring {
     },
 
     markdownFactory() {
-      return extensionsModule
-        ? markdown({ base: markdownLanguage, extensions: extensionsModule.liveMarkdownExtension })
-        : markdown({ base: markdownLanguage });
+      return gfm(extensionsModule?.liveMarkdownExtension);
     },
   };
 }
