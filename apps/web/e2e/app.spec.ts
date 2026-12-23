@@ -415,6 +415,8 @@ test('an embed shows a note, a section and a picture, in Read and in Live', asyn
   await page.keyboard.press('End');
   await page.keyboard.type(' :rock');
   await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('rocket');
+  // For 75 ms the editor takes no Enter for a new list: nobody read it yet.
+  await page.waitForTimeout(150);
   await page.keyboard.press('Enter');
   await expect(page.locator('.cm-content')).toContainText('🪨');
   await page.getByRole('button', { name: 'Read', exact: true }).click();
