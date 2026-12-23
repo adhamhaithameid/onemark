@@ -2,7 +2,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
 
-import { mod, open, seed, start, stored, test } from './helpers.js';
+import { isMac, mod, open, seed, start, stored, test } from './helpers.js';
 
 async function check(page: Page): Promise<void> {
   // A running animation makes a colour that no user reads.
@@ -45,7 +45,7 @@ test('a whole task works with the keyboard alone', async ({ page, isMobile }) =>
   await expect(page.locator('.markdown-body h1')).toHaveText('Alpha');
   await page.keyboard.press(`${mod}+Shift+e`);
   await expect(page.locator('.cm-content')).toBeFocused();
-  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
+  await page.keyboard.press(isMac ? 'Meta+ArrowDown' : 'Control+End');
   await page.keyboard.type(' typed');
   await expect.poll(() => stored(page, 'a.md')).toBe('# Alpha typed');
 });

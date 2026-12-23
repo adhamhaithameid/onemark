@@ -4,7 +4,7 @@
  */
 import { expect } from '@playwright/test';
 
-import { mod, open, paste, seed, start, stored, test } from './helpers.js';
+import { isMac, mod, open, paste, seed, start, stored, test } from './helpers.js';
 
 test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
@@ -156,7 +156,7 @@ test('a sideways swipe on a trackpad and the keys change the columns', async ({ 
   await page.waitForTimeout(300); // the next gesture
   await page.mouse.wheel(300, 0);
   await expect(list).toBeHidden();
-  await page.keyboard.press(process.platform === 'darwin' ? 'Control+3' : 'Alt+3');
+  await page.keyboard.press(isMac ? 'Control+3' : 'Alt+3');
   await expect(library).toBeVisible();
   await page.reload();
   await expect(library).toBeVisible();
@@ -182,7 +182,7 @@ test('a section folds in Live and Source, and typewriter mode keeps the line in 
     await arrow.click();
     await expect(text).toContainText('hidden words');
   }
-  await page.keyboard.press(process.platform === 'darwin' ? 'Control+Meta+t' : 'Control+Shift+y');
+  await page.keyboard.press(isMac ? 'Control+Meta+t' : 'Control+Shift+Y');
   await expect(page.locator('.om-toast')).toContainText('Typewriter mode is on');
   await page.locator('.cm-line', { hasText: 'Second' }).click();
   for (let i = 0; i < 60; i++) await page.keyboard.press('ArrowDown');
