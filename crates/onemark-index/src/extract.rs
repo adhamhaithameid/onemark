@@ -251,6 +251,34 @@ mod tests {
     }
 
     #[test]
+    fn html_is_not_text() {
+        let note = extract("a <b data-x='#no'>c</b> d\n");
+        assert_eq!(note.snippet, "a c d");
+        assert!(note.tags.is_empty());
+    }
+
+    #[test]
+    fn a_long_tag_keeps_its_exact_words() {
+        // A space before the closing sign, or another sign inside: not one tag.
+        assert_eq!(extract("#a b #\n").tags, ["a"]);
+        assert_eq!(extract("#a, b#\n").tags, ["a"]);
+        assert_eq!(extract("#one two# #three\n").tags, ["one two", "three"]);
+    }
+
+    #[test]
+    fn finds_every_wikilink_of_a_line() {
+        assert_eq!(extract("[[A]][[B]] x [[]] [[C]]\n").links, ["A", "B", "C"]);
+    }
+
+    #[test]
+    fn the_snippet_stops_at_its_limit() {
+        let exact = "x".repeat(160);
+        assert_eq!(extract(&format!("{exact}\n\nmore\n")).snippet, exact);
+        let long = extract(&format!("{}\n\nmore\n", "y".repeat(158)));
+        assert_eq!(long.snippet.chars().count(), 161, "160 and the ellipsis");
+    }
+
+    #[test]
     fn reads_windows_files() {
         let note = extract("\u{feff}# Win\r\n\r\nline #tag\r\n");
         assert_eq!(note.title, "Win");

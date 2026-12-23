@@ -420,6 +420,37 @@ mod tests {
     }
 
     #[test]
+    fn search_reads_the_title_the_path_and_the_text() {
+        let mut index = NoteIndex::new();
+        index.upsert("folder/file.md", "---\ntitle: Name\n---\nbody\n", 1);
+        for word in ["name", "folder", "body", "name folder body"] {
+            let query = Query {
+                text: word.into(),
+                ..Query::default()
+            };
+            assert_eq!(paths(&index, query), ["folder/file.md"], "{word}");
+        }
+    }
+
+    #[test]
+    fn resolves_from_the_root_and_past_empty_segments() {
+        let mut index = library();
+        index.upsert("top.md", "x", 1);
+        assert_eq!(
+            index.resolve("/top", "docs/Plan.md").as_deref(),
+            Some("top.md")
+        );
+        assert_eq!(
+            index.resolve("docs//Plan", "top.md").as_deref(),
+            Some("docs/Plan.md")
+        );
+        assert_eq!(
+            index.resolve("Beta", "docs//Plan.md").as_deref(),
+            Some("docs/Beta.md")
+        );
+    }
+
+    #[test]
     fn finds_backlinks() {
         let index = library();
         let links = |path: &str| -> Vec<String> {
