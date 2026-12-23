@@ -1,112 +1,115 @@
-//! OneMark desktop shell — M2 (task 2.2 onward).
+//! The OneMark shell.
 //!
-//! The shell hosts the apps/web build and exposes the **native** engine
-//! behind the same contract the WASM build serves on the web: `parse_markdown`
-//! takes markdown source and returns the AST JSON exactly as
-//! `crates/onemark-engine` emits it (byte-identical to the WASM build per
-//! NFR-6 — asserted by this crate's determinism test against the shared
-//! contract fixtures).
-//!
-//! Real M2 lands here next: FolderStorage via the dialog/fs plugins
-//! (security-scoped bookmarks), native menus and `.md` file associations,
-//! file watching.
+//! One Tauri 2 shell for macOS, Windows, Linux, iOS and Android. It hosts the
+//! apps/web build, and it owns everything that touches the disk: the library
+//! folder (`library`), the path checks (`folder_tree`) and the app data
+//! (`appdata`).
 
-use onemark_engine::{parse_to_json, ParseOptions};
+#[cfg(test)]
+use onemark_engine::parse_to_json;
 
 pub mod appdata;
 pub mod folder_tree;
-/// Native parse (task 2.2): same engine, same options, same AST JSON shape
-/// the web worker returns. `GFM` options are fixed at the boundary, matching
-/// the web worker's lock.
-#[tauri::command]
-fn parse_markdown(source: &str) -> Result<serde_json::Value, String> {
-    let json = parse_to_json(source, &ParseOptions::gfm());
-    serde_json::from_str(&json).map_err(|e| format!("engine emitted invalid JSON: {e}"))
-}
+pub mod library;
 
-/// The native menu table (onemark-4mr.5): `(group, command id, accelerator)`.
-/// Pure data, so the accelerators test headless. The ids are the SAME
-/// vocabulary the web shortcut registry defines
-/// (`apps/web/src/shell/shortcuts.ts`); every item is forwarded to the
-/// webview as an `onemark://menu` event carrying the id, and the web
-/// dispatch runs it — one command map for web and desktop.
-/// `CmdOrCtrl` maps to Cmd on macOS and Ctrl on Windows/Linux, which is the
-/// platform-correct behaviour the PRD asks for.
-/// Human labels for the menu ids (kept in step with the TS registry's
-/// `MENU_COMMANDS` labels).
-const MENU_LABELS: &[(&str, &str)] = &[
-    ("new-tab", "New Tab"),
-    ("open-folder", "Open Folder…"),
-    ("save", "Save"),
-    ("show-source", "Show Source Pane"),
-    ("show-preview", "Show Preview Pane"),
-    ("toggle-theme", "Toggle Theme"),
-    ("bold", "Bold"),
-    ("italic", "Italic"),
-    ("code", "Code"),
-    ("heading", "Heading"),
-    ("list", "List"),
-    ("quote", "Quote"),
-    ("quick-open", "Quick Open"),
-    ("commands", "Command Palette"),
+/// The macOS menu: `(group, command id, label, accelerator)`. The ids are
+/// the vocabulary of `apps/web/src/shell/shortcuts.ts`; each item sends its
+/// id to the webview as `onemark://menu`, and one dispatcher runs it.
+///
+/// Only macOS gets a native menu, because macOS requires one. On every other
+/// platform the same shortcuts work through the webview, and the window
+/// shows the same single interface.
+#[cfg(any(target_os = "macos", test))]
+const MENU: &[(&str, &str, &str, &str)] = &[
+    ("File", "new-tab", "New Note", "CmdOrCtrl+N"),
+    ("File", "open-folder", "Open Folder…", "CmdOrCtrl+O"),
+    ("File", "quick-open", "Quick Open…", "CmdOrCtrl+P"),
+    ("File", "save", "Save", "CmdOrCtrl+S"),
+    (
+        "View",
+        "toggle-edit",
+        "Switch Read and Edit",
+        "CmdOrCtrl+Shift+E",
+    ),
+    ("View", "toggle-sidebar", "Toggle Sidebar", "CmdOrCtrl+\\"),
+    ("View", "search", "Search Notes", "CmdOrCtrl+Shift+F"),
+    ("View", "commands", "Command Palette…", "CmdOrCtrl+Shift+P"),
+    ("View", "toggle-theme", "Change Theme", "CmdOrCtrl+Shift+D"),
+    ("Format", "bold", "Bold", "CmdOrCtrl+B"),
+    ("Format", "italic", "Italic", "CmdOrCtrl+I"),
+    ("Format", "code", "Code", "CmdOrCtrl+E"),
+    ("Format", "heading", "Heading", "CmdOrCtrl+Alt+H"),
+    ("Format", "list", "List", "CmdOrCtrl+Shift+L"),
+    ("Format", "quote", "Quote", "CmdOrCtrl+Shift+K"),
 ];
 
-fn menu_spec() -> Vec<(&'static str, &'static str, &'static str)> {
-    vec![
-        // File
-        ("File", "new-tab", "CmdOrCtrl+N"),
-        ("File", "open-folder", "CmdOrCtrl+O"),
-        ("File", "save", "CmdOrCtrl+S"),
-        // View
-        ("View", "show-source", "CmdOrCtrl+Alt+1"),
-        ("View", "show-preview", "CmdOrCtrl+Alt+2"),
-        ("View", "toggle-theme", "CmdOrCtrl+L"),
-        // Format — inserts GFM syntax through the web formatter
-        ("Format", "bold", "CmdOrCtrl+B"),
-        ("Format", "italic", "CmdOrCtrl+I"),
-        ("Format", "code", "CmdOrCtrl+E"),
-        ("Format", "heading", "CmdOrCtrl+Alt+H"),
-        ("Format", "list", "CmdOrCtrl+Shift+L"),
-        ("Format", "quote", "CmdOrCtrl+Shift+K"),
-        // Help (About is a predefined item, added in the builder)
-        ("Help", "quick-open", "CmdOrCtrl+P"),
-        ("Help", "commands", "CmdOrCtrl+Shift+P"),
-    ]
-}
+#[cfg(target_os = "macos")]
+fn install_menu(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, Submenu, SubmenuBuilder};
+    use tauri::{Emitter, Manager, Wry};
 
-/// TM-005/TM-006 (onemark-g61.8) backstop behind the TypeScript segment
-/// validator (`assertSafeFileName` in `@onemark/storage`, which runs first and
-/// owns the full rule table: NFC, reserved device names, trailing dot/space,
-/// the 255-byte cap). This command re-checks only the escape-relevant rules
-/// and then canonicalises: `root` and the deepest existing ancestor of
-/// `root/name` are resolved through symlinks, and the resolved path must stay
-/// inside the resolved root. An existing leaf symlink that points outside the
-/// folder fails here instead of following the link on write.
-///
-/// Returns the canonical target path on success. Read-only: it never touches
-/// the file system beyond metadata resolution.
-#[tauri::command]
-fn verify_path_in_root(root: &str, name: &str) -> Result<String, String> {
-    ensure_single_segment(name)?;
-    let root_canon = std::fs::canonicalize(root).map_err(|e| format!("cannot open folder: {e}"))?;
-    let target = root_canon.join(name);
-    // The leaf usually does not exist yet (put), so canonicalise the deepest
-    // existing ancestor. An existing leaf resolves through symlinks, which is
-    // exactly the TM-006 escape the prefix check must catch.
-    let mut probe = target.as_path();
-    let resolved = loop {
-        match std::fs::canonicalize(probe) {
-            Ok(path) => break path,
-            Err(_) => match probe.parent() {
-                Some(parent) => probe = parent,
-                None => return Err("path escapes the open folder".to_string()),
-            },
+    let settings = MenuItemBuilder::with_id("settings", "Settings…")
+        .accelerator("CmdOrCtrl+,")
+        .build(app)?;
+    let own = SubmenuBuilder::new(app, "OneMark")
+        .about(None)
+        .separator()
+        .item(&settings)
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .quit()
+        .build()?;
+    let group = |name: &str| -> tauri::Result<Submenu<Wry>> {
+        let mut submenu = SubmenuBuilder::new(app, name);
+        for (_, id, label, accelerator) in MENU.iter().filter(|(g, ..)| *g == name) {
+            let item = MenuItemBuilder::with_id(*id, *label)
+                .accelerator(accelerator)
+                .build(app)?;
+            submenu = submenu.item(&item);
         }
+        submenu.build()
     };
-    if !resolved.starts_with(&root_canon) {
-        return Err(format!("\"{name}\" resolves outside the open folder"));
-    }
-    Ok(target.display().to_string())
+    // Copy and paste inside the webview go through these native items.
+    let edit = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    let window = SubmenuBuilder::new(app, "Window")
+        .minimize()
+        .maximize()
+        .fullscreen()
+        .separator()
+        .close_window()
+        .build()?;
+    let menu = MenuBuilder::new(app)
+        .items(&[
+            &own,
+            &group("File")?,
+            &edit,
+            &group("View")?,
+            &group("Format")?,
+            &window,
+        ])
+        .build()?;
+    // One call: a second `set_menu` would replace the Edit menu and with it
+    // copy and paste.
+    app.set_menu(menu)?;
+    app.on_menu_event(|app, event| {
+        let windows = app.webview_windows();
+        let focused = windows.values().find(|w| w.is_focused().unwrap_or(false));
+        if let Some(window) = focused.or_else(|| windows.get("main")) {
+            let _ = window.emit_to(window.label(), "onemark://menu", event.id().0.clone());
+        }
+    });
+    Ok(())
 }
 
 /// Escape-relevant subset of the segment rules (onemark-g61.8): a name that
@@ -172,9 +175,7 @@ impl<R: tauri::Runtime> tauri::plugin::Plugin<R> for LinkPolicyNavigationGate {
     }
 
     fn on_navigation(&mut self, _webview: &tauri::Webview<R>, url: &tauri::Url) -> bool {
-        let allowed = is_allowed_navigation(url);
-        eprintln!("navigation gate: {url} -> {allowed}");
-        allowed
+        is_allowed_navigation(url)
     }
 }
 
@@ -184,129 +185,88 @@ pub fn run() {
         // TM-002 (onemark-5bw.6), gate 1: refuse any top-level navigation away
         // from the app origin (see `LinkPolicyNavigationGate`).
         .plugin(LinkPolicyNavigationGate)
-        // Tasks 2.3–2.4: dialog picks the folder, fs reads/writes it. Files the
-        // user picks are auto-scoped at runtime — no broad filesystem access.
         .plugin(tauri_plugin_dialog::init())
+        // The fs plugin only watches the library folder. Reads and writes go
+        // through the guarded commands in `library`.
         .plugin(tauri_plugin_fs::init())
-        // TM-002 (onemark-5bw.6), gate 2: the preview hands a reader-confirmed
-        // external link to the OS browser through this plugin; the capability
-        // (capabilities/default.json) restricts it to http/https/mailto.
+        // TM-002 (onemark-5bw.6), gate 2: a link that the reader confirmed
+        // opens in the system browser; the capability allows http, https and
+        // mailto only.
         .plugin(tauri_plugin_opener::init())
-        // Task 2.5: a native Edit menu — without it macOS loses copy/paste in
-        // the CodeMirror source pane (webview text editing routes through the
-        // menu's action targets).
-        .setup(|app| {
-            use std::collections::BTreeMap;
-            use tauri::menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
-
-            // Task 2.5 + onemark-4mr.5: Edit (macOS text-editing actions) and
-            // Window stay native predefined items; File/View/Format/Help are
-            // built from `menu_spec` for every desktop OS and forwarded to
-            // the webview, where the TS shortcut dispatch runs the ids.
+        .manage(library::Library::default())
+        .setup(|_app| {
             #[cfg(target_os = "macos")]
-            {
-                let edit = SubmenuBuilder::new(app, "Edit")
-                    .undo()
-                    .redo()
-                    .separator()
-                    .cut()
-                    .copy()
-                    .paste()
-                    .select_all()
-                    .build()?;
-                let window = SubmenuBuilder::new(app, "Window")
-                    .minimize()
-                    .maximize()
-                    .close_window()
-                    .build()?;
-                let menu = MenuBuilder::new(app).item(&edit).item(&window).build()?;
-                app.set_menu(menu)?;
-            }
-
-            let mut groups: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
-            for (group, id, accelerator) in menu_spec() {
-                groups.entry(group).or_default().push((id, accelerator));
-            }
-            let mut items = Vec::new();
-            for (group, entries) in groups {
-                let mut submenu = SubmenuBuilder::new(app, group);
-                for (id, accelerator) in entries {
-                    let label = MENU_LABELS
-                        .iter()
-                        .find(|(i, _)| *i == id)
-                        .map(|(_, l)| *l)
-                        .unwrap_or(id);
-                    let item = MenuItemBuilder::with_id(id, label)
-                        .accelerator(accelerator)
-                        .build(app)?;
-                    submenu = submenu.item(&item);
-                }
-                items.push(submenu.build()?);
-            }
-            let help = SubmenuBuilder::new(app, "Help")
-                .item(&PredefinedMenuItem::about(app, None, None)?)
-                .build()?;
-            let mut menu = MenuBuilder::new(app);
-            for item in &items {
-                menu = menu.item(item);
-            }
-            let menu = menu.item(&help).build()?;
-            app.set_menu(menu)?;
-
-            // Every custom item lands in the webview as `onemark://menu`.
-            use tauri::{Emitter, Manager};
-            app.on_menu_event(|app, event| {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.emit("onemark://menu", event.id().0.clone());
-                }
-            });
-            // The kill -9 harness (onemark-76u.5.2): a small window parked
-            // in the corner of the primary screen. WKWebView runs its
-            // scripts only while the window is on screen — hidden and
-            // offscreen windows never load, so true headless is not
-            // possible; the corner slot is the least intrusive spot.
-            if std::env::var("ONEMARK_E2E").is_ok() {
-                use tauri::{LogicalPosition, LogicalSize, Manager};
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.set_size(LogicalSize::new(240.0, 64.0));
-                    let screen = window.current_monitor().ok().flatten().map(|m| *m.size());
-                    match screen {
-                        Some(size) => {
-                            let _ = window.set_position(LogicalPosition::new(
-                                size.width as f64 - 260.0,
-                                size.height as f64 - 84.0,
-                            ));
-                        }
-                        None => {
-                            let _ = window.set_position(LogicalPosition::new(800.0, 800.0));
-                        }
-                    }
-                }
-            }
+            install_menu(_app)?;
+            // Windows and Linux pass an opened file as an argument.
+            #[cfg(all(desktop, not(target_os = "macos")))]
+            library::open_paths(
+                _app.handle(),
+                std::env::args_os().skip(1).map(std::path::PathBuf::from),
+            );
+            #[cfg(desktop)]
+            park_harness_window(_app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            parse_markdown,
-            verify_path_in_root,
             appdata::appdata_read,
             appdata::appdata_write,
-            folder_tree::verify_tree_path,
-            folder_tree::trash_path,
-            folder_tree::rename_path_replace,
             folder_tree::e2e_harness_config,
-            folder_tree::list_tree,
-            folder_tree::copy_dir
+            library::library_launch,
+            library::library_pick,
+            library::library_reopen,
+            library::library_index_folder,
+            library::library_index,
+            library::library_list_tree,
+            library::library_list_dir,
+            library::library_verify,
+            library::library_read,
+            library::library_write,
+            library::library_exists,
+            library::library_stat,
+            library::library_make_dir,
+            library::library_rename,
+            library::library_replace,
+            library::library_copy_file,
+            library::library_copy_dir,
+            library::library_remove,
+            library::library_trash,
+            library::library_read_image,
+            library::library_write_image,
         ])
-        .on_page_load(|webview, payload| match payload.event() {
-            tauri::webview::PageLoadEvent::Started => {
-                eprintln!("page load started: {:?}", webview.url());
+        .build(tauri::generate_context!())
+        .expect("error while building the OneMark shell")
+        .run(|_app, _event| {
+            // macOS sends opened files as an event, also after the start.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                library::open_paths(_app, urls.iter().filter_map(|url| url.to_file_path().ok()));
             }
-            tauri::webview::PageLoadEvent::Finished => {
-                eprintln!("page load finished: {:?}", webview.url());
-            }
-        })
-        .run(tauri::generate_context!())
-        .expect("error while running OneMark shell");
+        });
+}
+
+/// The kill -9 harness (onemark-76u.5.2) needs a window on screen, because
+/// WKWebView does not run scripts in a hidden one. This parks a small window
+/// in the corner of the screen.
+#[cfg(desktop)]
+fn park_harness_window(app: &tauri::App) {
+    use tauri::{LogicalPosition, LogicalSize, Manager};
+    if std::env::var("ONEMARK_E2E").is_err() {
+        return;
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let _ = window.set_size(LogicalSize::new(240.0, 64.0));
+    let screen = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .map(|m| m.size().to_logical(m.scale_factor()));
+    let corner = screen.unwrap_or(LogicalSize::new(1060.0, 884.0));
+    let _ = window.set_position(LogicalPosition::new(
+        corner.width - 260.0,
+        corner.height - 84.0,
+    ));
 }
 
 #[cfg(test)]
@@ -438,22 +398,10 @@ mod determinism {
 
 #[cfg(test)]
 mod path_verification {
-    //! TM-005/TM-006 (onemark-g61.8): pins the canonicalise-and-verify
-    //! backstop. Symlink fixtures run on Unix; Windows symlink creation needs
-    //! privileges, so per-OS scope verification is the manual checklist in
-    //! `docs/security/symlink-scope-checklist.md`.
+    //! TM-005 (onemark-g61.8): one path segment. The whole-path checks, with
+    //! their symlink fixtures, are in `folder_tree`.
 
-    use super::{ensure_single_segment, verify_path_in_root};
-    use std::fs;
-    use std::path::PathBuf;
-
-    /// Unique temp dir per test: process id + label. No extra dependencies.
-    fn temp_dir(label: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("onemark-g61_8-{}-{label}", std::process::id()));
-        fs::create_dir_all(&dir).expect("temp dir must be creatable");
-        dir
-    }
+    use super::ensure_single_segment;
 
     #[test]
     fn refuses_names_that_could_change_where_the_join_lands() {
@@ -482,133 +430,37 @@ mod path_verification {
             );
         }
     }
-
-    #[test]
-    fn accepts_new_and_existing_single_segment_names_inside_the_root() {
-        let root = temp_dir("inside");
-        fs::write(root.join("existing.md"), "v1").expect("seed file");
-        let root_str = root.to_str().expect("temp path is UTF-8");
-        assert!(verify_path_in_root(root_str, "existing.md").is_ok());
-        assert!(verify_path_in_root(root_str, "new.md").is_ok());
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn refuses_a_root_that_does_not_exist() {
-        assert!(verify_path_in_root("/nonexistent/onemark-g61_8/nope", "x.md").is_err());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn refuses_a_leaf_symlink_that_resolves_outside_the_root() {
-        let base = temp_dir("symlink-leaf");
-        let root = base.join("vault");
-        let outside = base.join("outside.md");
-        fs::create_dir_all(&root).expect("root dir");
-        fs::write(&outside, "do not touch").expect("outside file");
-        std::os::unix::fs::symlink(&outside, root.join("link.md")).expect("symlink");
-        let result = verify_path_in_root(root.to_str().expect("UTF-8"), "link.md");
-        assert!(
-            result.is_err(),
-            "leaf link outside the root must be refused: {result:?}"
-        );
-        assert_eq!(fs::read_to_string(&outside).unwrap(), "do not touch");
-        let _ = fs::remove_dir_all(&base);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn refuses_a_leaf_link_that_resolves_to_a_directory_outside_the_root() {
-        let base = temp_dir("symlink-dir");
-        let root = base.join("vault");
-        let elsewhere = base.join("elsewhere");
-        fs::create_dir_all(&root).expect("root dir");
-        fs::create_dir_all(&elsewhere).expect("outside dir");
-        std::os::unix::fs::symlink(&elsewhere, root.join("link.md")).expect("symlink");
-        let result = verify_path_in_root(root.to_str().expect("UTF-8"), "link.md");
-        assert!(
-            result.is_err(),
-            "link to an outside directory must be refused: {result:?}"
-        );
-        let _ = fs::remove_dir_all(&base);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn resolves_a_symlinked_root_before_comparing() {
-        let base = temp_dir("symlink-root");
-        let real = base.join("real");
-        fs::create_dir_all(&real).expect("real dir");
-        std::os::unix::fs::symlink(&real, base.join("alias")).expect("symlink");
-        let result = verify_path_in_root(base.join("alias").to_str().expect("UTF-8"), "new.md");
-        assert!(
-            result.is_ok(),
-            "a symlinked root must canonicalise first: {result:?}"
-        );
-        let _ = fs::remove_dir_all(&base);
-    }
 }
 
 #[cfg(test)]
-mod menu_spec_tests {
-    //! onemark-4mr.5: the native menu table is pure data so the accelerators
-    //! are testable headless. The webview listens on `onemark://menu` and
-    //! runs the SAME command ids the TS registry defines
-    //! (`apps/web/src/shell/shortcuts.ts`).
-
-    use super::menu_spec;
+mod menu_tests {
+    use super::MENU;
 
     #[test]
-    fn every_desktop_group_is_present() {
-        let spec = menu_spec();
-        for group in ["File", "View", "Format", "Help"] {
-            assert!(
-                spec.iter().any(|(g, _, _)| *g == group),
-                "menu must contain a {group} group"
-            );
+    fn ids_and_shortcuts_are_unique() {
+        let ids: Vec<&str> = MENU.iter().map(|item| item.1).collect();
+        let shortcuts: Vec<&str> = MENU.iter().map(|item| item.3).collect();
+        for mut values in [ids, shortcuts] {
+            values.sort_unstable();
+            let count = values.len();
+            values.dedup();
+            assert_eq!(values.len(), count);
         }
     }
 
     #[test]
-    fn core_commands_carry_the_right_accelerators() {
-        let spec = menu_spec();
-        let accel = |id: &str| {
-            spec.iter()
-                .find(|(_, i, _)| *i == id)
-                .map(|(_, _, a)| *a)
-                .unwrap_or_else(|| panic!("missing accelerator for {id}"))
-        };
-        assert_eq!(accel("save"), "CmdOrCtrl+S");
-        assert_eq!(accel("new-tab"), "CmdOrCtrl+N");
-        assert_eq!(accel("open-folder"), "CmdOrCtrl+O");
-        assert_eq!(accel("commands"), "CmdOrCtrl+Shift+P");
-        assert_eq!(accel("quick-open"), "CmdOrCtrl+P");
-    }
-
-    #[test]
-    fn format_commands_match_the_ts_registry_bindings() {
-        let spec = menu_spec();
-        let accel = |id: &str| {
-            spec.iter()
-                .find(|(_, i, _)| *i == id)
-                .map(|(_, _, a)| *a)
-                .unwrap_or_else(|| panic!("missing accelerator for {id}"))
-        };
-        assert_eq!(accel("bold"), "CmdOrCtrl+B");
-        assert_eq!(accel("italic"), "CmdOrCtrl+I");
-        assert_eq!(accel("code"), "CmdOrCtrl+E");
-        assert_eq!(accel("heading"), "CmdOrCtrl+Alt+H");
-        assert_eq!(accel("list"), "CmdOrCtrl+Shift+L");
-        assert_eq!(accel("quote"), "CmdOrCtrl+Shift+K");
-    }
-
-    #[test]
-    fn ids_are_unique_across_groups() {
-        let spec = menu_spec();
-        let mut ids: Vec<&str> = spec.iter().map(|(_, i, _)| *i).collect();
-        ids.sort_unstable();
-        let len = ids.len();
-        ids.dedup();
-        assert_eq!(ids.len(), len, "menu command ids must be unique");
+    fn the_menu_and_the_webview_share_ids_and_labels() {
+        let registry = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../apps/web/src/shell/shortcuts.ts"),
+        )
+        .expect("the TypeScript registry is readable");
+        for (_, id, label, accelerator) in MENU {
+            let label = label.trim_end_matches('…');
+            assert!(
+                registry.contains(&format!("{{ id: '{id}', label: '{label}")),
+                "{id} ({label}, {accelerator}) is not in shortcuts.ts"
+            );
+        }
     }
 }

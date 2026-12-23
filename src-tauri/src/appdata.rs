@@ -36,25 +36,40 @@ pub(crate) fn write_appdata_file(dir: &Path, name: &str, contents: &str) -> Resu
     let path = appdata_file(dir, name)?;
     std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))
         .map_err(|e| format!("cannot create the app-data dir: {e}"))?;
-    std::fs::write(&path, contents).map_err(|e| format!("cannot write {name}: {e}"))
+    // Write beside the file, then rename: a crash never leaves half a file.
+    let temp = dir.join(format!("{name}.tmp"));
+    std::fs::write(&temp, contents)
+        .and_then(|()| std::fs::rename(&temp, &path))
+        .map_err(|e| format!("cannot write {name}: {e}"))
 }
 
-#[tauri::command]
-pub fn appdata_read(app: tauri::AppHandle, name: &str) -> Result<Option<String>, String> {
-    let dir = app
-        .path()
+fn data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
         .app_data_dir()
-        .map_err(|e| format!("cannot resolve the app-data dir: {e}"))?;
-    read_appdata_file(&dir, name)
+        .map_err(|e| format!("cannot resolve the app-data dir: {e}"))
 }
 
-#[tauri::command]
-pub fn appdata_write(app: tauri::AppHandle, name: &str, contents: &str) -> Result<(), String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("cannot resolve the app-data dir: {e}"))?;
-    write_appdata_file(&dir, name, contents)
+pub(crate) fn read(app: &tauri::AppHandle, name: &str) -> Result<Option<String>, String> {
+    read_appdata_file(&data_dir(app)?, name)
+}
+
+pub(crate) fn write(app: &tauri::AppHandle, name: &str, contents: &str) -> Result<(), String> {
+    write_appdata_file(&data_dir(app)?, name, contents)
+}
+
+#[tauri::command(async)]
+pub fn appdata_read(app: tauri::AppHandle, name: String) -> Result<Option<String>, String> {
+    read(&app, &name)
+}
+
+#[tauri::command(async)]
+pub fn appdata_write(app: tauri::AppHandle, name: String, contents: String) -> Result<(), String> {
+    // The library file decides which folders the commands may touch, so the
+    // webview must not write it. The check ignores case: APFS and NTFS do.
+    if name.eq_ignore_ascii_case(crate::library::STATE_FILE) {
+        return Err(format!("{name} is private to the shell"));
+    }
+    write(&app, &name, &contents)
 }
 
 #[cfg(test)]

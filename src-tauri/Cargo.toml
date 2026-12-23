@@ -1,7 +1,7 @@
 [package]
 name = "onemark-shell"
 version = "0.1.0"
-description = "OneMark desktop shell (M2 spike)"
+description = "OneMark shell: Tauri 2 for desktop and mobile"
 edition = "2021"
 license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
 
@@ -11,6 +11,10 @@ license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
 # menus/file associations) lands behind the same seams documented in the README.
 
 [workspace]
+
+[lib]
+name = "onemark_shell_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 # Tauri v2 serves the embedded frontendDist only with this feature
 # (otherwise the context keeps `devUrl` and a plain `cargo build` needs a
@@ -26,16 +30,13 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Task 2.2: the SAME engine the web build compiles to WASM, compiled native.
-# Determinism (NFR-6) is asserted by the test against the shared contract
-# fixtures the TypeScript side also asserts against. The version field is not
-# decoration: deny.toml denies wildcard (path-only) dependencies
-# (onemark-5bw.3), the same rule the wasm crate satisfies.
-onemark-engine = { path = "../crates/onemark-engine", version = "0.1.0" }
-# Tasks 2.3–2.4: folder picking (dialog) and folder read/write (fs). Files the
-# user picks through the dialog are auto-added to the fs scope at runtime.
+onemark-index = { path = "../crates/onemark-index", version = "0.1.0" }
+base64 = "0.23"
+# The folder picker, called from Rust.
 tauri-plugin-dialog = "2"
-tauri-plugin-fs = "2"
+# Only the watcher: without this feature the `watch` command does not exist,
+# and the app never sees a change that another program makes.
+tauri-plugin-fs = { version = "2", features = ["watch"] }
 # onemark-5bw.6: preview link click policy — external links open in the OS
 # browser through this plugin after a host-visible confirm. The capability
 # restricts the permission to http/https/mailto URLs (see capabilities/default.json).
@@ -47,4 +48,10 @@ tauri-plugin-opener = "=2.5.5"
 # onemark-g61.4: deleteToTrash moves entries to the OS trash (Finder on macOS,
 # Recycle Bin on Windows, FreeDesktop trash on Linux). No Tauri plugin ships
 # this, so the shell owns the command.
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 trash = "5"
+
+# Determinism (NFR-6): the engine's native tree must match the fixtures that
+# the TypeScript side checks. Only the test needs it; the app parses in WASM.
+[dev-dependencies]
+onemark-engine = { path = "../crates/onemark-engine", version = "0.1.0" }

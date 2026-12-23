@@ -1,0 +1,448 @@
+//! The note library: which folders the app may touch, and the commands that
+//! touch them.
+//!
+//! The webview shows documents that other people wrote. If one of them ever
+//! ran a script, that script could call every command. So the webview never
+//! decides where a command works: the allowed folders live here, and only
+//! three things add one: the system folder picker, the remembered folder at
+//! start, and a file that the user opened with OneMark.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use onemark_index::NoteIndex;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+
+use crate::folder_tree::{self, DirEntryDto, TreeEntryDto, TreeKind};
+
+/// The app-data file that remembers the library. The webview cannot write it.
+pub const STATE_FILE: &str = "library.json";
+/// Keep in step with `TEMP_SUFFIX` in `packages/storage/src/atomic.ts`.
+const TEMP_SUFFIX: &str = ".onemark-tmp";
+/// A bigger file is data, not a note. It still opens; it is not indexed.
+const MAX_INDEXED_BYTES: u64 = 4 * 1024 * 1024;
+
+#[derive(Default)]
+pub struct Library {
+    access: Mutex<Access>,
+    index: Mutex<NoteIndex>,
+}
+
+#[derive(Default)]
+struct Access {
+    folders: BTreeSet<PathBuf>,
+    /// Single files, each opened from the system. Only the file itself (and
+    /// the temporary file of its atomic save) is reachable.
+    files: BTreeSet<PathBuf>,
+}
+
+impl Access {
+    fn allows(&self, root: &str, rel_path: &str) -> bool {
+        let root = Path::new(root);
+        if self.folders.contains(root) {
+            return true;
+        }
+        let name = rel_path.strip_suffix(TEMP_SUFFIX).unwrap_or(rel_path);
+        !name.is_empty() && self.files.contains(&root.join(name))
+    }
+}
+
+impl Library {
+    fn check(&self, root: &str, rel_paths: &[&str]) -> Result<(), String> {
+        let access = self.access.lock().map_err(|e| e.to_string())?;
+        match rel_paths.iter().all(|path| access.allows(root, path)) {
+            true => Ok(()),
+            false => Err("this folder is not open in OneMark".to_string()),
+        }
+    }
+
+    fn allow_folder(&self, folder: &Path) {
+        if let Ok(mut access) = self.access.lock() {
+            access.folders.insert(folder.to_path_buf());
+        }
+    }
+
+    #[cfg(any(desktop, test))]
+    fn allow_file(&self, file: &Path) {
+        if let Ok(mut access) = self.access.lock() {
+            access.files.insert(file.to_path_buf());
+        }
+    }
+
+    /// The single file opened under `root`, when `root` is not a library.
+    fn single_file(&self, root: &str) -> Option<PathBuf> {
+        let access = self.access.lock().ok()?;
+        if access.folders.contains(Path::new(root)) {
+            return None;
+        }
+        access
+            .files
+            .iter()
+            .find(|f| f.parent() == Some(Path::new(root)))
+            .cloned()
+    }
+}
+
+/// What the app remembers between launches: folders, most recent first.
+#[derive(Default, Serialize, Deserialize)]
+struct Remembered {
+    folders: Vec<String>,
+}
+
+fn load_remembered(app: &AppHandle) -> Remembered {
+    crate::appdata::read(app, STATE_FILE)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+/// Opens `folder` as the library: allows it, watches it and remembers it.
+fn open_library(app: &AppHandle, folder: &Path) -> Result<String, String> {
+    use tauri_plugin_fs::FsExt;
+    let folder = std::fs::canonicalize(folder).map_err(|e| format!("cannot open folder: {e}"))?;
+    let path = folder.to_string_lossy().into_owned();
+    app.state::<Library>().allow_folder(&folder);
+    // The fs plugin only watches; its scope must hold the folder too.
+    app.fs_scope()
+        .allow_directory(&folder, true)
+        .map_err(|e| format!("cannot watch folder: {e}"))?;
+    let mut remembered = load_remembered(app);
+    remembered.folders.retain(|f| *f != path);
+    remembered.folders.insert(0, path.clone());
+    remembered.folders.truncate(10);
+    let json = serde_json::to_string(&remembered).map_err(|e| e.to_string())?;
+    crate::appdata::write(app, STATE_FILE, &json)?;
+    Ok(path)
+}
+
+/// What a window shows when it starts.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Launch {
+    root: Option<String>,
+    /// Set in a window that shows one file from outside the library.
+    file: Option<String>,
+    can_pick_folder: bool,
+    recent_folders: Vec<String>,
+}
+
+#[tauri::command(async)]
+pub fn library_launch(app: AppHandle, window: WebviewWindow) -> Result<Launch, String> {
+    let single = window.url().ok().and_then(|url| {
+        url.query_pairs()
+            .find(|(k, _)| k == "file")
+            .map(|(_, v)| PathBuf::from(v.as_ref()))
+    });
+    let remembered = load_remembered(&app);
+    let mut launch = Launch {
+        root: None,
+        file: None,
+        can_pick_folder: cfg!(desktop),
+        recent_folders: remembered.folders.clone(),
+    };
+    if let Some(path) = single {
+        // The window URL is only a name: the file must have been opened by
+        // the system before (`open_paths`), or every command refuses it.
+        launch.root = path.parent().map(|p| p.to_string_lossy().into_owned());
+        launch.file = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        return Ok(launch);
+    }
+    #[cfg(mobile)]
+    {
+        let documents = app.path().document_dir().map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&documents).map_err(|e| e.to_string())?;
+        launch.root = Some(open_library(&app, &documents)?);
+    }
+    #[cfg(desktop)]
+    {
+        let folder = folder_tree::harness_config_from_env()
+            .and_then(|config| config.folder)
+            .or_else(|| remembered.folders.first().cloned());
+        // A folder that is gone (an unplugged drive) is not an error.
+        launch.root = folder.and_then(|f| open_library(&app, Path::new(&f)).ok());
+    }
+    Ok(launch)
+}
+
+/// Shows the system folder picker. `None` when the user cancels.
+#[tauri::command(async)]
+pub fn library_pick(app: AppHandle) -> Result<Option<String>, String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("Open a folder")
+            .blocking_pick_folder();
+        let Some(folder) = picked.and_then(|p| p.into_path().ok()) else {
+            return Ok(None);
+        };
+        open_library(&app, &folder).map(Some)
+    }
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
+/// Opens a folder that the user picked before. Any other path is refused.
+#[tauri::command(async)]
+pub fn library_reopen(app: AppHandle, folder: String) -> Result<String, String> {
+    if !load_remembered(&app).folders.contains(&folder) {
+        return Err("this folder was never opened in OneMark".to_string());
+    }
+    open_library(&app, Path::new(&folder))
+}
+
+// --- The index ----------------------------------------------------------
+
+/// Brings the index up to date with the folder. Only changed files are read.
+#[tauri::command(async)]
+pub fn library_index_folder(library: State<'_, Library>, root: String) -> Result<(), String> {
+    let listing: Vec<(String, u64)> = library_list_tree(library.clone(), root.clone())?
+        .into_iter()
+        .filter(|e| e.kind == TreeKind::File && e.size <= MAX_INDEXED_BYTES)
+        .filter(|e| e.path.to_lowercase().ends_with(".md"))
+        .map(|e| (e.path, e.modified_at_ms))
+        .collect();
+    let mut index = library.index.lock().map_err(|e| e.to_string())?;
+    let times: std::collections::BTreeMap<_, _> = listing.iter().cloned().collect();
+    for path in index.sync(&listing) {
+        // A file that is not UTF-8, or that vanished meanwhile, is skipped.
+        if let Ok(source) = std::fs::read_to_string(Path::new(&root).join(&path)) {
+            index.upsert(&path, &source, times[&path]);
+        }
+    }
+    Ok(())
+}
+
+/// One index request (see `onemark_index::handle`).
+#[tauri::command(async)]
+pub fn library_index(library: State<'_, Library>, request: String) -> Result<String, String> {
+    let mut index = library.index.lock().map_err(|e| e.to_string())?;
+    onemark_index::handle(&mut index, &request)
+}
+
+// --- Files --------------------------------------------------------------
+// Every command checks the folder here, then `folder_tree` checks the path.
+
+#[tauri::command(async)]
+pub fn library_list_tree(
+    library: State<'_, Library>,
+    root: String,
+) -> Result<Vec<TreeEntryDto>, String> {
+    if let Some(file) = library.single_file(&root) {
+        let name = file
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let (size, modified_at_ms) = folder_tree::stat_path(&root, &name)?;
+        return Ok(vec![TreeEntryDto {
+            path: name.clone(),
+            name,
+            kind: TreeKind::File,
+            size,
+            modified_at_ms,
+        }]);
+    }
+    library.check(&root, &[""])?;
+    folder_tree::list_tree(&root)
+}
+
+#[tauri::command(async)]
+pub fn library_list_dir(
+    library: State<'_, Library>,
+    root: String,
+    rel_path: String,
+) -> Result<Vec<DirEntryDto>, String> {
+    if let Some(file) = library.single_file(&root) {
+        let name = file
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        return Ok(vec![DirEntryDto {
+            name,
+            kind: TreeKind::File,
+        }]);
+    }
+    library.check(&root, &[&rel_path])?;
+    folder_tree::list_dir(&root, &rel_path)
+}
+
+macro_rules! file_commands {
+    ($($(#[$doc:meta])* $name:ident($($arg:ident),+ $(; $extra:ident)?) -> $out:ty = $call:path;)+) => {$(
+        $(#[$doc])*
+        #[tauri::command(async)]
+        pub fn $name(
+            library: State<'_, Library>,
+            root: String,
+            $($arg: String,)+
+            $($extra: String,)?
+        ) -> Result<$out, String> {
+            library.check(&root, &[$(&$arg),+])?;
+            $call(&root, $(&$arg,)+ $(&$extra)?)
+        }
+    )+};
+}
+
+file_commands! {
+    library_verify(rel_path) -> String = folder_tree::verify_tree_path;
+    library_read(rel_path) -> String = folder_tree::read_text_file;
+    library_write(rel_path; contents) -> () = folder_tree::write_text_file;
+    library_exists(rel_path) -> bool = folder_tree::path_exists;
+    library_stat(rel_path) -> (u64, u64) = folder_tree::stat_path;
+    library_make_dir(rel_path) -> () = folder_tree::make_dir;
+    library_rename(from, to) -> () = folder_tree::rename_path;
+    library_replace(from, to) -> () = folder_tree::rename_path_replace;
+    library_copy_file(from, to) -> () = folder_tree::copy_file;
+    library_copy_dir(from, to) -> () = folder_tree::copy_dir;
+    library_remove(rel_path) -> () = folder_tree::remove_path;
+    library_trash(rel_path) -> () = folder_tree::trash_path;
+}
+
+/// Reads an image next to a note as a `data:` URL.
+#[tauri::command(async)]
+pub fn library_read_image(
+    library: State<'_, Library>,
+    root: String,
+    rel_path: String,
+) -> Result<String, String> {
+    library.check(&root, &[&rel_path])?;
+    folder_tree::read_image(&root, &rel_path)
+}
+
+/// Writes a pasted image.
+#[tauri::command(async)]
+pub fn library_write_image(
+    library: State<'_, Library>,
+    root: String,
+    rel_path: String,
+    bytes: Vec<u8>,
+) -> Result<(), String> {
+    library.check(&root, &[&rel_path])?;
+    folder_tree::write_image(&root, &rel_path, &bytes)
+}
+
+// --- Files from the system ----------------------------------------------
+
+/// Shows files that the user opened with OneMark. A file of the library
+/// opens in the main window; any other file gets its own window.
+#[cfg(desktop)]
+pub fn open_paths(app: &AppHandle, paths: impl IntoIterator<Item = PathBuf>) {
+    use tauri::Emitter;
+    for path in paths {
+        let Ok(path) = std::fs::canonicalize(&path) else {
+            continue;
+        };
+        let is_note = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"));
+        if !path.is_file() || !is_note {
+            continue;
+        }
+        let library = app.state::<Library>();
+        let inside = library.access.lock().ok().and_then(|access| {
+            access
+                .folders
+                .iter()
+                .find_map(|root| path.strip_prefix(root).ok().map(PathBuf::from))
+        });
+        if let (Some(rel), Some(main)) = (inside, app.get_webview_window("main")) {
+            let _ = main.emit(
+                "onemark://open-note",
+                rel.to_string_lossy().replace('\\', "/"),
+            );
+            let _ = main.set_focus();
+            continue;
+        }
+        library.allow_file(&path);
+        let query = url_encode(&path.to_string_lossy());
+        let label = format!("file-{:x}", hash(&path));
+        if let Some(open) = app.get_webview_window(&label) {
+            let _ = open.set_focus();
+            continue;
+        }
+        let title = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let url = tauri::WebviewUrl::App(format!("index.html?file={query}").into());
+        let built = tauri::WebviewWindowBuilder::new(app, label, url)
+            .title(title)
+            .inner_size(860.0, 900.0)
+            .min_inner_size(360.0, 400.0)
+            .build();
+        if let Err(error) = built {
+            eprintln!("cannot open a window for {}: {error}", path.display());
+        }
+    }
+}
+
+#[cfg(desktop)]
+fn hash(path: &Path) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
+    hasher.finish()
+}
+
+#[cfg(desktop)]
+fn url_encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'/' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Library;
+    use std::path::Path;
+
+    #[test]
+    fn refuses_a_folder_that_the_user_never_opened() {
+        let library = Library::default();
+        assert!(library.check("/", &["etc/passwd"]).is_err());
+        library.allow_folder(Path::new("/notes"));
+        assert!(library.check("/notes", &["a.md", "b/c.md"]).is_ok());
+        assert!(library.check("/", &["notes/a.md"]).is_err());
+        assert!(library.check("/notes/..", &["etc"]).is_err());
+    }
+
+    #[test]
+    fn a_single_file_opens_only_itself() {
+        let library = Library::default();
+        library.allow_file(Path::new("/downloads/read.md"));
+        assert!(library.check("/downloads", &["read.md"]).is_ok());
+        assert!(library
+            .check("/downloads", &["read.md.onemark-tmp", "read.md"])
+            .is_ok());
+        assert!(library.check("/downloads", &["other.md"]).is_err());
+        assert!(library
+            .check("/downloads", &["read.md", "other.md"])
+            .is_err());
+        assert!(library.check("/downloads", &[""]).is_err());
+        assert_eq!(
+            library.single_file("/downloads").as_deref(),
+            Some(Path::new("/downloads/read.md"))
+        );
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn encodes_a_path_for_the_window_url() {
+        assert_eq!(super::url_encode("/a b/خ&.md"), "/a%20b/%D8%AE%26.md");
+    }
+}
