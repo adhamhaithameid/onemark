@@ -15,6 +15,7 @@ import type { CanvasView } from '../canvas/canvas-view.js';
 import { changeTag, describeEdits, repairLinks, type EditResult } from '../library-edits.js';
 import { noteEditor } from '../note-editor.js';
 import { tableTools } from '../table-tools.js';
+import { DAILY_FOLDER, DAILY_TEMPLATE, fillTemplate, isoDate, TEMPLATE_FOLDER } from '../templates.js';
 import { foldAll, unfoldAll, writingAids } from '../writing-aids.js';
 import { openLink } from '../link-policy.js';
 import { isNotePath, type NoteIndex, type NoteOverview, type NoteQuery, type NoteRow } from '../note-index.js';
@@ -190,13 +191,16 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   libraryButton.type = 'button';
   libraryButton.title = 'Change library';
   libraryButton.addEventListener('click', () => openMenu(libraryButton, [...workspaceItems(), ...options.libraryMenu()]));
+  const dailyButton = el('button', 'om-nav-row', icon('today'), el('span', 'om-nav-label', 'Daily note'));
+  dailyButton.type = 'button';
+  dailyButton.addEventListener('click', () => run('daily-note'));
   const graphButton = el('button', 'om-nav-row', icon('graph'), el('span', 'om-nav-label', 'Graph'));
   graphButton.type = 'button';
   graphButton.addEventListener('click', () => run('graph'));
   const settingsButton = el('button', 'om-nav-row', icon('settings'), el('span', 'om-nav-label', 'Settings'));
   settingsButton.type = 'button';
   settingsButton.addEventListener('click', () => run('settings'));
-  const navColumn = el('aside', 'om-nav', el('header', 'om-nav-top', libraryButton), navigation.el, el('footer', '', graphButton, settingsButton));
+  const navColumn = el('aside', 'om-nav', el('header', 'om-nav-top', libraryButton), navigation.el, el('footer', '', dailyButton, graphButton, settingsButton));
 
   const list = createNoteList({
     onOpen: (path) => void openNote(path),
@@ -286,9 +290,19 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     openNote: (path, heading) => void openNote(path, heading === undefined ? {} : { heading }),
     createNote: (name) => void createLinked(name),
     openTag: (tag) => openTag(tag),
+    note: (path) => tree.read(refOf(path)).catch(() => null),
+    findFile: async (name) => {
+      const wanted = name.toLowerCase();
+      return (await tree.listTree()).find((e) => e.kind === 'file' && e.name.toLowerCase() === wanted)?.path ?? null;
+    },
+    draw: (markdown, path, trail) => drawFrom(markdown, path, trail),
   });
+  /** Draws a part of another note: its links and images start at that note. */
+  const drawFrom = (markdown: string, path: string, trail: readonly string[]): Promise<HTMLElement> =>
+    workspace.drawBlock(markdown, (part) => preview?.enhance(part, { path, trail }));
   pane.addEventListener('change', (e) => {
-    const boxes = [...pane.querySelectorAll('input[type="checkbox"]')];
+    // The boxes of an embed belong to another note.
+    const boxes = [...pane.querySelectorAll('input[type="checkbox"]')].filter((box) => !box.closest('.om-embed'));
     const position = boxes.indexOf(e.target as Element);
     if (position < 0) return;
     if (!mayEdit()) {
@@ -611,6 +625,43 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     const needed = tags.filter((t, i) => tags.findIndex((other) => other === t || other.startsWith(`${t}/`)) === i);
     const tag = needed.length > 0 ? `\n\n${needed.map((t) => `#${t}${t.includes(' ') ? '#' : ''}`).join(' ')}\n` : '';
     await createNote(folder, 'Untitled.md', `# ${tag}`, 2);
+  }
+
+  /** Today's note: opens it, or makes it from its template. */
+  async function dailyNote(): Promise<void> {
+    const today = isoDate(new Date());
+    const path = `${DAILY_FOLDER}/${today}.md`;
+    const exists = await tree.stat(path).then(() => true, () => false);
+    if (exists) {
+      await openNote(path);
+      return;
+    }
+    await attempt('The note was not created.', async () => {
+      const template = await tree.read(refOf(DAILY_TEMPLATE)).catch(() => `# ${today}\n\n`);
+      await tree.createFolder(DAILY_FOLDER);
+      const text = fillTemplate(template, today);
+      await tree.createFile(path, text);
+      await openNote(path, { edit: true, cursor: text.length });
+      await refresh();
+    });
+  }
+  function insertTemplate(): void {
+    const path = currentPath();
+    if (path === undefined || !mayEdit()) return;
+    openPalette('Insert a template', async (text) => {
+      const found = await index.query({ text, folder: TEMPLATE_FOLDER, byTitle: true });
+      if (found.length === 0 && text === '') toast(`Notes in the folder ${TEMPLATE_FOLDER} are your templates.`);
+      return found.map((row) =>
+        noteEntry(row, (template) =>
+          void attempt('The template was not inserted.', async () => {
+            const filled = fillTemplate(await tree.read(refOf(template)), baseName(path).replace(/\.(md|markdown)$/i, ''));
+            if (workspace.view() === 'read') setEditing(true);
+            const editor = workspace.editor();
+            editor.dispatch(editor.state.replaceSelection(filled), { userEvent: 'input' });
+          }),
+        ),
+      );
+    });
   }
 
   async function createLinked(target: string): Promise<void> {
@@ -1020,6 +1071,17 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     }
   }
 
+  /** The commands that need the whole library: a window with one file has none. */
+  function runLibrary(command: string): boolean {
+    switch (command) {
+      case 'daily-note': void dailyNote(); return true;
+      case 'insert-template': insertTemplate(); return true;
+      case 'graph': void showGraph(); return true;
+      case 'new-canvas': void newCanvas(); return true;
+      default: return false;
+    }
+  }
+
   /** Runs a command of the menu, a shortcut or the palette. */
   function run(command: string): boolean {
     switch (command) {
@@ -1043,8 +1105,6 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         showColumn('list');
         list.focusSearch();
         return true;
-      case 'graph': if (!single) void showGraph(); return true;
-      case 'new-canvas': if (!single) void newCanvas(); return true;
       case 'toggle-theme': {
         const order = ['system', 'light', 'dark'] as const;
         const theme = order[(order.indexOf(settings.theme) + 1) % order.length] as Settings['theme'];
@@ -1057,7 +1117,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         if (currentPath() === undefined || workspace.view() === 'read') return false;
         workspace.insertGfm(command);
         return true;
-      default: return runView(command);
+      default: return (!single && runLibrary(command)) || runView(command);
     }
   }
 
@@ -1096,7 +1156,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       const onHide = (): void => void saver.flush();
       window.addEventListener('pagehide', onHide);
       view = openCanvas(baseName(path).replace(/\.canvas$/i, ''), parseCanvas(text), {
-        draw: (markdown) => workspace.drawBlock(markdown),
+        draw: (markdown, file = path) => drawFrom(markdown, file, [path, file]),
         note: async (file) => (await read(file)) ?? null,
         image: (file) => library.image(file),
         save: (canvas) => saver.save(canvas),

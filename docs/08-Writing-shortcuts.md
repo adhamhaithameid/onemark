@@ -66,6 +66,8 @@ The buttons for rows, columns, alignment and Copy as CSV show in the toolbar whi
 | Contents and links | `Mod-Shift-A` |
 | Protect the note from changes | `Mod-Alt-R` |
 | Bigger, smaller, normal text (apps; a browser keeps its own zoom) | `Mod-=`, `Mod--`, `Mod-0` |
+| Daily note, from `Templates/Daily.md` when there is one | `Mod-Alt-Y` |
+| Insert a template: `{{title}}`, `{{date}}`, `{{time}}`, `{{date:DD.MM.YYYY}}` | `Mod-Alt-U` |
 | Settings | `Mod-,` |
 | Follow a link or tag in the editor | `Mod-click` |
 
@@ -75,6 +77,8 @@ The buttons for rows, columns, alignment and Copy as CSV show in the toolbar whi
 |---|---|
 | `[[` | Suggests notes to link to |
 | `#` and a letter | Suggests tags |
+| `:` and two letters | Suggests emoji |
+| `![[Note]]`, `![[Note#Heading]]`, `![[picture.png\|300]]` | Shows the note, a section, or the picture 300 pixels wide |
 | `/` on an empty line | Inserts a block, a date or the time |
 | A URL pasted over selected text | Makes the text a link |
 

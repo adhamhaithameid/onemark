@@ -19,7 +19,7 @@ export type DrawBlock = (markdown: string) => Promise<HTMLElement>;
 interface Block {
   from: number;
   to: number;
-  kind: 'table' | 'image' | 'diagram' | 'math';
+  kind: 'table' | 'image' | 'diagram' | 'math' | 'embed';
 }
 
 interface Blocks {
@@ -46,6 +46,7 @@ function kindOf(state: EditorState, node: { name: string; from: number; to: numb
   const text = state.sliceDoc(node.from, node.to).trim();
   // Only images, or only one formula: text with an image in it stays text.
   if (/^(?:!\[[^\]\n]*\]\([^()\s]+(?:\s+"[^"\n]*")?\)\s*)+$/.test(text)) return 'image';
+  if (/^!\[\[[^[\]\n]+\]\]$/.test(text)) return 'embed';
   return /^\$\$[^$]+\$\$$/.test(text) ? 'math' : undefined;
 }
 

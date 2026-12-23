@@ -3,8 +3,8 @@ import { el } from '../shell/dom.js';
 import type { CanvasNode } from './canvas-file.js';
 
 export interface CardSources {
-  /** Markdown as in Read, safe for the page. */
-  draw(markdown: string): Promise<HTMLElement>;
+  /** Markdown as in Read, safe for the page. `path` is the note it comes from. */
+  draw(markdown: string, path?: string): Promise<HTMLElement>;
   /** The text of a note of the library, or null when there is none. */
   note(path: string): Promise<string | null>;
   /** The URL of an image of the library, or null. */
@@ -28,8 +28,8 @@ export function cardName(node: CanvasNode): string {
 export const webLink = (url: string | undefined): string | undefined => (url && /^https?:\/\//i.test(url) ? url : undefined);
 
 /** Markdown with the style of a note. */
-async function drawNote(markdown: string, sources: CardSources): Promise<HTMLElement> {
-  const note = await sources.draw(markdown);
+async function drawNote(markdown: string, sources: CardSources, path?: string): Promise<HTMLElement> {
+  const note = await sources.draw(markdown, path);
   note.classList.add('markdown-body');
   return note;
 }
@@ -49,7 +49,7 @@ async function fileContent(path: string, sources: CardSources): Promise<HTMLElem
   }
   if (!NOTE.test(path)) return el('div', '', title);
   const text = await sources.note(path);
-  return el('div', '', title, text === null ? gone : await drawNote(text, sources));
+  return el('div', '', title, text === null ? gone : await drawNote(text, sources, path));
 }
 
 /** Two cards with the same key look the same. */

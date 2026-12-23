@@ -378,6 +378,56 @@ describe('managing files', () => {
     expect(await files()).toContain('Ideas.canvas');
   });
 
+  it('ticks a task of the note, and never one of an embed', async () => {
+    await tree.createFile('Mix.md', '![[Plan]]\n\n- [ ] mine\n');
+    const app = await start();
+    await app.openNote('Mix.md');
+    const boxes = await vi.waitFor(() => {
+      const found = [...pane().querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+      expect(found).toHaveLength(2);
+      return found;
+    });
+    expect(boxes[0]!.closest('.om-embed')).toBeTruthy();
+    expect(boxes[0]!.disabled).toBe(true);
+    boxes[1]!.click();
+    await vi.waitFor(() => expect(app.workspace.editor().state.doc.toString()).toContain('- [x] mine'));
+    await app.workspace.flushSaves();
+    expect(await read('Mix.md')).toBe('![[Plan]]\n\n- [x] mine\n');
+    expect(await read('docs/Plan.md')).toContain('- [ ] ship');
+  });
+
+  it('makes the daily note from its template once, and opens it the next time', async () => {
+    await tree.createFolder('Templates');
+    await tree.createFile('Templates/Daily.md', '# {{date}}\n\n## Plans\n');
+    const app = await start();
+    app.run('daily-note');
+    const path = await vi.waitFor(() => {
+      const open = app.workspace.currentRef()?.path;
+      expect(open).toMatch(/^Daily\/\d{4}-\d\d-\d\d\.md$/);
+      return open!;
+    });
+    expect(await read(path)).toBe(`# ${path.slice(6, 16)}\n\n## Plans\n`);
+    await app.openNote('Home.md');
+    app.run('daily-note');
+    await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe(path));
+    expect((await files()).filter((file) => file.startsWith('Daily/'))).toEqual([path]);
+  });
+
+  it('inserts a template at the cursor', async () => {
+    await tree.createFolder('Templates');
+    await tree.createFile('Templates/Meeting.md', 'About {{title}}\n');
+    const app = await start();
+    await app.openNote('Home.md');
+    app.run('insert-template');
+    const row = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLElement>('.om-palette-row');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    row.click();
+    await vi.waitFor(() => expect(app.workspace.editor().state.doc.toString()).toContain('About Home'));
+  });
+
   it('repairs the links of other notes after a rename', async () => {
     await tree.createFile('docs/Beta.md', '[p](Plan.md) and [[Home]]\n');
     await start();

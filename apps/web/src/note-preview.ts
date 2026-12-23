@@ -8,12 +8,19 @@
  */
 import { GFM_OPTIONS, walk, type MarkdownEngine } from '@onemark/engine';
 
+import { loadEmbeds } from './embeds.js';
+
 export interface NotePreviewHooks {
   /** The path of the note on screen. */
   currentPath(): string;
   resolve(target: string, from: string): Promise<string | null>;
   /** A URL for an image of the library, or null when there is none. */
   image(path: string): Promise<string | null>;
+  /** The path of a file with this name, anywhere in the library, or null. */
+  findFile(name: string): Promise<string | null>;
+  /** The text of a note, or null. */
+  note(path: string): Promise<string | null>;
+  draw(markdown: string, path: string, trail: readonly string[]): Promise<HTMLElement>;
   openNote(path: string, heading?: string): void;
   /** A click on a link to a note that does not exist yet. */
   createNote(name: string): void;
@@ -24,7 +31,7 @@ export interface NotePreviewHooks {
 const SKIP = 'a, code, pre, script, style, .katex, .mermaid, svg';
 // The same rules as `crates/onemark-index/src/extract.rs`.
 const TOKEN =
-  /\[\[([^[\]\n|#]+)(#[^[\]\n|]+)?(?:\|([^[\]\n]+))?\]\]|(?<![^\s([,])#(?=[\p{L}\p{N}_/-]*\p{L})([\p{L}\p{N}_/-]+)/gu;
+  /!?\[\[([^[\]\n|#]+)(#[^[\]\n|]+)?(?:\|([^[\]\n]+))?\]\]|(?<![^\s([,])#(?=[\p{L}\p{N}_/-]*\p{L})([\p{L}\p{N}_/-]+)/gu;
 
 /** Joins a relative link to the folder of the note; null when it leaves. */
 export function resolveRelative(from: string, link: string): string | null {
@@ -59,6 +66,25 @@ function libraryPath(url: string): string | null {
   }
 }
 
+/** The link of one `[[note]]`, `![[embed]]` or `#tag`. */
+function tokenLink([whole, target, heading, label, tag]: RegExpMatchArray): HTMLAnchorElement {
+  const link = document.createElement('a');
+  link.href = '#';
+  if (tag !== undefined) {
+    link.className = 'om-tag';
+    link.dataset['tag'] = tag.toLowerCase();
+    link.textContent = whole;
+    return link;
+  }
+  link.className = 'om-wikilink';
+  link.dataset['note'] = (target as string).trim();
+  if (heading) link.dataset['heading'] = heading.slice(1);
+  if (whole.startsWith('!')) link.dataset['embed'] = '';
+  if (whole.startsWith('!') && label) link.dataset['label'] = label;
+  link.textContent = label ?? `${target}${heading ?? ''}`;
+  return link;
+}
+
 function linkTokens(root: HTMLElement): void {
   const nodes: Text[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -70,21 +96,10 @@ function linkTokens(root: HTMLElement): void {
     const parts: Array<Node | string> = [];
     let end = 0;
     for (const match of node.data.matchAll(TOKEN)) {
-      const [whole, target, heading, label, tag] = match;
+      const [whole] = match;
       parts.push(node.data.slice(end, match.index));
       end = match.index + whole.length;
-      const link = document.createElement('a');
-      link.href = '#';
-      if (tag !== undefined) {
-        link.className = 'om-tag';
-        link.dataset['tag'] = tag.toLowerCase();
-        link.textContent = whole;
-      } else {
-        link.className = 'om-wikilink';
-        link.dataset['note'] = (target as string).trim();
-        if (heading) link.dataset['heading'] = heading.slice(1);
-        link.textContent = label ?? `${target}${heading ?? ''}`;
-      }
+      const link = tokenLink(match);
       parts.push(link);
     }
     if (end > 0) node.replaceWith(...parts, node.data.slice(end));
@@ -100,9 +115,16 @@ function taskName(item: HTMLElement | null): string {
   return name.trim().slice(0, 200);
 }
 
+/** Where a part of a page comes from, when it is not the open note. */
+export interface EmbedPlace {
+  path: string;
+  /** The notes around it: a note must not embed itself. */
+  trail: readonly string[];
+}
+
 export interface NotePreview {
   /** Call with each part that the renderer mounts; resolves when its images are there. */
-  enhance(root: HTMLElement): Promise<void>;
+  enhance(root: HTMLElement, place?: EmbedPlace): Promise<void>;
   destroy(): void;
 }
 
@@ -134,25 +156,37 @@ export function createNotePreview(pane: HTMLElement, hooks: NotePreviewHooks): N
     }
   }
 
+  /** Beside the note, from the root, then by its name: the order of Obsidian. */
+  async function picture(target: string, from: string): Promise<string | null> {
+    for (const path of [resolveRelative(from, target), target]) {
+      const url = path === null ? null : await hooks.image(path);
+      if (url !== null) return url;
+    }
+    const path = await hooks.findFile(target.split('/').pop() as string);
+    return path === null ? null : hooks.image(path);
+  }
+
   function onClick(event: MouseEvent): void {
     const link = (event.target as Element).closest('a');
     if (!link || event.button !== 0) return;
     const { tag, note, heading } = link.dataset;
+    // A link in an embed starts at the note that holds it.
+    const from = link.closest<HTMLElement>('[data-from]')?.dataset['from'] ?? hooks.currentPath();
     const href = link.getAttribute('href') ?? '';
     if (tag !== undefined) hooks.openTag(tag);
-    else if (note !== undefined) void follow(note, heading);
+    else if (note !== undefined) void follow(note, from, heading);
     else if (href.startsWith('#') && href.length > 1) scrollToHeading(pane, href.slice(1));
     else {
       const target = libraryPath(href);
       if (target === null || !/\.(md|markdown)$/i.test(target)) return; // the link policy decides
-      void follow(target, href.split('#')[1]);
+      void follow(target, from, href.split('#')[1]);
     }
     event.preventDefault();
     event.stopPropagation();
   }
 
-  async function follow(target: string, heading?: string): Promise<void> {
-    const path = await hooks.resolve(target, hooks.currentPath());
+  async function follow(target: string, from: string, heading?: string): Promise<void> {
+    const path = await hooks.resolve(target, from);
     if (path === null) hooks.createNote(target);
     else hooks.openNote(path, heading);
   }
@@ -160,8 +194,8 @@ export function createNotePreview(pane: HTMLElement, hooks: NotePreviewHooks): N
   // Capture: this runs before the policy that swallows in-app links.
   pane.addEventListener('click', onClick, true);
   return {
-    async enhance(root) {
-      const from = hooks.currentPath();
+    async enhance(root, place) {
+      const from = place?.path ?? hooks.currentPath();
       linkTokens(root);
       // GitHub shows a task as disabled. The owner of a note can tick it.
       // The classes are GitHub's: its stylesheet drops the bullet for them.
@@ -178,7 +212,11 @@ export function createNotePreview(pane: HTMLElement, hooks: NotePreviewHooks): N
       // GitHub hides the link beside a heading from screen readers, so the
       // keyboard must skip it too. The contents panel lists all headings.
       for (const anchor of root.querySelectorAll<HTMLElement>('a.anchor')) anchor.tabIndex = -1;
-      await Promise.all([markMissing(root, from), loadImages(root, from)]);
+      await Promise.all([
+        markMissing(root, from),
+        loadImages(root, from),
+        loadEmbeds(root, from, place?.trail ?? [from], { ...hooks, picture }),
+      ]);
     },
     destroy: () => pane.removeEventListener('click', onClick, true),
   };

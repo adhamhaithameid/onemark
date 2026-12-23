@@ -17,6 +17,9 @@ beforeEach(() => {
     openNote: vi.fn(),
     createNote: vi.fn(),
     openTag: vi.fn(),
+    findFile: vi.fn(async (name: string) => (name === 'cat.png' ? 'pics/cat.png' : null)),
+    note: vi.fn(async () => 'embedded'),
+    draw: vi.fn(async () => Object.assign(document.createElement('div'), { innerHTML: '<p><a href="Other.md">o</a></p>' })),
   };
 });
 
@@ -209,5 +212,23 @@ describe('pictures with a light and a dark version', () => {
   it('loads the versions that are files of the library', async () => {
     await show(html);
     expect(pane.querySelector('source')!.srcset).toBe('data:image/png;base64,AA 1x, https://x.dev/d.png 2x');
+  });
+});
+
+describe('embeds in the page', () => {
+  it('open links from the folder of the embedded note', async () => {
+    await show('<p>![[Plan]]</p>');
+    await vi.waitFor(() => expect(pane.querySelector('.om-embed')).toBeTruthy());
+    await click('.om-embed p a');
+    expect(hooks.resolve).toHaveBeenLastCalledWith('Other.md', 'docs/Plan.md');
+    await click('.om-embed-title');
+    expect(hooks.openNote).toHaveBeenCalledWith('docs/Plan.md', undefined);
+  });
+
+  it('find a picture by its name in the whole library', async () => {
+    hooks.image.mockImplementation(async (path: string) => (path === 'pics/cat.png' ? 'data:image/png;base64,AA' : null));
+    await show('<p>![[cat.png|My cat]]</p>');
+    await vi.waitFor(() => expect(pane.querySelector('img')?.alt).toBe('My cat'));
+    expect(hooks.image.mock.calls.map(([path]) => path)).toEqual(['docs/cat.png', 'cat.png', 'pics/cat.png']);
   });
 });

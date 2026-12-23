@@ -17,3 +17,4 @@ export { filterDisallowedTags } from './tagfilter.js';
 export { createSyntaxHighlighter, collectFenceLanguages, BUNDLED_LANGS } from './highlight.js';
 export type { SyntaxHighlighter } from './highlight.js';
 export { hydrateMermaid } from './mermaid.js';
+export { findEmoji } from './emoji.js';

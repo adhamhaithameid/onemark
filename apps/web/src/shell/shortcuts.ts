@@ -14,6 +14,8 @@ export interface ShortcutCommand {
 
 export const MENU_COMMANDS: readonly ShortcutCommand[] = [
   { id: 'new-tab', label: 'New Note' },
+  { id: 'daily-note', label: 'Daily Note' },
+  { id: 'insert-template', label: 'Insert Template…' },
   { id: 'open-folder', label: 'Open Folder…' },
   { id: 'quick-open', label: 'Quick Open…' },
   { id: 'save', label: 'Save' },
@@ -66,6 +68,8 @@ interface Binding {
 
 const BINDINGS: Readonly<Record<string, Binding>> = {
   'new-tab': { key: 'n', mod: true },
+  'daily-note': { key: 'y', mod: true, alt: true, code: 'KeyY' },
+  'insert-template': { key: 'u', mod: true, alt: true, code: 'KeyU' },
   'open-folder': { key: 'o', mod: true },
   save: { key: 's', mod: true },
   'toggle-theme': { key: 'd', mod: true, shift: true },

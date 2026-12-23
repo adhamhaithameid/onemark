@@ -5,6 +5,7 @@
  */
 import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
+import { findEmoji } from '@onemark/renderer';
 import type { Extension } from '@codemirror/state';
 import { Decoration, EditorView, MatchDecorator, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 
@@ -66,6 +67,12 @@ export function noteEditor(hooks: NoteEditorHooks): Extension {
         filter: false,
         options: notes.map(({ title, path }) => ({ label: title, detail: path, apply: closed ? title : `${title}]]` })),
       };
+    }
+    // Two letters first: a colon alone ends many sentences.
+    const emoji = context.matchBefore(/(?<![\p{L}\p{N}:]):[a-z0-9_+-]{2,}/u);
+    if (emoji) {
+      const options = findEmoji(emoji.text.slice(1)).map(({ name, emoji: sign }) => ({ label: `${sign} ${name}`, apply: sign }));
+      return options.length > 0 ? { from: emoji.from, filter: false, options } : null;
     }
     const tag = context.matchBefore(/(?<![^\s([,])#[\p{L}\p{N}_/-]+/u);
     if (!tag) return null;

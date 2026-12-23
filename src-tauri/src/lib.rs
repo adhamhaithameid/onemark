@@ -22,6 +22,7 @@ pub mod library;
 #[cfg(any(target_os = "macos", test))]
 const MENU: &[(&str, &str, &str, &str)] = &[
     ("File", "new-tab", "New Note", "CmdOrCtrl+N"),
+    ("File", "daily-note", "Daily Note", "CmdOrCtrl+Alt+Y"),
     ("File", "open-folder", "Open Folder…", "CmdOrCtrl+O"),
     ("File", "quick-open", "Quick Open…", "CmdOrCtrl+P"),
     ("File", "save", "Save", "CmdOrCtrl+S"),

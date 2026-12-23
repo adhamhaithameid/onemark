@@ -384,6 +384,44 @@ test('a canvas: cards, lines, a note, and all of it is there after a reload', as
   await expect(page.locator('.om-place')).toHaveText('Plan.md');
 });
 
+test('an embed shows a note, a section and a picture, in Read and in Live', async ({ page }) => {
+  await seed(page, {
+    'Home.md': '# Home\n\n![[Plan#Goals]]\n\n![[dot.png|30]]\n\nend\n',
+    'docs/Plan.md': '# Plan\n\nintro\n\n## Goals\n\n<img src=x onerror="window.hacked=1"> reach the **top**\n\n## Next\n\nlater\n',
+  });
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 40;
+    canvas.getContext('2d')!.fillRect(0, 0, 40, 40);
+    const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!)));
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('pics', { create: true });
+    const file = await (await folder.getFileHandle('dot.png', { create: true })).createWritable();
+    await file.write(blob);
+    await file.close();
+  });
+  await page.locator('.om-row[data-path="Home.md"]').click();
+  const check = async (where: string): Promise<void> => {
+    const embed = page.locator(`${where} .om-embed`);
+    await expect(embed.locator('strong')).toHaveText('top');
+    await expect(embed).not.toContainText('intro');
+    await expect(embed).not.toContainText('later');
+    await expect.poll(() => page.locator(`${where} img[alt="dot.png"]`).evaluate((img) => [(img as HTMLImageElement).naturalWidth, (img as HTMLImageElement).width])).toEqual([40, 30]);
+  };
+  await check('.onemark-preview-pane');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await check('.cm-content');
+  expect(await page.evaluate(() => 'hacked' in window)).toBe(false);
+  await page.locator('.cm-line', { hasText: 'end' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' :rock');
+  await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('rocket');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.cm-content')).toContainText('🪨');
+  await page.getByRole('button', { name: 'Read', exact: true }).click();
+  await page.locator('.onemark-preview-pane .om-embed-title').click();
+  await expect(page.locator('.om-place')).toContainText('Plan.md');
+});
+
 test('a phone shows one column at a time and never scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.om-note')).toBeHidden();
