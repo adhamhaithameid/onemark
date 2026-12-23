@@ -99,7 +99,7 @@ fn inline_text<'a>(block: &'a AstNode<'a>) -> (String, String) {
                     visible.push(' ');
                     scannable.push('\n');
                 }
-                NodeValue::HtmlInline(_) => {}
+                // Inline HTML has no children, so it adds nothing.
                 _ => walk(child, visible, scannable),
             }
         }
@@ -263,6 +263,15 @@ mod tests {
         assert_eq!(extract("#a b #\n").tags, ["a"]);
         assert_eq!(extract("#a, b#\n").tags, ["a"]);
         assert_eq!(extract("#one two# #three\n").tags, ["one two", "three"]);
+        assert!(
+            extract("x # a b#\n").tags.is_empty(),
+            "a space after the sign"
+        );
+        assert_eq!(
+            extract("#one two\nthree#\n").tags,
+            ["one"],
+            "not over a line end"
+        );
     }
 
     #[test]
