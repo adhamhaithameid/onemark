@@ -9,8 +9,6 @@ const LINK_LENGTH: f32 = 40.0;
 const REPULSION: f32 = 60.0;
 const PULL: f32 = 0.06;
 const FRICTION: f32 = 0.6;
-/// A group of notes counts as one point when it looks smaller than this.
-const THETA_SQUARED: f32 = 0.81;
 /// Notes on the same place would split a square for ever.
 const MAX_TREE_DEPTH: u8 = 24;
 
@@ -24,15 +22,12 @@ pub fn layout(count: usize, links: &[(usize, usize)]) -> Vec<Point> {
         degrees[a] += 1.0;
         degrees[b] += 1.0;
     }
-    let steps = match count {
-        0..=500 => 300,
-        501..=3_000 => 150,
-        _ => 60,
-    };
-    let decay = 1.0 - 0.001_f32.powf(1.0 / steps as f32);
+    let steps = steps(count);
+    // From 1 to 0.001 over all steps.
+    let cooling = 0.001_f32.powf(1.0 / steps as f32);
     let mut heat = 1.0;
     for _ in 0..steps {
-        heat -= heat * decay;
+        heat *= cooling;
         for &(a, b) in links {
             let dx = places[b].0 + speeds[b].0 - places[a].0 - speeds[a].0;
             let dy = places[b].1 + speeds[b].1 - places[a].1 - speeds[a].1;
@@ -62,6 +57,15 @@ pub fn layout(count: usize, links: &[(usize, usize)]) -> Vec<Point> {
     // One decimal is less than a pixel, and it halves the answer.
     let round = |v: f32| (v * 10.0).round() / 10.0;
     places.iter().map(|p| (round(p.0), round(p.1))).collect()
+}
+
+/// A big library gets fewer steps: its picture needs less detail.
+fn steps(count: usize) -> u32 {
+    match count {
+        0..=500 => 300,
+        501..=3_000 => 150,
+        _ => 60,
+    }
 }
 
 /// A sunflower spiral: even, and no two notes on one place.
@@ -157,7 +161,8 @@ impl Tree {
             let dx = place.0 - square.sum.0 / square.mass;
             let dy = place.1 - square.sum.1 / square.mass;
             let distance = dx * dx + dy * dy;
-            if square.children == 0 || size * size < THETA_SQUARED * distance {
+            // A square that is smaller than its distance counts as one point.
+            if square.children == 0 || size * size < distance {
                 let force = square.mass / distance.max(1.0);
                 push.0 += dx * force;
                 push.1 += dy * force;
@@ -182,7 +187,7 @@ fn quarter(place: Point, origin: Point, half: f32) -> (usize, Point) {
 
 #[cfg(test)]
 mod tests {
-    use super::{layout, Point, Tree};
+    use super::{layout, start, steps, Point, Square, Tree};
 
     fn distance(a: Point, b: Point) -> f32 {
         (a.0 - b.0).hypot(a.1 - b.1)
@@ -202,6 +207,74 @@ mod tests {
         let between = distance(places[0], places[4]);
         assert!(inside * 1.5 < between, "{inside} {between}");
         assert_eq!(places, layout(8, &links), "the same picture each time");
+    }
+
+    /// The contract is the same picture everywhere. The numbers come
+    /// from a run; change them only together with a look at the graph.
+    #[test]
+    fn a_small_library_has_this_picture() {
+        let links = [(0, 1), (0, 2), (0, 3), (3, 4), (5, 4)];
+        let places = layout(7, &links);
+        let pinned = [
+            (54.0, 10.8),
+            (14.1, 3.0),
+            (41.9, -30.6),
+            (12.8, 33.7),
+            (-25.6, 4.0),
+            (-25.3, -39.2),
+            (-44.2, 53.3),
+        ];
+        for (got, want) in places.iter().zip(pinned) {
+            assert!(distance(*got, want) < 0.3, "{got:?} {want:?}");
+        }
+    }
+
+    #[test]
+    fn the_start_is_a_spiral() {
+        let near = |a: Point, b: Point| distance(a, b) < 0.01;
+        assert!(near(start(0), (7.071, 0.0)), "{:?}", start(0));
+        assert!(near(start(1), (-9.031, 8.273)), "{:?}", start(1));
+        assert!(near(start(4), (-20.889, -3.695)), "{:?}", start(4));
+    }
+
+    #[test]
+    fn a_big_library_gets_fewer_steps() {
+        let of = [0, 500, 501, 3_000, 3_001].map(steps);
+        assert_eq!(of, [300, 300, 150, 150, 60]);
+    }
+
+    /// One square of size 4 with four notes, seen from different distances.
+    #[test]
+    fn a_far_group_counts_as_one_point_and_a_near_one_does_not() {
+        let group = |sum, note| Square {
+            sum,
+            mass: 1.0,
+            children: 0,
+            note,
+        };
+        let tree = Tree {
+            squares: vec![
+                Square {
+                    sum: (4.0, 0.0),
+                    mass: 2.0,
+                    children: 1,
+                    note: 0,
+                },
+                group((0.0, 0.0), 1),
+                group((4.0, 0.0), 2),
+                Square::default(),
+                Square::default(),
+            ],
+            origin: (0.0, 0.0),
+            size: 4.0,
+        };
+        // The centre is 2,0. From 7,0 the distance is 5: one point of mass 2.
+        assert_eq!(tree.push(9, (7.0, 0.0)), (5.0 * (2.0 / 25.0), 0.0));
+        // From 6,0 it is 4, the size: each note by itself.
+        assert_eq!(
+            tree.push(9, (6.0, 0.0)).0,
+            6.0 * (1.0 / 36.0) + 2.0 * (1.0 / 4.0)
+        );
     }
 
     #[test]
