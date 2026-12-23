@@ -197,9 +197,30 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
     e.preventDefault();
   });
 
+  function setCurrent(path: string | undefined): void {
+    if (state) state = { ...state, current: path };
+    for (const row of list.querySelectorAll<HTMLElement>('.om-row')) {
+      if (row.dataset['path'] === path) row.setAttribute('aria-current', 'true');
+      else row.removeAttribute('aria-current');
+    }
+  }
+
+  /** What the rows show. The day is in it, because "Yesterday" moves. */
+  const contentOf = ({ title, rows, pinned, empty }: NoteListState): string =>
+    JSON.stringify([title, rows, [...pinned], empty, new Date().toDateString()]);
+  let content = '';
+
   return {
     el: root,
     render(next) {
+      // The library is read again each time the app comes to the front. The
+      // same rows stay, with their focus and an open swipe.
+      const nextContent = contentOf(next);
+      if (nextContent === content) {
+        setCurrent(next.current);
+        return;
+      }
+      content = nextContent;
       const before = state;
       const focused = (document.activeElement as HTMLElement | null)?.dataset['path'];
       const hadFocus = list.contains(document.activeElement);
@@ -216,13 +237,7 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
       if (input.value.trim() !== '') status.textContent = `${next.rows.length} notes found`;
       if (hadFocus && focused) list.querySelector<HTMLElement>(`[data-path="${CSS.escape(focused)}"]`)?.focus();
     },
-    setCurrent(path) {
-      if (state) state = { ...state, current: path };
-      for (const row of list.querySelectorAll<HTMLElement>('.om-row')) {
-        if (row.dataset['path'] === path) row.setAttribute('aria-current', 'true');
-        else row.removeAttribute('aria-current');
-      }
-    },
+    setCurrent,
     focusRow() {
       const row = list.querySelector<HTMLElement>('[aria-current]') ?? list.querySelector<HTMLElement>('.om-row');
       (row ?? input).focus();

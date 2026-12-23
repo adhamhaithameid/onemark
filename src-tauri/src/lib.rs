@@ -31,6 +31,7 @@ const MENU: &[(&str, &str, &str, &str)] = &[
         "Switch Read and Edit",
         "CmdOrCtrl+Shift+E",
     ),
+    ("View", "typewriter", "Typewriter Mode", "Ctrl+Cmd+T"),
     ("View", "toggle-sidebar", "Toggle Sidebar", "CmdOrCtrl+\\"),
     ("View", "columns-1", "Show Note Only", "Ctrl+1"),
     ("View", "columns-2", "Show List and Note", "Ctrl+2"),

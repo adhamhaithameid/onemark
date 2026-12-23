@@ -782,6 +782,65 @@
   font-family: var(--om-font-mono);
 }
 
+/* ── Folding ───────────────────────────────────────────────────────────── */
+.om-editor-host .cm-line.om-foldable {
+  position: relative;
+}
+
+.onemark-workspace:not([data-view='live']) .cm-content {
+  padding-left: 18px;
+}
+
+.om-fold {
+  position: absolute;
+  top: 0;
+  left: -20px;
+  width: 20px;
+  height: 1lh;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--om-text-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.om-fold::before {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 6px;
+  margin: 0 auto;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.om-folded .om-fold::before {
+  transform: rotate(-45deg);
+}
+
+/* The arrow shows where the pointer or the cursor is, and on a fold. */
+.om-foldable:hover .om-fold,
+.om-foldable.cm-activeLine .om-fold,
+.om-folded .om-fold {
+  opacity: 1;
+}
+
+.om-editor-host .cm-foldPlaceholder {
+  margin: 0 var(--om-space-1);
+  padding: 0 var(--om-space-2);
+  border: 0;
+  border-radius: var(--om-radius-sm);
+  background: var(--om-hover);
+  color: var(--om-text-muted);
+}
+
+/* Room below, so that the last line can be in the middle too. */
+.om-app[data-typewriter='true'] .cm-content {
+  padding-bottom: 60vh !important;
+}
+
 /* ── GitHub's toolbar ──────────────────────────────────────────────────── */
 .onemark-formatting-bar {
   display: flex;

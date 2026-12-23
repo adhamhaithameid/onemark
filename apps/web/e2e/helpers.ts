@@ -64,10 +64,16 @@ export const paste = (page: Page, text: string) =>
     Object.assign(event, { clipboardData: { getData: () => value } });
     document.body.dispatchEvent(event);
   }, text);
-export const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+/** `OM_E2E_LINUX=1` on a Mac tests the keys of Linux and Windows. */
+const asLinux = process.env['OM_E2E_LINUX'] === '1';
+export const isMac = process.platform === 'darwin' && !asLinux;
+export const mod = isMac ? 'Meta' : 'Control';
 
 /** Opens the app with an empty library and waits for the welcome note. */
 export async function start(page: Page): Promise<void> {
+  if (asLinux) {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'Linux x86_64' }));
+  }
   // WebKit shares file storage between profiles: remove what a test left. A
   // page of the same origin without the app, so nothing writes meanwhile.
   await page.goto('/icon-192.png');

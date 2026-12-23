@@ -4,7 +4,7 @@
  */
 import { expect } from '@playwright/test';
 
-import { mod, open, paste, seed, start, stored, test } from './helpers.js';
+import { isMac, mod, open, paste, seed, start, stored, test } from './helpers.js';
 
 test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
@@ -156,10 +156,39 @@ test('a sideways swipe on a trackpad and the keys change the columns', async ({ 
   await page.waitForTimeout(300); // the next gesture
   await page.mouse.wheel(300, 0);
   await expect(list).toBeHidden();
-  await page.keyboard.press(process.platform === 'darwin' ? 'Control+3' : 'Alt+3');
+  await page.keyboard.press(isMac ? 'Control+3' : 'Alt+3');
   await expect(library).toBeVisible();
   await page.reload();
   await expect(library).toBeVisible();
+});
+
+test('a section folds in Live and Source, and typewriter mode keeps the line in the middle', async ({ page }) => {
+  await seed(page, { 'Long.md': `# Long\n\n## First\n\nhidden words\n\n## Second\n\n${'line\n\n'.repeat(120)}` });
+  await open(page, 'Long');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const text = page.locator('.cm-content');
+  for (const kind of ['Live', 'Source']) {
+    await page.getByRole('button', { name: kind, exact: true }).click();
+    const first = page.locator('.cm-line', { hasText: 'First' });
+    await first.hover();
+    const arrow = first.locator('.om-fold');
+    await expect(arrow).toHaveCSS('opacity', '1');
+    // In the window, and beside the text.
+    const [box, line] = [(await arrow.boundingBox())!, (await first.boundingBox())!];
+    expect(box.x).toBeGreaterThanOrEqual((await page.locator('.om-surface').boundingBox())!.x);
+    expect(box.x).toBeLessThan(line.x);
+    await arrow.click();
+    await expect(text).not.toContainText('hidden words');
+    await arrow.click();
+    await expect(text).toContainText('hidden words');
+  }
+  await page.keyboard.press(isMac ? 'Control+Meta+t' : 'Control+Shift+Y');
+  await expect(page.locator('.om-toast')).toContainText('Typewriter mode is on');
+  await page.locator('.cm-line', { hasText: 'Second' }).click();
+  for (let i = 0; i < 60; i++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('here');
+  const [line, pane] = [(await page.locator('.cm-line', { hasText: 'here' }).boundingBox())!, (await page.locator('.cm-scroller').boundingBox())!];
+  expect(Math.abs(line.y + line.height / 2 - (pane.y + pane.height / 2))).toBeLessThan(60);
 });
 
 test('a phone shows one column at a time and never scrolls sideways', async ({ page }) => {

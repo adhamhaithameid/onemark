@@ -33,16 +33,16 @@
 | Bear | State | Note |
 |---|---|---|
 | Bold, italic, link, inline code, lists, quote, task | ✅ | GitHub's shortcuts |
-| Strikethrough, code block, footnote, line, table by shortcut | ◐ | toolbar and `/` menu only |
-| Headings 1 to 6 by shortcut | ◐ | 1 to 3 |
+| Strikethrough, code block, footnote, line, table by shortcut | ✅ | see `docs/08-Writing-shortcuts.md`; some keys differ, because GitHub's keys come first |
+| Headings 1 to 6 by shortcut | ✅ | with ⌥⌘ |
 | Underline, highlighter | — | GitHub does not render them |
-| Fold headings and nested lists (margin arrow, ⌘') | ✗ | `how-to-fold-sections-in-bear` |
+| Fold headings and nested lists (margin arrow, ⌘') | ✅ | `how-to-fold-sections-in-bear` |
 | Move a line up or down | ✅ | editor default, ⌥↑ ⌥↓; Bear uses ⌥⌘↑ |
 | Drag a list item to another place | ✗ | |
-| Toggle a task with ⌘. | ✗ | click works |
-| ⌘↩ ends editing | ✗ | |
-| Insert date and time (⇧⌘7 to ⇧⌘0) | ✗ | |
-| Typewriter mode | ✗ | |
+| Toggle a task with ⌘. | ✅ | |
+| ⌘↩ ends editing | ✅ | |
+| Insert date and time (⇧⌘7 to ⇧⌘0) | ◐ | `/` menu only: GitHub uses ⇧⌘7 and ⇧⌘8 for lists |
+| Typewriter mode | ✅ | |
 | Tables drawn while editing; add and delete rows and columns; copy as CSV or HTML | ✗ | onemark-g7q.2 |
 | Images drawn while editing, with sizes | ✗ | onemark-g7q.2 |
 | Diagrams and formulas drawn while editing | ◐ | onemark-g7q.12 |

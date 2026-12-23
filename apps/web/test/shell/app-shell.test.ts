@@ -189,6 +189,29 @@ describe('managing files', () => {
     document.querySelector('dialog')!.close('ok');
   };
 
+  it('keeps a pin that is set while the library is read again', async () => {
+    await start();
+    // The app comes back to the front, and the list of pins is slow.
+    let release = (): void => {};
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    const list = library.markers.listPinned.bind(library.markers);
+    const reading = vi.fn(async (id: string) => {
+      const pins = await list(id);
+      await slow;
+      return pins;
+    });
+    vi.spyOn(library.markers, 'listPinned').mockImplementationOnce(reading);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => expect(reading).toHaveBeenCalled());
+    menuOf('docs/Plan.md', 'Pin');
+    const pinned = (): string | null | undefined =>
+      root.querySelector('[data-path="docs/Plan.md"]')?.getAttribute('aria-description');
+    await vi.waitFor(() => expect(pinned()).toBe('Pinned'));
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(pinned()).toBe('Pinned');
+  });
+
   it('repairs the links of other notes after a rename', async () => {
     await tree.createFile('docs/Beta.md', '[p](Plan.md) and [[Home]]\n');
     await start();

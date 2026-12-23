@@ -14,11 +14,13 @@ import { StateEffect, StateField, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
 import { insertTable } from './table.js';
+import { writtenDate, type DateForm } from './writing-aids.js';
 
 interface SlashItem {
   label: string;
-  kind: 'prefix' | 'table' | 'code' | 'divider';
+  kind: 'prefix' | 'table' | 'code' | 'divider' | 'date';
   prefix?: string;
+  date?: DateForm;
 }
 
 const ITEMS: SlashItem[] = [
@@ -32,6 +34,10 @@ const ITEMS: SlashItem[] = [
   { label: 'Quote', kind: 'prefix', prefix: '> ' },
   { label: 'Code block', kind: 'code' },
   { label: 'Divider', kind: 'divider', prefix: '---\n' },
+  { label: 'Date', kind: 'date', date: 'date' },
+  { label: 'Date and time', kind: 'date', date: 'dateTime' },
+  { label: 'Short date', kind: 'date', date: 'short' },
+  { label: 'Time', kind: 'date', date: 'time' },
 ];
 
 interface SlashState {
@@ -77,8 +83,9 @@ function accept(view: EditorView, value: SlashState): void {
     insertTable(view, 3, 3);
   } else if (item.kind === 'code') {
     view.dispatch({ changes: { from: at, insert: '```\n\n```' }, selection: { anchor: at + 4 } });
-  } else if (item.prefix) {
-    view.dispatch({ changes: { from: at, insert: item.prefix }, selection: { anchor: at + item.prefix.length } });
+  } else {
+    const insert = item.date ? writtenDate(item.date) : (item.prefix ?? '');
+    view.dispatch({ changes: { from: at, insert }, selection: { anchor: at + insert.length } });
   }
 }
 

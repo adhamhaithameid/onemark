@@ -66,6 +66,13 @@ describe('shortcut registry (onemark-4mr.5)', () => {
     }
   });
 
+  it('leaves the characters of AltGr alone outside macOS', () => {
+    // French Windows: AltGr and the key of 3 write `#`.
+    const altGr = { key: '#', code: 'Digit3', shiftKey: false, metaKey: false, ctrlKey: true, altKey: true };
+    expect(MENU_COMMANDS.filter(({ id }) => matchesShortcut(altGr, id, 'other'))).toEqual([]);
+    expect(matchesShortcut({ ...altGr, key: '3' }, 'go-tasks', 'other')).toBe(true);
+  });
+
   it('rejects unknown command ids', () => {
     expect(() => acceleratorFor('stealth', 'mac')).toThrow();
     expect(() => matchesShortcut({ key: 's', shiftKey: false, metaKey: true, ctrlKey: false }, 'stealth', 'mac')).toThrow();

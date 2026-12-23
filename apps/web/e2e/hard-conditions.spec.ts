@@ -5,7 +5,7 @@
  */
 import { expect } from '@playwright/test';
 
-import { edit, mod, open, seed, start, stored, test } from './helpers.js';
+import { isMac, edit, mod, open, seed, start, stored, test } from './helpers.js';
 
 const PROSE = 'Some **bold** text with `code` and a [link](x.md). #tag\n\n';
 
@@ -90,7 +90,7 @@ test.describe('odd files', () => {
     await seed(page, { 'win.md': '\ufeff# Win\r\n\r\nline\r\n' });
     await open(page, 'Win');
     await edit(page);
-    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
+    await page.keyboard.press(isMac ? 'Meta+ArrowDown' : 'Control+End');
     await page.keyboard.type('Z');
     await expect.poll(() => stored(page, 'win.md')).toBe('\ufeff# Win\r\n\r\nline\r\nZ');
   });
