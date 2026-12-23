@@ -11,6 +11,7 @@ import type { AtomicStorageProvider, LibraryStore, TreeStorageProvider } from '@
 
 import { changeTag, describeEdits, repairLinks, type EditResult } from '../library-edits.js';
 import { noteEditor } from '../note-editor.js';
+import { tableTools } from '../table-tools.js';
 import { foldAll, unfoldAll, writingAids } from '../writing-aids.js';
 import { isNotePath, type NoteIndex, type NoteOverview, type NoteQuery, type NoteRow } from '../note-index.js';
 import { createNotePreview, resolveRelative, scrollToHeading, toggleTask, type NotePreview } from '../note-preview.js';
@@ -238,7 +239,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     onNewTab: () => void newNote(),
     onConflict: () => onDiskChange(),
     onRendered: (part) => preview?.enhance(part),
-    extensions: [writingAids({ typewriter: () => settings.typewriter, done: () => setEditing(false) }), noteEditor({
+    extensions: [writingAids({ typewriter: () => settings.typewriter, done: () => setEditing(false) }), tableTools({ copy: (text, said) => copy(text, said) }), noteEditor({
       notes: (text) => index.query({ text, limit: 20 }),
       tags: async () => overview.tags.map((t) => t.tag),
       follow: (target, heading) => void follow(target, heading),

@@ -60,6 +60,7 @@ test('links, tags and search find notes', async ({ page }) => {
   await page.locator('.om-nav-row', { hasText: 'topic' }).first().click();
   await expect(page.locator('.om-row')).toHaveCount(1);
   await page.locator('.om-nav-row', { hasText: 'All notes' }).click();
+  await expect(page.locator('.om-row')).toHaveCount(3);
   await page.getByLabel('Search notes').fill('zebra');
   await expect(page.locator('.om-row')).toHaveCount(1);
   await expect(page.locator('.om-row')).toContainText('Beta');
@@ -255,6 +256,39 @@ for (const colorScheme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('a table is written with the keyboard and changed with its bar', async ({ page }) => {
+  await seed(page, { 'T.md': '# T\n\nintro\n' });
+  await page.locator('.om-row[data-path="T.md"]').click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('.cm-line', { hasText: 'intro' }).click();
+  await page.keyboard.press('End');
+  await page.locator('.onemark-formatting-bar').getByRole('button', { name: 'Table', exact: true }).click();
+  const bar = page.getByRole('group', { name: 'Table' });
+  await expect(bar).toBeVisible();
+  // Every button is on the screen, in a small and in a big window.
+  for (const width of [1000, 1600]) {
+    await page.setViewportSize({ width, height: 720 });
+    const last = (await bar.getByRole('button').last().boundingBox())!;
+    expect(last.x + last.width).toBeLessThanOrEqual(width);
+  }
+  await page.keyboard.type('Pens');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('12');
+  await bar.getByRole('button', { name: 'Align column right' }).click();
+  await page.keyboard.press('Tab');
+  await bar.getByRole('button', { name: 'Delete column' }).click();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('3');
+  await expect.poll(() => stored(page, 'T.md')).toBe('# T\n\nintro\n\n| A    |   B |\n| ---- | --: |\n| Pens |  12 |\n|      | 3    |\n');
+  // An empty row ends the table, and then the table is drawn.
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('after');
+  await expect(bar).toBeHidden();
+  await expect(page.locator('.om-drawn-table td', { hasText: '12' })).toBeVisible();
+});
 
 test('a phone shows one column at a time and never scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

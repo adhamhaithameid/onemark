@@ -13,6 +13,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A rename or a move of a note or folder repairs the links to it and from it, in `[[wiki]]` and `[text](url)` form.
 - Tags can be renamed or removed in every note: right-click a tag, or press it long on a phone.
 - Search operators: `tag:`, `#`, `path:`, `file:`, `title:`, `content:`, `task-todo:`, `task-done:`, `"exact words"`, `-not` and `OR`.
+- Table tools: add, delete and align rows and columns, go from cell to cell, copy as CSV.
 - Live draws tables, images, diagrams and formulas until the cursor enters. A click on a table cell goes to its text.
 - Fold headings and nested lists, typewriter mode, dates in the `/` menu, and keys for footnotes, code blocks, lines, tables and tasks.
 - Navigation in the way of Bear: Back and Forward, one, two or three columns, a swipe on a row for Pin and Delete, two fingers for the last note, and keys for the lists.
@@ -21,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - Android: a quick tap on Pin or Delete after a swipe works. The browser took the swipe for a scroll and ignored the tap.
+- A new table after text gets the empty line that it needs. Without it, it was part of the paragraph.
 - Diagrams are readable in the dark theme: their text was light on light boxes.
 - A small note with a wide table no longer uses 181 MB.
 - The desktop app lists `.markdown` files too.
