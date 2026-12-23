@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | **Accepted** (direction) — the UI framework is decided by a timeboxed spike, then recorded here as an amendment |
+| Status | **Superseded by [ADR-0036](0036-one-interface-tauri-everywhere.md)** on 2026-12-23. Was: accepted (direction) — the UI framework is decided by a timeboxed spike, then recorded here as an amendment |
 | Date | 2026-12-18 |
 | Decides | The desktop app becomes a native Rust UI application; the Tauri webview shell becomes a stopgap, not the destination |
 | Amends | [ADR-0026](0026-rust-core-tauri-ui-confirmed.md) (Tauri UI confirmed → superseded for the desktop), [Build Plan M2](../04-Build-Plan.md) (the Tauri close-out keeps shipping until the native app reaches parity) |

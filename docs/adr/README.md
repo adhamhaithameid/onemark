@@ -37,5 +37,8 @@ One file per decision. Each records **what was rejected and why** — that is th
 | [0026](0026-rust-core-tauri-ui-confirmed.md) | Keep the Rust core with a Tauri and TypeScript UI; move work into Rust only when measured | Accepted |
 | [0027](0027-live-view-lezer-decorations.md) | Build the Live view as decorations over the Lezer tree that CodeMirror already has | Accepted · amends 0006 |
 | [0035](0035-autosave-write-queues-notes-only.md) | Autosave: one write queue per tab, Notes only, desktop deferred | Accepted |
+| [0033](0033-native-rust-ui.md) | Native Rust UI for the desktop app | Superseded by 0036 |
+| [0034](0034-notes-mcp-server.md) | Notes MCP server | Accepted |
+| [0036](0036-one-interface-tauri-everywhere.md) | One interface, Tauri 2 on every platform | Accepted · supersedes 0033, part of 0025 |
 
 [Template](0000-template.md)
