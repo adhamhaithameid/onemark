@@ -349,6 +349,35 @@ describe('managing files', () => {
     expect(panel()).toContain('Changed');
   });
 
+  it('opens a canvas, saves a change, and follows a renamed note', async () => {
+    const text = JSON.stringify({ nodes: [{ id: 'n', type: 'file', file: 'docs/Plan.md', x: 0, y: 0, width: 200, height: 200 }], edges: [], own: 1 });
+    await tree.createFile('Board.canvas', text);
+    await start();
+    expect(rows()).not.toContain('Board');
+    label('Board')!.click();
+    await vi.waitFor(() => expect(document.querySelector('.om-card')?.textContent).toContain('ship'));
+    const card = document.querySelector<HTMLElement>('.om-card')!;
+    card.focus();
+    card.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    press('Close', document.querySelector('dialog')!);
+    await vi.waitFor(async () => expect(JSON.parse(await read('Board.canvas'))).toMatchObject({ own: 1, nodes: [{ x: 20 }] }));
+    menuOf('docs/Plan.md', 'Rename…');
+    answer('Map');
+    await vi.waitFor(async () => expect(JSON.parse(await read('Board.canvas')).nodes[0].file).toBe('docs/Map.md'));
+  });
+
+  it('makes a canvas, and says why a broken one does not open', async () => {
+    await tree.createFile('Bad.canvas', '# no canvas');
+    await start();
+    label('Bad')!.click();
+    await vi.waitFor(() => expect(document.querySelector('.om-toast')?.textContent).toContain('not valid JSON'));
+    expect(await read('Bad.canvas')).toBe('# no canvas');
+    root.querySelector<HTMLElement>('[aria-label="New canvas"]')!.click();
+    answer('Ideas');
+    await vi.waitFor(() => expect(document.querySelector('.om-canvas')).toBeTruthy());
+    expect(await files()).toContain('Ideas.canvas');
+  });
+
   it('repairs the links of other notes after a rename', async () => {
     await tree.createFile('docs/Beta.md', '[p](Plan.md) and [[Home]]\n');
     await start();

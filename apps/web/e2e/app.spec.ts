@@ -338,6 +338,52 @@ test('text size and line height change Read and Live alike', async ({ page }) =>
   expect(await size('.markdown-body p')).toEqual(['18px', '1.8']);
 });
 
+test('a canvas: cards, lines, a note, and all of it is there after a reload', async ({ page }) => {
+  await seed(page, { 'Plan.md': '# Plan\n\n- [ ] ship\n' });
+  await page.getByRole('button', { name: 'New canvas' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Board');
+  await page.getByRole('button', { name: 'Create' }).click();
+  const stage = page.getByRole('application', { name: /^Canvas Board/ });
+  await expect(stage).toBeVisible();
+  const box = (await stage.boundingBox())!;
+  await page.mouse.dblclick(box.x + 250, box.y + 200);
+  await page.keyboard.type('**First** <img src=x onerror="window.hacked=1">');
+  await page.keyboard.press('Escape');
+  const first = page.locator('.om-card').first();
+  await expect(first.locator('strong')).toHaveText('First');
+  await page.getByRole('button', { name: 'Add a note or an image' }).click();
+  await page.getByPlaceholder('Add a note or an image').fill('plan');
+  await expect(page.locator('.om-palette-row')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  const note = page.locator('.om-card-file');
+  await expect(note).toContainText('ship');
+
+  // A line from the right side of the first card to the note.
+  await first.hover();
+  const dot = (await first.locator('[data-side="right"]').boundingBox())!;
+  const target = (await note.boundingBox())!;
+  await page.mouse.move(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 60, target.y + 60, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator('.om-canvas-lines > g')).toHaveCount(1);
+  // Move the first card.
+  const before = (await first.boundingBox())!;
+  await page.mouse.move(before.x + 40, before.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(before.x + 10, before.y + 160, { steps: 5 });
+  await page.mouse.up();
+  expect((await first.boundingBox())!.y).toBeCloseTo(before.y + 100, 0);
+  expect(await page.evaluate(() => 'hacked' in window)).toBe(false);
+  await expect.poll(async () => JSON.parse((await stored(page, 'Board.canvas')) ?? '{}').edges?.length).toBe(1);
+
+  await page.reload();
+  await page.locator('.om-nav-row', { hasText: 'Board' }).click();
+  await expect(page.locator('.om-card')).toHaveCount(2);
+  await page.locator('.om-card-file').dblclick({ position: { x: 100, y: 200 } });
+  await expect(page.locator('.om-place')).toHaveText('Plan.md');
+});
+
 test('a phone shows one column at a time and never scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.om-note')).toBeHidden();

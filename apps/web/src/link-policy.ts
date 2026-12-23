@@ -129,6 +129,20 @@ function defaultOpenExternal(url: string): void {
 }
 
 /**
+ * Opens a link by the rules above: nothing, or the browser of the system after
+ * a question that shows the host. The canvas uses it for its cards too.
+ */
+export function openLink(url: string, hooks: LinkPolicyHooks = {}): void {
+  const decision = decideLinkAction(url, { origin: window.location.origin });
+  if (decision.action !== 'confirm-open') return;
+  const message = `Open ${decision.host} in your browser?\n\n${decision.url}`;
+  // The confirm may be async: the shell's native dialog returns a promise.
+  void Promise.resolve((hooks.confirm ?? defaultConfirm)(message)).then((confirmed) => {
+    if (confirmed) (hooks.openExternal ?? defaultOpenExternal)(decision.url);
+  });
+}
+
+/**
  * Installs the policy on a preview container as a delegated listener, so it
  * covers every render (the workspace replaces the pane's innerHTML per
  * render) and every anchor the renderer or raw HTML produced. Handles
@@ -145,9 +159,6 @@ export function attachPreviewLinkPolicy(
   preview: HTMLElement,
   hooks: LinkPolicyHooks = {},
 ): () => void {
-  const confirm = hooks.confirm ?? defaultConfirm;
-  const openExternal = hooks.openExternal ?? defaultOpenExternal;
-
   const handler = (event: MouseEvent): void => {
     // `click` is primary-button and keyboard only; non-primary arrives via
     // `auxclick`, where the middle click would otherwise try to spawn a window.
@@ -170,15 +181,7 @@ export function attachPreviewLinkPolicy(
     // Everything else is swallowed first: the webview must never navigate,
     // whatever the decision turns out to be.
     event.preventDefault();
-    if (decision.action === 'ignore') return;
-
-    const message = `Open ${decision.host} in your browser?\n\n${decision.url}`;
-    // The confirm may be async: the shell's native dialog returns a promise.
-    // preventDefault above already swallowed the click, so nothing can move
-    // while the dialog is up.
-    void Promise.resolve(confirm(message)).then((confirmed) => {
-      if (confirmed) openExternal(decision.url);
-    });
+    openLink(href, hooks);
   };
 
   preview.addEventListener('click', handler);

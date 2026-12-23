@@ -9,10 +9,14 @@
 import type { MarkdownEngine } from '@onemark/engine';
 import type { AtomicStorageProvider, LibraryStore, TreeStorageProvider } from '@onemark/storage';
 
+import { createCanvasSaver } from '../canvas/canvas-saver.js';
+import { EMPTY_CANVAS, moveFiles, parseCanvas, serialiseCanvas, type Canvas } from '../canvas/canvas-file.js';
+import type { CanvasView } from '../canvas/canvas-view.js';
 import { changeTag, describeEdits, repairLinks, type EditResult } from '../library-edits.js';
 import { noteEditor } from '../note-editor.js';
 import { tableTools } from '../table-tools.js';
 import { foldAll, unfoldAll, writingAids } from '../writing-aids.js';
+import { openLink } from '../link-policy.js';
 import { isNotePath, type NoteIndex, type NoteOverview, type NoteQuery, type NoteRow } from '../note-index.js';
 import { createNotePreview, resolveRelative, scrollToHeading, toggleTask, type NotePreview } from '../note-preview.js';
 import { createWorkspace, type DocumentView, type SaveState, type SessionTab, type Workspace } from '../workspace.js';
@@ -81,6 +85,7 @@ const SAVE_TEXT: Record<SaveState, string> = {
   saved: 'Saved',
   failed: 'Not saved',
 };
+const isCanvas = (path: string): boolean => /\.canvas$/i.test(path);
 const UNTITLED = /^Untitled( \d+)?\.md$/;
 const EMPTY_OVERVIEW: NoteOverview = { notes: 0, untagged: 0, openTasks: 0, tags: [] };
 
@@ -99,6 +104,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   let scope: Scope = { kind: 'all' };
   let overview = EMPTY_OVERVIEW;
   let folders: string[] = [];
+  let canvases: string[] = [];
   let pinned: ReadonlySet<string> = new Set();
   /** Goes up with each pin, so that an older answer cannot undo one. */
   let pinTurn = 0;
@@ -167,6 +173,15 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     onFolderMenu: (path, x, y) => openMenu({ x, y }, folderMenu(path)),
     onTagMenu: (tag, x, y) => openMenu({ x, y }, tagMenu(tag)),
     onNewFolder: () => void newFolder(''),
+    onOpenCanvas: (path) => void showCanvas(path),
+    onCanvasMenu: (path, x, y) =>
+      openMenu({ x, y }, [
+        { label: 'Rename…', icon: 'compose', run: () => void askRename(path) },
+        { label: 'Move to…', icon: 'folder', run: () => askMove([path]) },
+        '-',
+        { label: 'Delete', icon: 'trash', danger: true, run: () => void removeNotes([path]) },
+      ]),
+    onNewCanvas: () => void newCanvas(),
     onDropNote: (path, folder) => void moveNotes([{ path, folder }]),
     onLeave: () => list.focusRow(),
   });
@@ -457,6 +472,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     navigation.render({
       overview,
       folders,
+      canvases,
       scope,
       pinnedNotes: pinned.size,
       pinnedTags: tagMarks.pinned(),
@@ -499,6 +515,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     if (destroyed) return;
     overview = nextOverview;
     folders = entries.filter((e) => e.kind === 'folder' && !e.path.split('/').includes('assets')).map((e) => e.path);
+    canvases = entries.filter((e) => e.kind === 'file' && isCanvas(e.path)).map((e) => e.path);
     if (turn === pinTurn) pinned = new Set(pins.map((entry) => entry.path));
     // The scope can vanish: its last note lost the tag, or the folder moved.
     const gone =
@@ -651,10 +668,23 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     visits.move(path, next);
     readOnly.move(path, next);
     await mark().catch(() => undefined);
+    await repairCanvases(path, next);
     if (scope.kind === 'folder' && scope.value === path) scope = { kind: 'folder', value: next };
     const links = await finishEdits('Links updated', await repairLinks(storage, index, relinks));
     return { next, links };
   }
+  /** The cards of a canvas name their files. */
+  async function repairCanvases(from: string, to: string): Promise<void> {
+    for (const { path } of (await tree.listTree()).filter((e) => e.kind === 'file' && isCanvas(e.path))) {
+      try {
+        const moved = moveFiles(parseCanvas(await tree.read(refOf(path))), from, to);
+        if (moved) await storage.put({ name: path, content: serialiseCanvas(moved) });
+      } catch {
+        toast(`${baseName(path)} still shows the old place of ${baseName(to)}.`, undefined, 'error');
+      }
+    }
+  }
+
   /** Shows what a change to many files did, also in the open notes. */
   async function finishEdits(what: string, result: EditResult): Promise<string | undefined> {
     if (result.changed > 0) {
@@ -679,7 +709,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   async function askRename(path: string): Promise<void> {
     const name = await promptDialog({ title: 'Rename', label: 'New name', value: baseName(path), action: 'Rename' });
     if (name === null || name === baseName(path)) return;
-    await rename(path, isNotePath(path) && !isNotePath(name) ? `${name}.md` : name);
+    const ending = isNotePath(path) && !isNotePath(name) ? '.md' : isCanvas(path) && !isCanvas(name) ? '.canvas' : '';
+    await rename(path, name + ending);
   }
 
   const countNotes = (count: number): string => (count === 1 ? '1 note' : `${count} notes`);
@@ -1013,6 +1044,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         list.focusSearch();
         return true;
       case 'graph': if (!single) void showGraph(); return true;
+      case 'new-canvas': if (!single) void newCanvas(); return true;
       case 'toggle-theme': {
         const order = ['system', 'light', 'dark'] as const;
         const theme = order[(order.indexOf(settings.theme) + 1) % order.length] as Settings['theme'];
@@ -1027,6 +1059,74 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         return true;
       default: return runView(command);
     }
+  }
+
+  // ── Canvas ──────────────────────────────────────────────────────────────
+  async function newCanvas(): Promise<void> {
+    const name = await promptDialog({ title: 'New canvas', label: 'Name', value: 'Canvas', action: 'Create' });
+    if (name === null) return;
+    await attempt('The canvas was not created.', async () => {
+      const path = `${name.replace(/\.canvas$/i, '')}.canvas`;
+      await tree.createFile(path, serialiseCanvas(EMPTY_CANVAS));
+      await refresh();
+      await showCanvas(path);
+    });
+  }
+  async function showCanvas(path: string): Promise<void> {
+    await attempt('The canvas did not open.', async () => {
+      const text = await tree.read(refOf(path));
+      const { openCanvas } = await import('../canvas/canvas-view.js');
+      const read = (file: string): Promise<string | undefined> => tree.read(refOf(file)).catch(() => undefined);
+      let view: CanvasView | undefined = undefined as CanvasView | undefined;
+      const saver = createCanvasSaver(text, {
+        read: () => read(path),
+        write: async (next) => {
+          await storage.put({ name: path, content: next });
+          library.announce?.();
+        },
+        keepMine: () =>
+          confirmDialog({
+            title: `${baseName(path)} changed in another place`,
+            detail: 'Keep mine replaces the other version. Cancel loads it and drops your last change.',
+            action: 'Keep mine',
+          }),
+        load: (next) => view?.replace(readCanvas(next)),
+        failed: () => toast('The canvas is not saved. It tries again after your next change.', undefined, 'error'),
+      });
+      const onHide = (): void => void saver.flush();
+      window.addEventListener('pagehide', onHide);
+      view = openCanvas(baseName(path).replace(/\.canvas$/i, ''), parseCanvas(text), {
+        draw: (markdown) => workspace.drawBlock(markdown),
+        note: async (file) => (await read(file)) ?? null,
+        image: (file) => library.image(file),
+        save: (canvas) => saver.save(canvas),
+        openNote: (file) => void openNote(file),
+        openLink: (url) => openLink(url, { confirm: (message) => confirmDialog({ title: message, action: 'Open' }) }),
+        follow: (target, heading) => void follow(target, heading),
+        pickFile,
+        ask: (question, value) => promptDialog({ title: question, label: question, value, action: 'Save', allowEmpty: true }),
+        onClose: () => {
+          window.removeEventListener('pagehide', onHide);
+          void saver.flush();
+        },
+      });
+    });
+  }
+  /** Another program can write anything; the canvas on the screen stays then. */
+  function readCanvas(text: string): Canvas {
+    try {
+      return parseCanvas(text);
+    } catch {
+      toast('The other version is not a canvas.', undefined, 'error');
+      return EMPTY_CANVAS;
+    }
+  }
+  function pickFile(onPick: (path: string) => void): void {
+    openPalette('Add a note or an image', async (text) => {
+      const words = text.toLowerCase();
+      const files = (await tree.listTree()).filter((e) => e.kind === 'file' && !isCanvas(e.path) && e.path.toLowerCase().includes(words));
+      return files.slice(0, 40).map((file) => ({ label: file.name, detail: folderOf(file.path), run: () => onPick(file.path) }));
+    });
   }
 
   async function showGraph(): Promise<void> {

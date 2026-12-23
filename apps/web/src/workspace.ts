@@ -572,6 +572,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       return renderer.previewHtml();
     },
 
+    drawBlock: (markdown) => renderer.drawBlock(markdown),
+
     view(): DocumentView {
       return view;
     },
