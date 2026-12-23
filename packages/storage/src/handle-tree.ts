@@ -8,7 +8,7 @@ import {
   parseTreePath,
   type ParsedPath,
 } from './path.js';
-import type { OpfsDirectoryHandle, OpfsFileHandle } from './opfs.js';
+import type { OpfsDirectoryHandle } from './opfs.js';
 
 /**
  * The handle-tree engine shared by every browser provider (onemark-g61.6):
@@ -22,7 +22,6 @@ import type { OpfsDirectoryHandle, OpfsFileHandle } from './opfs.js';
  * interfaces; tests inject `test/fake-handle-root.ts`, which lets the full
  * contract suites run outside a browser.
  */
-export type { OpfsDirectoryHandle, OpfsFileHandle };
 
 const notFound = (e: unknown): boolean => e instanceof DOMException && e.name === 'NotFoundError';
 

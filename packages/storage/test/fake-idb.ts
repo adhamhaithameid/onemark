@@ -31,11 +31,11 @@ class FakeRequest implements IdbRequest {
     queueMicrotask(() => {
       if (failure !== null) {
         this.error = failure;
-        this.onerror?.(null);
+        this.onerror?.(null as never);
         return;
       }
       this.result = result;
-      this.onsuccess?.(null);
+      this.onsuccess?.(null as never);
     });
   }
 }
@@ -100,7 +100,7 @@ class FakeTransaction implements IdbTransaction {
     setTimeout(() => {
       if (this.commitScheduled) return;
       this.commitScheduled = true;
-      this.oncomplete?.(null);
+      this.oncomplete?.(null as never);
     }, 0);
   }
 
@@ -113,14 +113,14 @@ class FakeTransaction implements IdbTransaction {
   abort(): void {
     if (this.commitScheduled) return;
     this.commitScheduled = true;
-    setTimeout(() => this.onabort?.(null), 0);
+    setTimeout(() => this.onabort?.(null as never), 0);
   }
 
   /** Real IDB auto-commits when control returns with no pending requests. */
   operationStarted(): void {
     if (this.commitScheduled) return;
     this.commitScheduled = true;
-    setTimeout(() => this.oncomplete?.(null), 0);
+    setTimeout(() => this.oncomplete?.(null as never), 0);
   }
 }
 
@@ -204,11 +204,11 @@ export class FakeIdbFactory implements IdbFactory {
         // Real IDB exposes the (freshly created) database on the request
         // during onupgradeneeded — createObjectStore needs it.
         request.result = db;
-        request.onupgradeneeded?.(null);
+        request.onupgradeneeded?.(null as never);
       }
       queueMicrotask(() => {
         request.result = db;
-        request.onsuccess?.(null);
+        request.onsuccess?.(null as never);
       });
     });
     return request;

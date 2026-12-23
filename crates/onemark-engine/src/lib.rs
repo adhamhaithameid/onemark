@@ -205,6 +205,8 @@ pub fn to_comrak_options(options: &ParseOptions) -> comrak::Options<'static> {
     o.extension.footnotes = ext.footnotes;
     o.extension.alerts = ext.alerts;
     o.extension.math_dollars = ext.math;
+    // GitHub's second form, for formulas that hold dollar or star signs: $`x`$.
+    o.extension.math_code = ext.math;
     if ext.frontmatter {
         o.extension.front_matter_delimiter = Some("---".to_string());
     }
