@@ -72,7 +72,7 @@ pub fn handle(index: &mut NoteIndex, request: &str) -> Result<String, String> {
         Request::RewriteTag { source, from, to } => {
             json!(rewrite_tag(&source, &from, to.as_deref()))
         }
-        Request::Graph => json!(index.graph()),
+        Request::Graph => json!(index.graph().place()),
     };
     Ok(answer.to_string())
 }
@@ -125,7 +125,9 @@ mod tests {
             ask(r##"{"op":"rewriteTag","source":"a","from":"x","to":"y"}"##),
             "null"
         );
-        assert!(ask(r#"{"op":"graph"}"#).contains(r#""links":[[0,1]]"#));
+        let graph = ask(r#"{"op":"graph"}"#);
+        assert!(graph.contains(r#""links":[[0,1]]"#), "{graph}");
+        assert_eq!(graph.matches("],[").count(), 1, "two places: {graph}");
     }
 
     #[test]

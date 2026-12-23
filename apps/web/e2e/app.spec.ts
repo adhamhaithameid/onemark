@@ -106,6 +106,47 @@ test('a picture follows the theme of the app and its pixels never change', async
   }
 });
 
+test('the graph shows the library, and the pointer and the keyboard open a note', async ({ page }) => {
+  await seed(page, { 'Home.md': '# Home\n\n[[Plan]]\n', 'Plan.md': '# Plan\n\n[[Home]] [[Later]]\n' });
+  await page.locator('.om-row[data-path="Home.md"]').click();
+  await page.keyboard.press(`${mod}+Shift+g`);
+  const canvas = page.getByRole('img', { name: /^Graph of/ });
+  await expect(canvas).toBeFocused();
+  // The picture is not empty: some pixel has a colour.
+  await expect
+    .poll(() =>
+      canvas.evaluate((node) => {
+        const c = node as HTMLCanvasElement;
+        const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
+        return data.some((value) => value > 0);
+      }),
+    )
+    .toBe(true);
+  // Around Home there is one note: it is at the top of the circle.
+  await page.getByRole('button', { name: 'This note', exact: true }).click();
+  await canvas.focus();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.om-place')).toHaveText('Plan.md');
+
+  // The open note is in the middle of the picture.
+  await page.locator('.om-row[data-path="Home.md"]').click();
+  await expect(page.locator('.om-place')).toHaveText('Home.md');
+  await page.keyboard.press(`${mod}+Shift+g`);
+  await page.getByRole('button', { name: 'This note', exact: true }).click();
+  const box = (await canvas.boundingBox())!;
+  const top = await canvas.evaluate((node) => {
+    const c = node as HTMLCanvasElement;
+    const { data } = c.getContext('2d')!.getImageData(Math.floor(c.width / 2), 0, 1, c.height);
+    let y = 0;
+    while (y < c.height && data[y * 4 + 3] === 0) y++;
+    return y / (c.height / c.clientHeight);
+  });
+  await page.mouse.click(box.x + box.width / 2, box.y + top + 2);
+  await expect(page.locator('.om-place')).toHaveText('Plan.md');
+});
+
 test('a phone shows one column at a time and never scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.om-note')).toBeHidden();

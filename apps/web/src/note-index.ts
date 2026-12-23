@@ -52,6 +52,8 @@ export interface NoteGraph {
   nodes: Array<{ path: string | null; title: string; tags: string[] }>;
   /** Positions in `nodes`: from, to. */
   links: Array<[number, number]>;
+  /** Where to draw each node; Rust makes the layout. */
+  places: Array<[number, number]>;
 }
 
 export interface NoteIndex {
