@@ -1,4 +1,5 @@
 /** The app under a finger, on the screens of an iPhone and of an Android phone. */
+import AxeBuilder from '@axe-core/playwright';
 import { expect } from '@playwright/test';
 
 import { open, seed, start, stored, test } from './helpers.js';
@@ -42,4 +43,46 @@ test('no page is wider than the screen, and fields do not zoom', async ({ page }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const size = await page.locator('.om-search-input').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(size).toBeGreaterThanOrEqual(16);
+});
+
+test('fingers: a swipe on a row, and two fingers go back', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium can send real touches from a test');
+  await start(page);
+  await seed(page, { 'a.md': '# Alpha\n\ntext', 'b.md': '# Beta\n\ntext' });
+  const cdp = await page.context().newCDPSession(page);
+  const drag = async (from: Array<[number, number]>, dx: number, dy: number): Promise<void> => {
+    const at = (part: number) => from.map(([x, y], id) => ({ x: x + dx * part, y: y + dy * part, id }));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+    for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i / 8) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const row = page.locator('.om-row[data-path="a.md"]');
+  const box = (await row.boundingBox())!;
+  const middle = box.y + box.height / 2;
+  await drag([[250, middle]], -160, 0);
+  await expect(row).toBeVisible(); // the swipe did not open the note
+  await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
+  // axe does not look at icons.
+  const colours = await page.locator('.om-row-actions .om-icon').evaluateAll((all) => all.map((node) => getComputedStyle(node).stroke));
+  expect(new Set(colours).size).toBe(1);
+  const contrast = await new AxeBuilder({ page }).include('.om-row-actions').withRules(['color-contrast']).analyze();
+  expect(contrast.violations).toEqual([]);
+  expect(contrast.passes).toHaveLength(1);
+  await page.getByRole('button', { name: 'Pin', exact: true }).tap();
+  await expect(page.locator('.om-row').first()).toHaveAttribute('data-path', 'a.md');
+  await expect(row).toHaveAttribute('aria-description', 'Pinned');
+
+  await page.locator('.om-row[data-path="a.md"]').tap();
+  await expect(page.locator('.markdown-body h1')).toHaveText('Alpha');
+  await page.getByRole('button', { name: 'Back to notes' }).tap();
+  await page.locator('.om-row[data-path="b.md"]').tap();
+  await expect(page.locator('.markdown-body h1')).toHaveText('Beta');
+  await drag([[120, 400], [180, 450]], 150, 0);
+  await expect(page.locator('.markdown-body h1')).toHaveText('Alpha');
+  await drag([[250, 400], [310, 450]], -150, 0);
+  await expect(page.locator('.markdown-body h1')).toHaveText('Beta');
+  // From the right edge: the panel with contents and links.
+  const width = page.viewportSize()!.width;
+  await drag([[width - 5, 400]], -150, 0);
+  await expect(page.getByRole('complementary', { name: 'About this note' })).toBeVisible();
 });

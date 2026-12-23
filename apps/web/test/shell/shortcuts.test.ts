@@ -47,6 +47,25 @@ describe('shortcut registry (onemark-4mr.5)', () => {
     expect(matchesShortcut({ key: 'S', shiftKey: false, metaKey: true, ctrlKey: false }, 'save', 'mac')).toBe(true);
   });
 
+  it('has the keys for columns and history on both systems', () => {
+    expect(['columns-1', 'back', 'go-all'].map((id) => acceleratorFor(id, 'mac'))).toEqual(['⌃1', '⌥⌘←', '⌥⌘1']);
+    expect(['columns-1', 'back', 'go-all'].map((id) => acceleratorFor(id, 'other'))).toEqual(['Alt+1', 'Ctrl+Alt+←', 'Ctrl+Alt+1']);
+    const key = { key: '1', code: 'Digit1', shiftKey: false, metaKey: false, ctrlKey: false, altKey: false };
+    expect(matchesShortcut({ ...key, ctrlKey: true }, 'columns-1', 'mac')).toBe(true);
+    expect(matchesShortcut({ ...key, metaKey: true }, 'columns-1', 'mac')).toBe(false);
+    expect(matchesShortcut({ ...key, altKey: true }, 'columns-1', 'other')).toBe(true);
+    expect(matchesShortcut({ ...key, ctrlKey: true }, 'columns-1', 'other')).toBe(false);
+    // Option changes the character on a Mac.
+    expect(matchesShortcut({ ...key, key: '¡', metaKey: true, altKey: true }, 'go-all', 'mac')).toBe(true);
+  });
+
+  it('gives every command its own key on both systems', () => {
+    for (const platform of ['mac', 'other'] as const) {
+      const keys = MENU_COMMANDS.map(({ id }) => acceleratorFor(id, platform));
+      expect(new Set(keys).size).toBe(keys.length);
+    }
+  });
+
   it('rejects unknown command ids', () => {
     expect(() => acceleratorFor('stealth', 'mac')).toThrow();
     expect(() => matchesShortcut({ key: 's', shiftKey: false, metaKey: true, ctrlKey: false }, 'stealth', 'mac')).toThrow();

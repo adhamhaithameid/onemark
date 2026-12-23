@@ -3,12 +3,18 @@ import type { NoteRow } from '../note-index.js';
 import { el, iconButton, onContextMenu } from './dom.js';
 import { icon } from './icons.js';
 import { NOTE_DRAG_TYPE } from './navigation.js';
+import { wireRowSwipe } from './touch.js';
 
 /** Rows added per step while the reader scrolls. */
 const PAGE = 60;
 
 export interface NoteListHooks {
   onOpen(path: string): void;
+  onEdit(path: string): void;
+  onPin(path: string): void;
+  onDelete(path: string): void;
+  /** An arrow key leaves the list for the library or the note. */
+  onLeave(to: 'library' | 'note'): void;
   onMenu(note: NoteRow, x: number, y: number): void;
   onSearch(text: string): void;
   onNew(): void;
@@ -30,6 +36,8 @@ export interface NoteList {
   render(state: NoteListState): void;
   /** Marks the open note without a new query. */
   setCurrent(path: string | undefined): void;
+  /** The open note, or the first one. */
+  focusRow(): void;
   focusSearch(): void;
   search(): string;
   setSearch(text: string): void;
@@ -83,6 +91,8 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
   root.setAttribute('aria-label', 'Notes');
 
   let state: NoteListState | undefined;
+  /** The row whose actions show. */
+  let uncovered: { close(): void } | undefined;
   let shown = 0;
 
   function renderRow(note: NoteRow): HTMLElement {
@@ -114,8 +124,28 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
     });
     button.addEventListener('click', () => hooks.onOpen(note.path));
     onContextMenu(button, (x, y) => hooks.onMenu(note, x, y));
-    const item = el('div', '', button);
+    const action = (name: 'pin' | 'trash', label: string, run: (path: string) => void): HTMLButtonElement => {
+      const node = el('button', name === 'trash' ? 'om-danger' : '', icon(name), el('span', '', label));
+      node.type = 'button';
+      node.addEventListener('click', () => {
+        swipe.close();
+        run(note.path);
+      });
+      return node;
+    };
+    const actions = (): HTMLElement =>
+      el(
+        'div',
+        'om-row-actions',
+        action('pin', pinned ? 'Unpin' : 'Pin', hooks.onPin),
+        action('trash', 'Delete', hooks.onDelete),
+      );
+    const item = el('div', 'om-row-line', button);
     item.setAttribute('role', 'listitem');
+    const swipe = wireRowSwipe(item, button, actions, () => {
+      if (uncovered !== swipe) uncovered?.close();
+      uncovered = swipe;
+    });
     return item;
   }
 
@@ -136,13 +166,28 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
     timer = setTimeout(() => hooks.onSearch(input.value), 80);
   });
 
+  /** Bear's keys on a selected note. */
+  function onRowKey(e: KeyboardEvent, row: HTMLElement): boolean {
+    const path = row.dataset['path'] as string;
+    const isDelete = e.key === 'Delete' || (e.key === 'Backspace' && (e.metaKey || e.ctrlKey));
+    if (isDelete) hooks.onDelete(path);
+    else if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    else if (e.key === 'Enter') hooks.onEdit(path);
+    else if (e.key === 'ArrowLeft') hooks.onLeave('library');
+    else if (e.key === 'ArrowRight') hooks.onLeave('note');
+    else return false;
+    return true;
+  }
+
   root.addEventListener('keydown', (e) => {
     const rows = [...list.querySelectorAll<HTMLElement>('.om-row')];
     const index = rows.indexOf(document.activeElement as HTMLElement);
     if (e.key === 'ArrowDown') rows[Math.min(rows.length - 1, index + 1)]?.focus();
     else if (e.key === 'ArrowUp' && index === 0) input.focus();
     else if (e.key === 'ArrowUp' && index > 0) rows[index - 1]?.focus();
-    else if (e.key === 'Enter' && e.target === input) {
+    else if (index >= 0 && list.contains(e.target as Node) && onRowKey(e, rows[index] as HTMLElement)) {
+      // done
+    } else if (e.key === 'Enter' && e.target === input) {
       const first = state?.rows[0];
       if (first) hooks.onOpen(first.path);
     } else if (e.key === 'Escape' && input.value !== '') {
@@ -177,6 +222,10 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
         if (row.dataset['path'] === path) row.setAttribute('aria-current', 'true');
         else row.removeAttribute('aria-current');
       }
+    },
+    focusRow() {
+      const row = list.querySelector<HTMLElement>('[aria-current]') ?? list.querySelector<HTMLElement>('.om-row');
+      (row ?? input).focus();
     },
     focusSearch() {
       input.focus();

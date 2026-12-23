@@ -147,6 +147,21 @@ test('the graph shows the library, and the pointer and the keyboard open a note'
   await expect(page.locator('.om-place')).toHaveText('Plan.md');
 });
 
+test('a sideways swipe on a trackpad and the keys change the columns', async ({ page }) => {
+  const [library, list] = [page.locator('.om-nav'), page.locator('.om-list')];
+  await list.hover();
+  await page.mouse.wheel(300, 0);
+  await expect(library).toBeHidden();
+  await expect(list).toBeVisible();
+  await page.waitForTimeout(300); // the next gesture
+  await page.mouse.wheel(300, 0);
+  await expect(list).toBeHidden();
+  await page.keyboard.press(process.platform === 'darwin' ? 'Control+3' : 'Alt+3');
+  await expect(library).toBeVisible();
+  await page.reload();
+  await expect(library).toBeVisible();
+});
+
 test('a phone shows one column at a time and never scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.om-note')).toBeHidden();

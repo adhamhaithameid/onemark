@@ -374,6 +374,55 @@
   text-align: left;
 }
 
+/* A swipe on a row uncovers its actions; an up and down swipe scrolls. */
+.om-row-line {
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.om-row-line > .om-row {
+  position: relative;
+  transition: transform var(--om-duration-fast) var(--om-ease-decelerate);
+}
+
+.om-row-line[data-swipe] > .om-row {
+  background-color: var(--om-surface);
+}
+
+.om-row-line[data-swipe='drag'] > .om-row {
+  transition: none;
+}
+
+.om-row-actions {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: none;
+}
+
+.om-row-line[data-swipe] > .om-row-actions {
+  display: flex;
+}
+
+.om-row-actions button {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  width: 72px;
+  font-size: var(--om-font-size-xs);
+  background: var(--om-text-muted);
+  color: var(--om-bg) !important;
+}
+
+.om-row-line .om-row-actions .om-icon {
+  color: inherit !important;
+}
+
+.om-row-actions .om-danger {
+  background: var(--om-danger-text);
+}
+
 /* A thin line between rows; the open and the hovered row stand alone. */
 [role='listitem'] + [role='listitem'] .om-row {
   background: linear-gradient(var(--om-border), var(--om-border)) no-repeat center top / calc(100% - 24px) 1px;
@@ -1245,11 +1294,25 @@
   display: none;
 }
 
-.om-app[data-sidebar='false']:not([data-single='true']) {
+.om-app[data-columns='1']:not([data-single='true']) {
   grid-template-columns: minmax(0, 1fr);
 
   > :is(.om-nav, .om-list) {
     display: none;
+  }
+}
+
+@media (min-width: 1100px) {
+  .om-app[data-columns='2']:not([data-single='true']) {
+    grid-template-columns: 300px minmax(0, 1fr);
+
+    > .om-nav {
+      display: none;
+    }
+
+    .om-show-navigation {
+      display: inline-grid;
+    }
   }
 }
 
@@ -1258,7 +1321,7 @@
     grid-template-columns: 280px minmax(0, 1fr);
   }
 
-  .om-app[data-sidebar='false']:not([data-single='true']) {
+  .om-app[data-columns='1']:not([data-single='true']) {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -1310,15 +1373,15 @@
 /* ── One column ────────────────────────────────────────────────────────── */
 @media (max-width: 719px) {
   .om-app:not([data-single='true']),
-  .om-app[data-sidebar='false']:not([data-single='true']) {
+  .om-app[data-columns='1']:not([data-single='true']) {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .om-app[data-sidebar='false'] > .om-list {
+  .om-app[data-columns='1'] > .om-list {
     display: flex;
   }
 
-  .om-app[data-sidebar='false'] > .om-nav {
+  .om-app[data-columns='1'] > .om-nav {
     display: flex;
   }
 

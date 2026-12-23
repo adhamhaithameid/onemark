@@ -20,7 +20,7 @@ describe('settings', () => {
 
   it('keeps valid fields and replaces invalid ones', () => {
     const kv = store(JSON.stringify({ theme: 'dark', editor: 'vim', spellcheck: 'yes', sidebar: false, extra: 1 }));
-    expect(loadSettings(kv)).toEqual({ ...DEFAULT_SETTINGS, theme: 'dark', sidebar: false });
+    expect(loadSettings(kv)).toEqual({ ...DEFAULT_SETTINGS, theme: 'dark', columns: '1' });
   });
 
   it('merges a change over the stored settings', () => {

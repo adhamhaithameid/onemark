@@ -25,7 +25,8 @@ import { noteEntry, openPalette, type PaletteEntry } from './palette.js';
 import { openSettingsPanel } from './settings-panel.js';
 import { loadSettings, saveSettings, type KV, type Settings } from './settings.js';
 import { MENU_COMMANDS, acceleratorFor, detectPlatform } from './shortcuts.js';
-import { wireSwipeDrawer } from './touch.js';
+import { wireSwipeDrawer, wireTrackpadSwipe, wireTwoFingerSwipe } from './touch.js';
+import { createVisits } from './visits.js';
 
 /** One open library and everything the platform knows about it. */
 export interface Library {
@@ -130,7 +131,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   const moreButton = iconButton('more', 'More actions', () => openMenu(moreButton, noteMenu()));
   const backButton = iconButton('back', 'Back to notes', () => void leaveNote());
   backButton.classList.add('om-back');
-  const columnsButton = iconButton('sidebar', 'Hide the library', () => change({ sidebar: !settings.sidebar }));
+  const columnsButton = iconButton('sidebar', 'Hide the library', () => run('toggle-sidebar'));
   columnsButton.classList.add('om-columns-button');
   const header = el(
     'header',
@@ -155,6 +156,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     onTagMenu: (tag, x, y) => openMenu({ x, y }, tagMenu(tag)),
     onNewFolder: () => void newFolder(''),
     onDropNote: (path, folder) => void moveNote(path, folder),
+    onLeave: () => list.focusRow(),
   });
   const libraryButton = el('button', 'om-library-button', el('span', '', library.name), icon('down'));
   libraryButton.type = 'button';
@@ -170,6 +172,10 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
 
   const list = createNoteList({
     onOpen: (path) => void openNote(path),
+    onEdit: (path) => void openNote(path, { edit: true }),
+    onPin: (path) => void togglePin(path),
+    onDelete: (path) => void removeNote(path),
+    onLeave: (to) => (to === 'note' ? focusNote() : focusLibrary()),
     onMenu: (note, x, y) => openMenu({ x, y }, listMenu(note)),
     onSearch: () => void renderList(),
     onNew: () => void newNote(),
@@ -178,7 +184,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         { label: 'Newest first', checked: settings.sort === 'modified', run: () => change({ sort: 'modified' }) },
         { label: 'By title', checked: settings.sort === 'title', run: () => change({ sort: 'title' }) },
       ]),
-    onShowNavigation: () => toggleDrawer(),
+    onShowNavigation: () => (isWide() ? change({ columns: '3' }) : toggleDrawer()),
   });
   if (library.notice) {
     const notice = el('p', 'om-notice', library.notice);
@@ -261,6 +267,15 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     });
   });
 
+  // The keyboard can scroll it, and the arrow keys can reach it.
+  pane.tabIndex = 0;
+  pane.setAttribute('role', 'region');
+  pane.setAttribute('aria-label', 'Note text');
+  function scrollNote(to: 'top' | 'bottom'): void {
+    const target = workspace.view() === 'read' ? pane : workspace.editor().scrollDOM;
+    target.scrollTo({ top: to === 'top' ? 0 : target.scrollHeight, behavior: 'smooth' });
+  }
+
   const activeTab = () => workspace.tabs().find((tab) => tab.active);
   const currentPath = (): string | undefined => workspace.currentRef()?.path;
 
@@ -288,13 +303,34 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   function applySettings(): void {
     root.dataset['font'] = settings.font;
     root.dataset['width'] = settings.width;
-    root.dataset['sidebar'] = String(settings.sidebar);
+    root.dataset['columns'] = settings.columns;
     root.dataset['info'] = String(settings.info);
-    setLabel(columnsButton, settings.sidebar ? 'Hide the library' : 'Show the library');
+    setLabel(columnsButton, settings.columns === '1' ? 'Show the library' : 'Hide the library');
     infoButton.setAttribute('aria-pressed', String(settings.info));
     workspace.setSpellcheck(settings.spellcheck);
     workspace.setLiveScope(settings.liveStyle);
     workspace.setTheme(settings.theme);
+  }
+
+  /** All three columns have room; below this the library is a drawer. */
+  const isWide = (): boolean => typeof matchMedia !== 'function' || matchMedia('(min-width: 1100px)').matches;
+  /** One column more or less, as Bear does for a swipe on a trackpad. */
+  function stepColumns(step: 1 | -1): void {
+    const next = Math.max(1, Math.min(3, Number(settings.columns) + step));
+    if (isWide()) change({ columns: String(next) as Settings['columns'] });
+    else if (settings.columns !== '1' && step === 1) toggleDrawer(true);
+    else if (root.dataset['drawer'] === 'open') toggleDrawer(false);
+    else change({ columns: step === 1 ? '3' : '1' });
+  }
+  function focusNote(): void {
+    if (currentPath() === undefined) return;
+    if (workspace.view() === 'read') pane.focus({ preventScroll: true });
+    else workspace.editor().focus();
+  }
+  function focusLibrary(): void {
+    if (!isWide()) toggleDrawer(true);
+    else if (settings.columns !== '3') change({ columns: '3' });
+    (navigation.el.querySelector<HTMLElement>('[aria-current]') ?? navigation.el.querySelector('button'))?.focus();
   }
 
   function showColumn(column: 'list' | 'note'): void {
@@ -411,6 +447,15 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   }
 
   // ── Notes ───────────────────────────────────────────────────────────────
+  const visits = createVisits();
+  async function revisit(step: 1 | -1): Promise<void> {
+    const path = visits.go(step);
+    if (path === undefined) return;
+    await openNote(path);
+    // It is gone: another program deleted it.
+    if (currentPath() !== path) visits.forget(path);
+  }
+
   async function openNote(path: string, how: { heading?: string; edit?: boolean; keep?: boolean; cursor?: number } = {}): Promise<void> {
     const before = activeTab();
     const leaving = currentPath();
@@ -428,6 +473,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         if (how.cursor !== undefined) workspace.placeCursor(opened.id, how.cursor);
         setView(settings.editor);
       }
+      visits.add(path);
       renderHeader();
       showColumn('note');
       if (how.heading !== undefined) scrollToHeading(pane, how.heading);
@@ -528,6 +574,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     const relinks = await index.relink(path, to);
     const { path: next } = await move();
     workspace.relocate(path, next);
+    visits.move(path, next);
     await mark().catch(() => undefined);
     if (scope.kind === 'folder' && scope.value === path) scope = { kind: 'folder', value: next };
     const links = await finishEdits('Links updated', await repairLinks(storage, index, relinks));
@@ -587,6 +634,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       const content = await tree.read(refOf(path));
       await tree.deleteToTrash(path);
       workspace.closePath(path);
+      visits.forget(path);
       if (currentPath() === undefined) showColumn('list');
       await markers.deletePath(library.id, path).catch(() => undefined);
       await refresh();
@@ -772,6 +820,21 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   }
   const canOpenFolder = (): boolean => options.libraryMenu().some((item) => item.label === 'Open folder…');
 
+  /** The commands that move between columns, scopes and visited notes. */
+  function runNavigation(command: string): boolean {
+    switch (command) {
+      case 'columns-1': case 'columns-2': case 'columns-3':
+        change({ columns: command.slice(-1) as Settings['columns'] });
+        return true;
+      case 'back': void revisit(-1); return true;
+      case 'forward': void revisit(1); return true;
+      case 'go-all': case 'go-untagged': case 'go-tasks': case 'go-today':
+        select({ kind: command.slice(3) as 'all' | 'untagged' | 'tasks' | 'today' });
+        return true;
+      default: return false;
+    }
+  }
+
   /** Runs a command of the menu, a shortcut or the palette. */
   function run(command: string): boolean {
     switch (command) {
@@ -785,9 +848,9 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         );
         return true;
       case 'toggle-edit': if (currentPath() !== undefined) setEditing(workspace.view() === 'read'); return true;
-      case 'toggle-sidebar': change({ sidebar: !settings.sidebar }); return true;
+      case 'toggle-sidebar': change({ columns: settings.columns === '1' ? '3' : '1' }); return true;
       case 'search':
-        if (!settings.sidebar) change({ sidebar: true });
+        if (settings.columns === '1') change({ columns: '3' });
         showColumn('list');
         list.focusSearch();
         return true;
@@ -804,7 +867,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         if (currentPath() === undefined || workspace.view() === 'read') return false;
         workspace.insertGfm(command);
         return true;
-      default: return false;
+      default: return runNavigation(command);
     }
   }
 
@@ -904,9 +967,17 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('pagehide', onPageHide);
   const stopSwipe = wireSwipeDrawer(root, () => root.dataset['drawer'] === 'open', (action) => {
-    if (root.dataset['column'] === 'list') toggleDrawer(action === 'open-drawer');
+    if (action === 'open-info') {
+      if (root.dataset['column'] === 'note' && currentPath() !== undefined) change({ info: true });
+    } else if (root.dataset['column'] === 'list') toggleDrawer(action === 'open-drawer');
     else if (action === 'open-drawer') void leaveNote();
   });
+  const stopFingers = wireTwoFingerSwipe(note, (swipe) => {
+    if (swipe === 'right') void revisit(-1);
+    else if (swipe === 'left') void revisit(1);
+    else scrollNote(swipe === 'down' ? 'top' : 'bottom');
+  });
+  const stopTrackpad = single ? () => {} : wireTrackpadSwipe(root, (swipe) => stepColumns(swipe === 'right' ? 1 : -1));
   const onEscape = (e: KeyboardEvent): void => {
     if (e.key === 'Escape' && root.dataset['drawer'] === 'open') toggleDrawer(false);
   };
@@ -946,6 +1017,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       stopWatch?.();
       stopTabs();
       stopSwipe();
+      stopFingers();
+      stopTrackpad();
       clearTimeout(infoTimer);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);

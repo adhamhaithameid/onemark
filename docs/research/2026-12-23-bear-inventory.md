@@ -10,17 +10,17 @@
 
 | Bear | State | Note |
 |---|---|---|
-| Swipe a note row to pin it (left on iOS, right on macOS) | ✗ | `pin-notes-and-tags` |
+| Swipe a note row to pin it (left on iOS, right on macOS) | ◐ | touch only: a trackpad swipe changes the columns |
 | Long press or right-click a row for its menu | ✅ | |
-| Back and forward through visited notes (⌘[ ⌘], ⌥⌘← ⌥⌘→ on iOS) | ✗ | `mac-keyboard-shortcuts` |
-| Two fingers from an edge: right is the previous note, down is the top of the note | ✗ | `quickly-navigate-notes-on-ios` |
-| Three layouts: editor; list and editor; all (^1 ^2 ^3) | ◐ | OneMark hides or shows the library as one part |
-| Trackpad swipe hides and shows the columns; swipe left on iPad | ◐ | OneMark has the drawer on small windows only |
-| Drag left on a phone or tablet opens the info panel | ✗ | info panel page |
+| Back and forward through visited notes (⌘[ ⌘], ⌥⌘← ⌥⌘→ on iOS) | ✅ | the iOS keys: ⌘[ indents in the editor |
+| Two fingers from an edge: right is the previous note, down is the top of the note | ✅ | |
+| Three layouts: editor; list and editor; all (^1 ^2 ^3) | ✅ | Alt+1 to Alt+3 outside macOS |
+| Trackpad swipe hides and shows the columns; swipe left on iPad | ◐ | trackpad yes, finger on a tablet no |
+| Drag left on a phone or tablet opens the info panel | ✅ | from the right edge |
 | Pull down on the note opens the search in it | ✗ | search page |
-| Arrow keys move in and between sidebar, list and editor | ◐ | up and down only |
-| Return edits the selected note; ⌘⌫ deletes it | ✗ | |
-| ⌥⌘1 to ⌥⌘0 choose a sidebar entry | ✗ | |
+| Arrow keys move in and between sidebar, list and editor | ✅ | not from the editor back |
+| Return edits the selected note; ⌘⌫ deletes it | ✅ | |
+| ⌥⌘1 to ⌥⌘0 choose a sidebar entry | ◐ | 1 to 4; in the editor 1 to 3 make a heading |
 | Quick Open | ✅ | ⌘P; Bear uses ⌘O |
 | Select several notes, then pin, delete, export, move | ✗ | |
 | Pin a tag; a pin that counts only inside one tag; a Pinned entry | ◐ | notes can be pinned everywhere only |

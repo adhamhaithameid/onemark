@@ -19,6 +19,15 @@ export const MENU_COMMANDS: readonly ShortcutCommand[] = [
   { id: 'save', label: 'Save' },
   { id: 'toggle-edit', label: 'Switch Read and Edit' },
   { id: 'toggle-sidebar', label: 'Toggle Sidebar' },
+  { id: 'columns-1', label: 'Show Note Only' },
+  { id: 'columns-2', label: 'Show List and Note' },
+  { id: 'columns-3', label: 'Show Library, List and Note' },
+  { id: 'back', label: 'Back' },
+  { id: 'forward', label: 'Forward' },
+  { id: 'go-all', label: 'Go to All Notes' },
+  { id: 'go-untagged', label: 'Go to Untagged' },
+  { id: 'go-tasks', label: 'Go to To Do' },
+  { id: 'go-today', label: 'Go to Today' },
   { id: 'search', label: 'Search Notes' },
   { id: 'graph', label: 'Graph' },
   { id: 'commands', label: 'Command Palette…' },
@@ -32,10 +41,14 @@ export const MENU_COMMANDS: readonly ShortcutCommand[] = [
   { id: 'quote', label: 'Quote' },
 ];
 
-/** Binding table: modifiers per command. `mod` = Cmd on macOS, Ctrl elsewhere. */
+/**
+ * Binding table: modifiers per command. `mod` is Cmd on macOS and Ctrl
+ * elsewhere. `second` is Control on macOS and Alt elsewhere.
+ */
 interface Binding {
   key: string;
-  mod: true;
+  mod?: true;
+  second?: true;
   shift?: boolean;
   alt?: boolean;
   /** `KeyboardEvent.code`, for keys that a modifier rewrites. */
@@ -49,6 +62,18 @@ const BINDINGS: Readonly<Record<string, Binding>> = {
   'toggle-theme': { key: 'd', mod: true, shift: true },
   'toggle-edit': { key: 'e', mod: true, shift: true },
   'toggle-sidebar': { key: '\\', mod: true },
+  // Bear's keys: ^1 to ^3 for the columns, and its iPad keys for the history,
+  // because ⌘[ indents in the editor.
+  'columns-1': { key: '1', second: true, code: 'Digit1' },
+  'columns-2': { key: '2', second: true, code: 'Digit2' },
+  'columns-3': { key: '3', second: true, code: 'Digit3' },
+  back: { key: 'arrowleft', mod: true, alt: true },
+  forward: { key: 'arrowright', mod: true, alt: true },
+  // In the editor, 1 to 3 make a heading.
+  'go-all': { key: '1', mod: true, alt: true, code: 'Digit1' },
+  'go-untagged': { key: '2', mod: true, alt: true, code: 'Digit2' },
+  'go-tasks': { key: '3', mod: true, alt: true, code: 'Digit3' },
+  'go-today': { key: '4', mod: true, alt: true, code: 'Digit4' },
   search: { key: 'f', mod: true, shift: true },
   graph: { key: 'g', mod: true, shift: true },
   settings: { key: ',', mod: true },
@@ -67,7 +92,10 @@ const MAC_SYMBOLS: Readonly<Record<string, string>> = {
   mod: '⌘',
   shift: '⇧',
   alt: '⌥',
+  control: '⌃',
 };
+
+const KEY_NAMES: Readonly<Record<string, string>> = { arrowleft: '←', arrowright: '→' };
 
 export function detectPlatform(): Platform {
   if (typeof navigator === 'undefined') return 'other';
@@ -83,17 +111,19 @@ function binding(id: string): Binding {
 /** Display string for menus and tooltips: `⌘S` on macOS, `Ctrl+S` elsewhere. */
 export function acceleratorFor(id: string, platform: Platform): string {
   const b = binding(id);
+  const key = KEY_NAMES[b.key] ?? b.key.toUpperCase();
   const parts: string[] = [];
   if (platform === 'mac') {
+    if (b.second) parts.push(MAC_SYMBOLS['control']!);
     if (b.shift) parts.push(MAC_SYMBOLS['shift']!);
     if (b.alt) parts.push(MAC_SYMBOLS['alt']!);
-    parts.push(MAC_SYMBOLS['mod']!);
-    return `${parts.join('')}${b.key.toUpperCase()}`;
+    if (b.mod) parts.push(MAC_SYMBOLS['mod']!);
+    return `${parts.join('')}${key}`;
   }
   if (b.mod) parts.push('Ctrl');
   if (b.shift) parts.push('Shift');
-  if (b.alt) parts.push('Alt');
-  return `${parts.join('+')}+${b.key.toUpperCase()}`;
+  if (b.alt || b.second) parts.push('Alt');
+  return `${parts.join('+')}+${key}`;
 }
 
 export interface KeyEventLike {
@@ -110,11 +140,20 @@ export function matchesShortcut(event: KeyEventLike, id: string, platform: Platf
   const b = binding(id);
   const sameKey = event.key.toLowerCase() === b.key || (b.code !== undefined && event.code === b.code);
   if (!sameKey) return false;
-  const modPressed = platform === 'mac' ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-  if (!modPressed) return false;
-  // Shift and alt are pinned: a binding without them never matches an event
-  // that carries them (⌘P and ⇧⌘P are different commands).
-  if (event.shiftKey !== (b.shift ?? false)) return false;
-  if ((event.altKey ?? false) !== (b.alt ?? false)) return false;
-  return true;
+  // Every modifier is pinned: a binding without one never matches an event
+  // that carries it (⌘P and ⇧⌘P are different commands).
+  const isMac = platform === 'mac';
+  const second = b.second ?? false;
+  const wanted = {
+    metaKey: isMac && b.mod === true,
+    ctrlKey: isMac ? second : b.mod === true,
+    shiftKey: b.shift ?? false,
+    altKey: (b.alt ?? false) || (!isMac && second),
+  };
+  return (
+    event.metaKey === wanted.metaKey &&
+    event.ctrlKey === wanted.ctrlKey &&
+    event.shiftKey === wanted.shiftKey &&
+    (event.altKey ?? false) === wanted.altKey
+  );
 }

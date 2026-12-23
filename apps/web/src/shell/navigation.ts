@@ -29,6 +29,8 @@ export interface NavigationHooks {
   onFolderMenu(path: string, x: number, y: number): void;
   onTagMenu(tag: string, x: number, y: number): void;
   onNewFolder(): void;
+  /** The right arrow on a row without anything to open. */
+  onLeave(): void;
   /** A note was dropped on a folder; the empty path is the library itself. */
   onDropNote(notePath: string, folder: string): void;
 }
@@ -154,6 +156,17 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
   }
 
   root.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      // Right opens a closed folder or tag, else goes on to the notes.
+      const line = (e.target as HTMLElement).closest('.om-nav-line, .om-nav-head');
+      const toggle = line?.querySelector<HTMLElement>('.om-nav-chevron');
+      const isOpen = toggle?.getAttribute('aria-expanded') === 'true';
+      if (toggle && isOpen === (e.key === 'ArrowLeft')) toggle.click();
+      else if (e.key === 'ArrowRight') hooks.onLeave();
+      e.preventDefault();
+      return;
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const rows = [...root.querySelectorAll<HTMLElement>('.om-nav-row')];
     const index = rows.indexOf(document.activeElement as HTMLElement);
