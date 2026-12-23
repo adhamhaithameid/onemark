@@ -57,7 +57,7 @@ const htmlSoup = fc.array(fc.oneof(
     '<script>', '</script>', '<img src=x onerror=y>', 'javascript:', '<iframe',
     'srcdoc="<script>"', '<object', '<embed', 'onload=', 'style="x"', '<svg onload=y>',
     '<a href="jAvAsCrIpT:x">', '<a href=" \tjavascript:x">', '<a href="java\nscript:x">',
-    '<video src=//evil.example/v.mp4>', '<form action=//evil.example>', '<!--', '-->',
+    '<video src=//evil.example/v.mp4>', '<picture>', '</picture>', '<source srcset="', '<source src=x srcset=a.png>', ' 2x, ', '<form action=//evil.example>', '<!--', '-->',
   ),
   fc.webSegment({ size: 'small' }),
   fc.string({ maxLength: 24 }),
@@ -75,7 +75,11 @@ function expectInert(html: string): void {
   for (const el of Array.from(dom.querySelectorAll('*'))) {
     for (const attr of Array.from(el.attributes ?? [])) {
       expect(attr.name.toLowerCase().startsWith('on'), `no on* attribute on ${el.tagName}`).toBe(false);
-      expect(['style', 'srcdoc', 'formaction', 'background', 'ping', 'srcset', 'download', 'target'], `no ${attr.name}`).not.toContain(attr.name.toLowerCase());
+      if (attr.name.toLowerCase() === 'srcset') {
+        expect(el.matches('picture > source'), 'srcset only on picture > source').toBe(true);
+        expect(attr.value).not.toMatch(/(^|[\s,])[\s,\0]*(javascript|vbscript|file|blob|data:(?!image\/(png|jpe?g|gif|webp|avif)))/i);
+      }
+      expect(['style', 'srcdoc', 'formaction', 'background', 'ping', 'download', 'target'], `no ${attr.name}`).not.toContain(attr.name.toLowerCase());
     }
     for (const urlAttr of ['href', 'src']) {
       const value = el.getAttribute(urlAttr);

@@ -26,6 +26,7 @@ import {
   type BlockVirtualiser,
 } from '../block-virtualiser.js';
 import { hydrateDirection } from '../editing.js';
+import { applyPictureTheme } from '../note-preview.js';
 
 export interface PreviewRendererParams {
   engine: MarkdownEngine;
@@ -97,7 +98,7 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
     }
   };
 
-  function mount(blocks: string[]): void {
+  function mount(blocks: string[], theme: 'light' | 'dark'): void {
     const units = groupStraddlingBlocks(blocks).map(joinBlocks);
     const total = units.reduce((sum, unit) => sum + unit.length, 0);
     virtualiser?.destroy();
@@ -106,6 +107,7 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
       virtualiser = mountVirtualisedBlocks(previewPane, units, {
         render: chunkToHtml,
         mounted: (slot) => {
+          applyPictureTheme(slot, theme);
           void hydrateMermaid(slot);
           hydrateDirection(slot);
           params.onMounted?.(slot);
@@ -115,6 +117,8 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
     }
     // One unit at a time: the sanitiser's cost grows faster than its input.
     previewPane.innerHTML = joinBlocks(units.map(blockOrText));
+    // Now, before the browser picks an image: a wrong pick would flash.
+    applyPictureTheme(previewPane, theme);
   }
 
   /** The blocks, or the plain source: a note that cannot render must still open. */
@@ -151,12 +155,12 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
       if (start !== undefined) {
         const blocks = await blocksOrSource(start, theme);
         if (current !== turn) return;
-        mount(blocks);
+        mount(blocks, theme);
       }
       const blocks = await blocksOrSource(source, theme);
       if (current !== turn) return;
       const scrollTop = previewPane.scrollTop;
-      mount(blocks);
+      mount(blocks, theme);
       if (start !== undefined) previewPane.scrollTop = scrollTop;
       if (!virtualiser) {
         await hydrateMermaid(previewPane);
