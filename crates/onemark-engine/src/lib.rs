@@ -31,6 +31,17 @@ pub struct MarkdownNode {
     pub position: Option<Span>,
 }
 
+/// Frees the tree with a loop. The compiler's own version calls itself for each
+/// level, and a deep note then overflows the small stack of a Safari worker.
+impl Drop for MarkdownNode {
+    fn drop(&mut self) {
+        let mut rest = self.children.take().unwrap_or_default();
+        while let Some(mut node) = rest.pop() {
+            rest.append(node.children.as_mut().unwrap_or(&mut Vec::new()));
+        }
+    }
+}
+
 impl MarkdownNode {
     /// Reads an integer attribute. Returns `None` when absent or not an integer.
     pub fn attr_u64(&self, key: &str) -> Option<u64> {
@@ -170,7 +181,51 @@ pub fn parse(source: &str, options: &ParseOptions) -> MarkdownNode {
 /// Parses markdown and serialises the AST to JSON — the form that crosses the
 /// WASM boundary (tech spec §5, design A).
 pub fn parse_to_json(source: &str, options: &ParseOptions) -> String {
-    serde_json::to_string(&parse(source, options)).expect("AST is always serialisable")
+    to_json(&parse(source, options))
+}
+
+/// Writes the tree as JSON, the same bytes as `serde_json::to_string`.
+///
+/// serde calls itself three times per level. The worker of Safari has a small
+/// stack: a note nested 150 levels deep did not open on iPhone, on Mac or in
+/// Safari. This loop keeps its place on the heap instead.
+pub fn to_json(root: &MarkdownNode) -> String {
+    fn field<T: Serialize>(out: &mut String, name: &str, value: Option<&T>) {
+        if let Some(value) = value {
+            out.push_str(name);
+            out.push_str(&serde_json::to_string(value).expect("AST is always serialisable"));
+        }
+    }
+    fn open(out: &mut String, node: &MarkdownNode) {
+        field(out, "{\"type\":", Some(&node.node_type));
+        if node.children.is_some() {
+            out.push_str(",\"children\":[");
+        }
+    }
+
+    let mut out = String::new();
+    open(&mut out, root);
+    let mut path: Vec<(&MarkdownNode, usize)> = vec![(root, 0)];
+    while let Some((node, next)) = path.last_mut() {
+        if let Some(child) = node.kids().get(*next) {
+            if *next > 0 {
+                out.push(',');
+            }
+            *next += 1;
+            open(&mut out, child);
+            path.push((child, 0));
+            continue;
+        }
+        if node.children.is_some() {
+            out.push(']');
+        }
+        field(&mut out, ",\"literal\":", node.literal.as_ref());
+        field(&mut out, ",\"attrs\":", node.attrs.as_ref());
+        field(&mut out, ",\"position\":", node.position.as_ref());
+        out.push('}');
+        path.pop();
+    }
+    out
 }
 
 /// Renders markdown straight to HTML inside Rust — design B in tech spec §5.

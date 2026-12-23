@@ -117,6 +117,18 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
     previewPane.innerHTML = joinBlocks(units.map(blockOrText));
   }
 
+  /** The blocks, or the plain source: a note that cannot render must still open. */
+  async function blocksOrSource(source: string, theme: 'light' | 'dark'): Promise<string[]> {
+    try {
+      return await blocksOf(source, theme);
+    } catch (error) {
+      console.warn('OneMark: the note shows as plain text', error);
+      const pre = document.createElement('pre');
+      pre.textContent = source;
+      return [pre.outerHTML];
+    }
+  }
+
   async function blocksOf(source: string, theme: 'light' | 'dark'): Promise<string[]> {
     if (params.renderHtml) return params.renderHtml(source, theme);
     const ast: MarkdownNode = await engine.parse(source, GFM_OPTIONS);
@@ -137,11 +149,11 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
       // A big note shows its start at once; the rest follows.
       const start = params.renderHtml && source.length > threshold ? leadingPart(source) : undefined;
       if (start !== undefined) {
-        const blocks = await blocksOf(start, theme);
+        const blocks = await blocksOrSource(start, theme);
         if (current !== turn) return;
         mount(blocks);
       }
-      const blocks = await blocksOf(source, theme);
+      const blocks = await blocksOrSource(source, theme);
       if (current !== turn) return;
       const scrollTop = previewPane.scrollTop;
       mount(blocks);

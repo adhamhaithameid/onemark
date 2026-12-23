@@ -191,7 +191,7 @@ export async function attempt(what: string, task: () => Promise<unknown>): Promi
     await task();
     return true;
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = (error instanceof Error ? error.message : String(error)).replace(/\.$/, '');
     toast(`${what} ${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`, undefined, 'error');
     return false;
   }

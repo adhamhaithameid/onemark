@@ -183,3 +183,21 @@ describe('the line ends of a file', () => {
     expect(toEditor('a\ufeff')).toBe('a\ufeff');
   });
 });
+
+describe('a note that cannot render', () => {
+  it('opens with its source, and can be edited and saved', async () => {
+    const inner = new MemoryStorage();
+    await inner.createFile('a.md', '# <b>Alpha</b>');
+    const container = document.createElement('div');
+    document.body.replaceChildren(container);
+    const renderHtml = async (): Promise<string[]> => {
+      throw new RangeError('Maximum call stack size exceeded.');
+    };
+    ws = createWorkspace({ engine, container, storage: new AtomicStorageProvider(inner), renderHtml, debounceMs: 0 });
+    await ws.openInTab(ref('a.md'));
+    expect(container.querySelector('.onemark-preview-pane pre')?.textContent).toBe('# <b>Alpha</b>');
+    ws.setDocumentText('fixed');
+    await ws.save();
+    expect(await inner.read(ref('a.md'))).toBe('fixed');
+  });
+});
