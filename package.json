@@ -10,7 +10,8 @@
   "pnpm": {
     "overrides": {
       "katex": "^0.18.2",
-      "source-map-js": ">=1.2.2"
+      "source-map-js": ">=1.2.2",
+      "es-toolkit": ">=1.53.1"
     }
   },
   "scripts": {
@@ -20,9 +21,11 @@
     "spec": "pnpm --filter @onemark/fidelity spec",
     "bench": "pnpm --filter @onemark/bench bench",
     "build:wasm": "./scripts/build-wasm.sh",
-    "determinism": "cargo run -q -p onemark-engine --example dump_corpus -- fidelity/corpus /tmp/native-dump && pnpm exec tsx scripts/corpus-determinism.mjs /tmp/native-dump fidelity/corpus"
+    "determinism": "cargo run -q -p onemark-engine --example dump_corpus -- fidelity/corpus /tmp/native-dump && pnpm exec tsx scripts/corpus-determinism.mjs /tmp/native-dump fidelity/corpus",
+    "tauri": "tauri"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
     "dependency-cruiser": "^18.9.1",
     "tsx": "^4.23.13",
     "type-coverage": "^2.31.3",

@@ -1,58 +1,78 @@
 /**
- * Task 1.7 — hydrate mermaid code blocks with the bundled mermaid.
+ * Diagrams: turns ```mermaid code blocks on the page into SVG.
  *
- * `securityLevel: 'strict'` is NFR-2, not a preference: strict blocks HTML
- * labels, click callbacks and `securityLevel`-gated features in diagrams —
- * a diagram is document content, so it gets document trust and nothing more.
+ * Pele (Obsidian's renderer) draws them. It is synchronous and small. What it
+ * cannot draw goes to mermaid.js, which GitHub uses. Both load on the first
+ * diagram, so a note without one never pays for them.
  *
- * The renderer emits ```mermaid fences as standard
- * `<pre><code class="language-mermaid">` blocks (matching GitHub's static
- * shape; see html.ts); the application calls `hydrateMermaid()` after it
- * mounts the sanitised HTML. Mermaid needs real layout (SVG `getBBox`), so
- * this runs in a browser, never in the render pipeline.
+ * A diagram is document content and gets no trust: Pele escapes its text and
+ * loads no images, mermaid runs in its strict mode, and the SVG of both goes
+ * through DOMPurify before it enters the page.
  */
 
-import mermaid from 'mermaid';
+import createDOMPurify from 'dompurify';
 
-let configured = false;
+type Draw = (source: string, id: string) => Promise<string>;
 
-export function configureMermaid(): void {
-  if (configured) return;
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
-  configured = true;
+const drawWithPele: Draw = async (source, id) => {
+  const { render } = await import('pele');
+  return render(source, { idPrefix: id, images: false }).svg;
+};
+
+let mermaidReady: Promise<typeof import('mermaid')['default']> | undefined;
+const drawWithMermaid: Draw = async (source, id) => {
+  mermaidReady ??= import('mermaid').then(({ default: mermaid }) => {
+    const dark = document.documentElement.dataset['theme'] === 'dark';
+    // SVG text only: the sanitiser below removes HTML labels.
+    mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', htmlLabels: false, theme: dark ? 'dark' : 'default' });
+    return mermaid;
+  });
+  return (await (await mermaidReady).render(id, source)).svg;
+};
+
+/** Unique on the page: two diagrams with one id share arrows and clips. */
+let nextId = 0;
+
+async function draw(source: string): Promise<string> {
+  const id = `onemark-diagram-${nextId++}`;
+  let svg: string;
+  try {
+    svg = await drawWithPele(source, id);
+  } catch {
+    svg = await drawWithMermaid(source, id);
+  }
+  return createDOMPurify(window).sanitize(svg, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    ADD_TAGS: ['style'],
+    FORBID_TAGS: ['foreignObject', 'image', 'script'],
+  });
 }
 
 /**
- * Renders every unrendered `language-mermaid` code block under `root`,
- * replacing its `<pre>` with the SVG. Returns the number of diagrams
- * rendered. A diagram whose syntax mermaid rejects degrades to a visible
- * error box, never a blank hole.
+ * Draws every diagram under `root` and returns how many. A diagram with an
+ * error keeps its source on the page, with the reason above it.
  */
 export async function hydrateMermaid(root: ParentNode = document): Promise<number> {
-  configureMermaid();
-  const nodes = Array.from(
-    root.querySelectorAll<HTMLElement>('pre > code.language-mermaid'),
-  ).filter((code) => !(code.closest('pre') as HTMLElement | null)?.dataset['rendered']);
-  let rendered = 0;
-  for (const [index, code] of nodes.entries()) {
-    const pre = code.closest('pre') as HTMLElement;
+  let drawn = 0;
+  for (const code of root.querySelectorAll<HTMLElement>('pre:not([data-diagram]) > code.language-mermaid')) {
+    const pre = code.parentElement as HTMLElement;
+    pre.dataset['diagram'] = 'drawing'; // a second pass must not start again
     const source = code.textContent ?? '';
     try {
-      const { svg, bindFunctions } = await mermaid.render(`onemark-mermaid-${index}`, source);
+      const svg = await draw(source);
       const holder = document.createElement('div');
       holder.className = 'onemark-mermaid';
-      holder.dataset['rendered'] = 'true';
       holder.innerHTML = svg;
-      bindFunctions?.(holder);
+      holder.querySelector('svg')?.setAttribute('role', 'img');
       pre.replaceWith(holder);
-      rendered += 1;
+      drawn += 1;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const box = document.createElement('pre');
-      box.className = 'onemark-mermaid-error';
-      box.textContent = message;
-      pre.replaceWith(box);
+      pre.dataset['diagram'] = 'error';
+      const reason = document.createElement('p');
+      reason.className = 'onemark-mermaid-error';
+      reason.textContent = `This diagram has an error: ${error instanceof Error ? error.message : String(error)}`;
+      pre.before(reason);
     }
   }
-  return rendered;
+  return drawn;
 }
