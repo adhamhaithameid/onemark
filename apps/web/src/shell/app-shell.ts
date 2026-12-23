@@ -1,0 +1,842 @@
+/**
+ * The app: one interface on every platform (ADR-0036). Three columns on a
+ * wide window (library, notes, note), two on a tablet, one on a phone. A
+ * note has two states: Read, which renders it as GitHub does, and Edit.
+ *
+ * This module owns the state and connects the parts. The parts render what
+ * they get and report what the user did.
+ */
+import type { MarkdownEngine } from '@onemark/engine';
+import type { AtomicStorageProvider, LibraryStore, TreeStorageProvider } from '@onemark/storage';
+
+import { noteEditor } from '../note-editor.js';
+import { isNotePath, type NoteIndex, type NoteOverview, type NoteQuery, type NoteRow } from '../note-index.js';
+import { createNotePreview, resolveRelative, scrollToHeading, toggleTask, type NotePreview } from '../note-preview.js';
+import { createWorkspace, type DocumentView, type SaveState, type SessionTab, type Workspace } from '../workspace.js';
+import { el, iconButton, segmented, setLabel } from './dom.js';
+import { icon } from './icons.js';
+import { createInfoPanel } from './info-panel.js';
+import { createNavigation, sameScope, scopeTitle, type Scope } from './navigation.js';
+import { createNoteList } from './note-list.js';
+import { attempt, confirmDialog, openMenu, promptDialog, toast, type MenuItem } from './overlays.js';
+import { noteEntry, openPalette, type PaletteEntry } from './palette.js';
+import { openSettingsPanel } from './settings-panel.js';
+import { loadSettings, saveSettings, type KV, type Settings } from './settings.js';
+import { MENU_COMMANDS, acceleratorFor, detectPlatform } from './shortcuts.js';
+import { wireSwipeDrawer } from './touch.js';
+
+/** One open library and everything the platform knows about it. */
+export interface Library {
+  /** Separates the pins and the session of this library from others. */
+  id: string;
+  name: string;
+  tree: TreeStorageProvider;
+  /** The same files with atomic saves. */
+  storage: AtomicStorageProvider;
+  index: NoteIndex;
+  markers: LibraryStore;
+  /** A URL for an image of the library. */
+  image(path: string): Promise<string | null>;
+  saveImage(path: string, bytes: Uint8Array): Promise<void>;
+  /** Reports changes that other programs make. */
+  watch?(onChange: () => void): Promise<() => void>;
+  /** Set when this window shows one file from outside the library. */
+  singleFile?: string;
+  /** A warning about this storage, shown above the notes. */
+  notice?: string;
+}
+
+export interface AppShellOptions {
+  library: Library;
+  kv: KV;
+  engine: MarkdownEngine;
+  renderHtml: (source: string, theme: 'light' | 'dark') => Promise<string[]>;
+  /** What the library menu offers on this platform. */
+  libraryMenu(): MenuItem[];
+}
+
+export interface AppShell {
+  workspace: Workspace;
+  run(command: string): boolean;
+  openNote(path: string): Promise<void>;
+  importFiles(files: Iterable<File>): Promise<void>;
+  importText(text: string): Promise<void>;
+  onSystemTheme(): void;
+  destroy(): Promise<void>;
+}
+
+const SAVE_TEXT: Record<SaveState, string> = {
+  idle: '',
+  pending: 'Edited',
+  saving: 'Saving…',
+  saved: 'Saved',
+  failed: 'Not saved',
+};
+const UNTITLED = /^Untitled( \d+)?\.md$/;
+const EMPTY_OVERVIEW: NoteOverview = { notes: 0, untagged: 0, openTasks: 0, tags: [] };
+
+const baseName = (path: string): string => path.split('/').pop() as string;
+const folderOf = (path: string): string => path.split('/').slice(0, -1).join('/');
+const inFolder = (folder: string, name: string): string => (folder === '' ? name : `${folder}/${name}`);
+const refOf = (path: string) => ({ id: path, name: baseName(path), path, size: 0, modifiedAt: 0 });
+
+export function createAppShell(root: HTMLElement, options: AppShellOptions): AppShell {
+  const { library, kv, engine } = options;
+  const { tree, storage, index, markers } = library;
+  const single = library.singleFile !== undefined;
+  const platform = detectPlatform();
+
+  let settings = loadSettings(kv);
+  let scope: Scope = { kind: 'all' };
+  let overview = EMPTY_OVERVIEW;
+  let folders: string[] = [];
+  let pinned: ReadonlySet<string> = new Set();
+  /** The tab of the last plain click: the next click replaces it. */
+  let passing: string | undefined;
+  let destroyed = false;
+  let stopWatch: (() => void) | undefined;
+
+  // ── Note header ─────────────────────────────────────────────────────────
+  const place = el('span', 'om-place');
+  place.dir = 'auto';
+  const saveState = el('span', 'om-save-state');
+  const announcer = el('span', 'om-visually-hidden');
+  announcer.setAttribute('role', 'alert');
+  const readEdit = segmented<'read' | 'edit'>(
+    'Read or edit',
+    [
+      { value: 'read', label: 'Read' },
+      { value: 'edit', label: 'Edit' },
+    ],
+    (value) => setEditing(value === 'edit'),
+  );
+  const editor = segmented<Settings['editor']>(
+    'Editor',
+    [
+      { value: 'live', label: 'Live' },
+      { value: 'source', label: 'Source' },
+      { value: 'split', label: 'Split' },
+    ],
+    (value) => setEditor(value),
+  );
+  editor.el.classList.add('om-editor-switch');
+  const pinButton = iconButton('pin', 'Pin note', () => void togglePin(currentPath()));
+  pinButton.classList.add('om-pin-button');
+  const infoButton = iconButton('info', 'About this note', () => change({ info: !settings.info }));
+  const moreButton = iconButton('more', 'More actions', () => openMenu(moreButton, noteMenu()));
+  const backButton = iconButton('back', 'Back to notes', () => void leaveNote());
+  backButton.classList.add('om-back');
+  const columnsButton = iconButton('sidebar', 'Hide the library', () => change({ sidebar: !settings.sidebar }));
+  columnsButton.classList.add('om-columns-button');
+  const header = el(
+    'header',
+    'om-note-head',
+    backButton,
+    columnsButton,
+    place,
+    saveState,
+    announcer,
+    el('span', 'om-spacer'),
+    editor.el,
+    readEdit.el,
+    ...(single ? [] : [pinButton]),
+    infoButton,
+    moreButton,
+  );
+
+  // ── Columns ─────────────────────────────────────────────────────────────
+  const navigation = createNavigation({
+    onSelect: (next) => select(next),
+    onFolderMenu: (path, x, y) => openMenu({ x, y }, folderMenu(path)),
+    onNewFolder: () => void newFolder(''),
+    onDropNote: (path, folder) => void moveNote(path, folder),
+  });
+  const libraryButton = el('button', 'om-library-button', el('span', '', library.name), icon('down'));
+  libraryButton.type = 'button';
+  libraryButton.title = 'Change library';
+  libraryButton.addEventListener('click', () => openMenu(libraryButton, options.libraryMenu()));
+  const settingsButton = el('button', 'om-nav-row', icon('settings'), el('span', 'om-nav-label', 'Settings'));
+  settingsButton.type = 'button';
+  settingsButton.addEventListener('click', () => run('settings'));
+  const navColumn = el('aside', 'om-nav', el('header', 'om-nav-top', libraryButton), navigation.el, el('footer', '', settingsButton));
+
+  const list = createNoteList({
+    onOpen: (path) => void openNote(path),
+    onMenu: (note, x, y) => openMenu({ x, y }, listMenu(note)),
+    onSearch: () => void renderList(),
+    onNew: () => void newNote(),
+    onSort: (button) =>
+      openMenu(button, [
+        { label: 'Newest first', checked: settings.sort === 'modified', run: () => change({ sort: 'modified' }) },
+        { label: 'By title', checked: settings.sort === 'title', run: () => change({ sort: 'title' }) },
+      ]),
+    onShowNavigation: () => toggleDrawer(),
+  });
+  if (library.notice) {
+    const notice = el('p', 'om-notice', library.notice);
+    notice.setAttribute('role', 'status');
+    list.el.insertBefore(notice, list.el.querySelector('.om-list-scroll'));
+  }
+
+  const surface = el('div', 'om-surface');
+  const startNew = el('button', 'om-button om-button--primary', 'New note');
+  startNew.type = 'button';
+  startNew.addEventListener('click', () => void newNote());
+  const nothing = el(
+    'div',
+    'om-nothing',
+    el('h2', '', 'No note open'),
+    el('p', '', 'Choose a note from the list, drop a Markdown file here, or start a new one.'),
+    startNew,
+  );
+  const info = createInfoPanel({
+    engine,
+    onOpen: (path) => void openNote(path),
+    onHeading: (position, line) => {
+      const tab = activeTab();
+      if (tab && workspace.view() !== 'read') workspace.scrollToLine(tab.id, line);
+      workspace.previewHeadingElements()[position]?.scrollIntoView({ block: 'start' });
+    },
+  });
+  const note = el('main', 'om-note', header, el('div', 'om-note-body', surface, nothing, info.el));
+  const scrim = el('div', 'om-scrim');
+  scrim.addEventListener('click', () => toggleDrawer(false));
+  root.replaceChildren(...(single ? [] : [navColumn, list.el]), note, scrim);
+  root.classList.add('om-app');
+  root.dataset['single'] = String(single);
+  showColumn(single ? 'note' : 'list');
+
+  // ── Workspace ───────────────────────────────────────────────────────────
+  let preview: NotePreview | undefined;
+  const workspace = createWorkspace({
+    engine,
+    container: surface,
+    storage,
+    renderHtml: options.renderHtml,
+    defaultView: 'read',
+    formatting: true,
+    editing: true,
+    autosave: {},
+    confirm: (message, action) => confirmDialog({ title: message, action }),
+    onNewTab: () => void newNote(),
+    onRendered: (part) => preview?.enhance(part),
+    extensions: noteEditor({
+      notes: (text) => index.query({ text, limit: 20 }),
+      tags: async () => overview.tags.map((t) => t.tag),
+      follow: (target, heading) => void follow(target, heading),
+      openTag: (tag) => openTag(tag),
+    }),
+    assets: {
+      // `name` is `assets/<file>`, next to the note as GitHub expects.
+      async put(name, data) {
+        await library.saveImage(inFolder(folderOf(currentPath() ?? ''), name), data);
+        return name;
+      },
+    },
+  });
+  const pane = surface.querySelector<HTMLElement>('.onemark-preview-pane') as HTMLElement;
+  preview = createNotePreview(pane, {
+    currentPath: () => currentPath() ?? '',
+    resolve: (target, from) => index.resolve(target, from),
+    image: (path) => library.image(path),
+    openNote: (path, heading) => void openNote(path, heading === undefined ? {} : { heading }),
+    createNote: (name) => void createLinked(name),
+    openTag: (tag) => openTag(tag),
+  });
+  pane.addEventListener('change', (e) => {
+    const boxes = [...pane.querySelectorAll('input[type="checkbox"]')];
+    const position = boxes.indexOf(e.target as Element);
+    if (position < 0) return;
+    void toggleTask(engine, workspace.editor().state.doc.toString(), position).then((text) => {
+      if (text !== null) workspace.setDocumentText(text);
+    });
+  });
+
+  const activeTab = () => workspace.tabs().find((tab) => tab.active);
+  const currentPath = (): string | undefined => workspace.currentRef()?.path;
+
+  // ── Views ───────────────────────────────────────────────────────────────
+  function setView(view: DocumentView): void {
+    workspace.setView(view);
+    renderHeader();
+    if (view !== 'read') workspace.editor().focus();
+  }
+  function setEditing(on: boolean): void {
+    if (!on) void settle(currentPath());
+    setView(on ? settings.editor : 'read');
+  }
+  function setEditor(value: Settings['editor']): void {
+    change({ editor: value });
+    if (workspace.view() !== 'read') setView(value);
+  }
+
+  function change(patch: Partial<Settings>): void {
+    settings = saveSettings(kv, patch);
+    applySettings();
+    if ('sort' in patch) void renderList();
+    if ('info' in patch) void renderInfo();
+  }
+  function applySettings(): void {
+    root.dataset['font'] = settings.font;
+    root.dataset['width'] = settings.width;
+    root.dataset['sidebar'] = String(settings.sidebar);
+    root.dataset['info'] = String(settings.info);
+    setLabel(columnsButton, settings.sidebar ? 'Hide the library' : 'Show the library');
+    infoButton.setAttribute('aria-pressed', String(settings.info));
+    workspace.setSpellcheck(settings.spellcheck);
+    workspace.setLiveScope(settings.liveStyle);
+    workspace.setTheme(settings.theme);
+  }
+
+  function showColumn(column: 'list' | 'note'): void {
+    root.dataset['column'] = column;
+  }
+  function toggleDrawer(open = root.dataset['drawer'] !== 'open'): void {
+    root.dataset['drawer'] = open ? 'open' : 'closed';
+    if (open) navigation.el.querySelector<HTMLElement>('[aria-current]')?.focus({ preventScroll: true });
+  }
+  async function leaveNote(): Promise<void> {
+    showColumn('list');
+    await settle(currentPath());
+  }
+
+  // ── Rendering ───────────────────────────────────────────────────────────
+  let headerKey = '';
+  function renderHeader(): void {
+    const tab = activeTab();
+    const path = currentPath();
+    const view = workspace.view();
+    const key = JSON.stringify([path, tab?.saveState, tab?.dirty, view, settings.editor, path && pinned.has(path)]);
+    if (key === headerKey) return; // runs on every keystroke
+    headerKey = key;
+    root.dataset['empty'] = String(path === undefined);
+    root.dataset['view'] = view;
+    const folder = path === undefined ? '' : folderOf(path).split('/').join(' / ');
+    place.textContent = path === undefined ? '' : `${folder && `${folder} / `}${baseName(path)}`;
+    place.title = place.textContent;
+    const state = tab?.saveState ?? 'idle';
+    saveState.textContent = SAVE_TEXT[state];
+    saveState.dataset['state'] = state;
+    announcer.textContent = state === 'failed' ? 'This note could not be saved. Your text is still here.' : '';
+    readEdit.set(view === 'read' ? 'read' : 'edit');
+    editor.set(settings.editor);
+    const isPinned = path !== undefined && pinned.has(path);
+    pinButton.setAttribute('aria-pressed', String(isPinned));
+    setLabel(pinButton, isPinned ? 'Unpin note' : 'Pin note');
+    document.title = path === undefined ? 'OneMark' : baseName(path);
+    list.setCurrent(path);
+  }
+
+  function queryOf(): NoteQuery {
+    const base: NoteQuery = { text: list.search(), byTitle: settings.sort === 'title' };
+    switch (scope.kind) {
+      case 'today': return { ...base, since: new Date().setHours(0, 0, 0, 0) };
+      case 'tasks': return { ...base, openTasks: true };
+      case 'untagged': return { ...base, untagged: true };
+      case 'tag': return { ...base, tag: scope.value };
+      case 'folder': return { ...base, folder: scope.value };
+      default: return base;
+    }
+  }
+
+  let listTurn = 0;
+  async function renderList(): Promise<void> {
+    if (single) return;
+    const turn = ++listTurn;
+    const rows = await index.query(queryOf());
+    if (turn !== listTurn || destroyed) return;
+    const searching = list.search().trim() !== '';
+    const ordered = searching ? rows : [...rows.filter((r) => pinned.has(r.path)), ...rows.filter((r) => !pinned.has(r.path))];
+    list.render({
+      title: scopeTitle(scope),
+      rows: ordered,
+      pinned,
+      current: currentPath(),
+      empty: searching
+        ? 'No notes match your search.'
+        : scope.kind === 'all'
+          ? 'No notes yet. Start one, or drop Markdown files here.'
+          : 'No notes here.',
+    });
+  }
+  const renderNavigation = (): void => navigation.render({ overview, folders, scope });
+
+  async function renderInfo(): Promise<void> {
+    const path = currentPath();
+    if (!settings.info || path === undefined) return;
+    await info.render(workspace.editor().state.doc.toString(), await index.backlinks(path));
+  }
+
+  function select(next: Scope): void {
+    if (!sameScope(scope, next)) list.setSearch('');
+    scope = next;
+    toggleDrawer(false);
+    showColumn('list');
+    renderNavigation();
+    void renderList();
+  }
+  const openTag = (tag: string): void => select({ kind: 'tag', value: tag });
+
+  /** Reads the library again: after a change here or by another program. */
+  async function refresh(): Promise<void> {
+    if (single) return;
+    await index.refresh();
+    const [nextOverview, entries, pins] = await Promise.all([
+      index.overview(),
+      tree.listTree(),
+      markers.listPinned(library.id).catch(() => []),
+    ]);
+    if (destroyed) return;
+    overview = nextOverview;
+    folders = entries.filter((e) => e.kind === 'folder' && !e.path.split('/').includes('assets')).map((e) => e.path);
+    pinned = new Set(pins.map((entry) => entry.path));
+    // The scope can vanish: its last note lost the tag, or the folder moved.
+    const gone =
+      (scope.kind === 'folder' && !folders.includes(scope.value)) ||
+      (scope.kind === 'tag' && !overview.tags.some((t) => 'value' in scope && t.tag === scope.value));
+    if (gone) scope = { kind: 'all' };
+    renderNavigation();
+    renderHeader();
+    await renderList();
+    await renderInfo();
+  }
+
+  // ── Notes ───────────────────────────────────────────────────────────────
+  async function openNote(path: string, how: { heading?: string; edit?: boolean; keep?: boolean } = {}): Promise<void> {
+    const before = activeTab();
+    const leaving = currentPath();
+    await attempt('This note did not open.', async () => {
+      const opened = await workspace.openInTab(refOf(path));
+      // A plain click shows the note in place of the last one. A note that
+      // was edited, or that was opened to keep, stays in its own tab.
+      if (before && before.id === passing && before.id !== opened.id && !before.dirty && !how.keep) {
+        await workspace.closeTab(before.id);
+      }
+      if (before?.id !== opened.id || leaving === undefined) passing = how.keep || how.edit ? undefined : opened.id;
+      if (how.edit) setView(settings.editor);
+      renderHeader();
+      showColumn('note');
+      if (how.heading !== undefined) scrollToHeading(pane, how.heading);
+      if (leaving !== path) await settle(leaving);
+      await markers.markOpened(library.id, path).catch(() => undefined);
+      await renderInfo();
+    });
+  }
+
+  async function follow(target: string, heading?: string): Promise<void> {
+    const path = await index.resolve(target, currentPath() ?? '');
+    if (path === null) await createLinked(target);
+    else await openNote(path, heading === undefined ? {} : { heading });
+  }
+
+  /** The first free name: `Note.md`, `Note 2.md`, … */
+  async function freePath(folder: string, name: string): Promise<string> {
+    const taken = new Set((await tree.listTree()).map((e) => e.path.toLowerCase()));
+    const stem = name.replace(/\.(md|markdown)$/i, '');
+    for (let n = 1; ; n++) {
+      const path = inFolder(folder, `${stem}${n === 1 ? '' : ` ${n}`}.md`);
+      if (!taken.has(path.toLowerCase())) return path;
+    }
+  }
+
+  async function createNote(folder: string, name: string, content: string): Promise<string | undefined> {
+    let path: string | undefined;
+    await attempt('The note was not created.', async () => {
+      const free = await freePath(folder, name);
+      await tree.createFile(free, content);
+      path = free;
+      await openNote(free, { edit: true });
+      await refresh();
+    });
+    return path;
+  }
+
+  async function newNote(folder = scope.kind === 'folder' ? scope.value : ''): Promise<void> {
+    // In a tag, a new note starts with it: else it would not be in the list.
+    const tag = scope.kind === 'tag' ? `\n\n#${scope.value}${scope.value.includes(' ') ? '#' : ''}\n` : '';
+    await createNote(folder, 'Untitled.md', `# ${tag}`);
+    const tab = activeTab();
+    if (tab) workspace.placeCursor(tab.id, 2);
+  }
+
+  async function createLinked(target: string): Promise<void> {
+    const relative = target.includes('/') ? resolveRelative('', target) : target;
+    if (relative === null) return;
+    const folder = target.includes('/') ? folderOf(relative) : folderOf(currentPath() ?? '');
+    const title = baseName(relative).replace(/\.(md|markdown)$/i, '');
+    await attempt('The note was not created.', async () => {
+      if (folder !== '') await tree.createFolder(folder);
+    });
+    await createNote(folder, title, `# ${title}\n\n`);
+  }
+
+  /** Runs when the user leaves a note: names it after its title. */
+  async function settle(path: string | undefined): Promise<void> {
+    if (path === undefined || !UNTITLED.test(baseName(path))) return;
+    await workspace.flushSaves();
+    const text = await tree.read(refOf(path)).catch(() => undefined);
+    if (text === undefined) return;
+    if (/^[#\s]*$/.test(text)) {
+      // Nothing was written: leave no empty file behind.
+      if (path === currentPath()) return;
+      workspace.closePath(path);
+      await tree.deleteToTrash(path).catch(() => undefined);
+      await refresh();
+      return;
+    }
+    const first = text.split('\n').find((line) => line.trim() !== '') ?? '';
+    const name = first
+      .replace(/^#+\s*/, '')
+      .replace(/[\\/:*?"<>|#^[\]`]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/^[.\s]+|[.\s]+$/g, '')
+      .slice(0, 80)
+      .trim();
+    if (name !== '') await rename(path, baseName(await freePath(folderOf(path), name)));
+  }
+
+  async function rename(path: string, newName: string): Promise<void> {
+    await attempt('The name did not change.', async () => {
+      // A waiting save would write the old name again.
+      await workspace.flushSaves();
+      const { path: next } = await tree.renamePath(path, newName);
+      workspace.relocate(path, next);
+      await markers.renamePath(library.id, path, newName).catch(() => undefined);
+      if (scope.kind === 'folder' && scope.value === path) scope = { kind: 'folder', value: next };
+      await refresh();
+    });
+  }
+  async function askRename(path: string): Promise<void> {
+    const name = await promptDialog({ title: 'Rename', label: 'New name', value: baseName(path), action: 'Rename' });
+    if (name === null || name === baseName(path)) return;
+    await rename(path, isNotePath(path) && !isNotePath(name) ? `${name}.md` : name);
+  }
+
+  async function moveNote(path: string, folder: string): Promise<void> {
+    if (folderOf(path) === folder) return;
+    await attempt('The note did not move.', async () => {
+      await workspace.flushSaves();
+      const { path: next } = await tree.movePath(path, folder);
+      workspace.relocate(path, next);
+      await markers.movePath(library.id, path, folder).catch(() => undefined);
+      await refresh();
+      toast(`Moved to ${folder === '' ? library.name : folder}`, { label: 'Undo', run: () => void moveNote(next, folderOf(path)) });
+    });
+  }
+  function askMove(path: string): void {
+    openPalette('Move to folder', async (text) =>
+      ['', ...folders]
+        .filter((folder) => folder !== folderOf(path) && folder.toLowerCase().includes(text.toLowerCase()))
+        .map((folder) => ({ label: folder === '' ? library.name : folder, run: () => void moveNote(path, folder) })),
+    );
+  }
+
+  async function removeNote(path: string): Promise<void> {
+    await attempt('The note was not deleted.', async () => {
+      await workspace.flushSaves();
+      const content = await tree.read(refOf(path));
+      await tree.deleteToTrash(path);
+      workspace.closePath(path);
+      if (currentPath() === undefined) showColumn('list');
+      await markers.deletePath(library.id, path).catch(() => undefined);
+      await refresh();
+      toast(`Deleted ${baseName(path)}`, {
+        label: 'Undo',
+        run: () =>
+          void attempt('The note did not come back.', async () => {
+            if (folderOf(path) !== '') await tree.createFolder(folderOf(path));
+            await tree.createFile(path, content);
+            await refresh();
+            await openNote(path);
+          }),
+      });
+    });
+  }
+
+  async function togglePin(path: string | undefined): Promise<void> {
+    if (path === undefined) return;
+    await attempt('The pin did not change.', async () => {
+      await (pinned.has(path) ? markers.unpin(library.id, path) : markers.pin(library.id, path));
+      pinned = new Set((await markers.listPinned(library.id)).map((entry) => entry.path));
+      renderHeader();
+      await renderList();
+    });
+  }
+
+  async function newFolder(parent: string): Promise<void> {
+    const name = await promptDialog({ title: 'New folder', label: 'Folder name', action: 'Create' });
+    if (name === null) return;
+    await attempt('The folder was not created.', async () => {
+      const { path } = await tree.createFolder(inFolder(parent, name));
+      await refresh();
+      select({ kind: 'folder', value: path });
+    });
+  }
+  async function removeFolder(path: string): Promise<void> {
+    const { length } = await index.query({ folder: path });
+    const where = tree.capabilities.canTrash ? 'The folder goes to the trash.' : 'You cannot undo this.';
+    const sure = await confirmDialog({
+      title: `Delete the folder ${baseName(path)}?`,
+      detail: `${length === 1 ? 'It holds 1 note.' : `It holds ${length} notes.`} ${where}`,
+      action: 'Delete folder',
+      danger: true,
+    });
+    if (!sure) return;
+    await attempt('The folder was not deleted.', async () => {
+      await workspace.flushSaves();
+      await tree.deleteToTrash(path);
+      workspace.closePath(path);
+      await markers.deletePath(library.id, path).catch(() => undefined);
+      await refresh();
+    });
+  }
+
+  // ── Menus ───────────────────────────────────────────────────────────────
+  const copy = (text: string, said: string): void =>
+    void navigator.clipboard.writeText(text).then(() => toast(said), () => toast('Copy is not allowed here.', undefined, 'error'));
+
+  function fileItems(path: string): Array<MenuItem | '-'> {
+    if (single) return [];
+    return [
+      { label: 'Rename…', icon: 'compose', run: () => void askRename(path) },
+      { label: 'Move to…', icon: 'folder', run: () => askMove(path) },
+      {
+        label: 'Duplicate',
+        icon: 'note',
+        run: () =>
+          void attempt('The note was not copied.', async () => {
+            const { path: twin } = await tree.duplicatePath(path);
+            await refresh();
+            await openNote(twin);
+          }),
+      },
+      { label: 'Copy link to note', icon: 'link', run: () => copy(`[[${baseName(path).replace(/\.md$/i, '')}]]`, 'Link copied') },
+      '-',
+      { label: 'Delete', icon: 'trash', danger: true, run: () => void removeNote(path) },
+    ];
+  }
+  function listMenu(row: NoteRow): Array<MenuItem | '-'> {
+    return [
+      { label: 'Open in new tab', icon: 'plus', run: () => void openNote(row.path, { keep: true }) },
+      { label: pinned.has(row.path) ? 'Unpin' : 'Pin', icon: 'pin', run: () => void togglePin(row.path) },
+      ...fileItems(row.path),
+    ];
+  }
+  function folderMenu(path: string): Array<MenuItem | '-'> {
+    return [
+      { label: 'New note here', icon: 'compose', run: () => void newNote(path) },
+      { label: 'New folder…', icon: 'folder', run: () => void newFolder(path) },
+      { label: 'Rename…', icon: 'note', run: () => void askRename(path) },
+      '-',
+      { label: 'Delete…', icon: 'trash', danger: true, run: () => void removeFolder(path) },
+    ];
+  }
+  function noteMenu(): Array<MenuItem | '-'> {
+    const path = currentPath();
+    if (path === undefined) return [{ label: 'New note', icon: 'compose', run: () => void newNote() }];
+    const kinds = ['live', 'source', 'split'] as const;
+    return [
+      ...kinds.map((kind) => ({
+        label: `${kind.charAt(0).toUpperCase()}${kind.slice(1)} editor`,
+        checked: settings.editor === kind,
+        run: () => {
+          change({ editor: kind });
+          setView(kind);
+        },
+      })),
+      '-',
+      { label: 'Copy Markdown', icon: 'code', run: () => copy(workspace.editor().state.doc.toString(), 'Markdown copied') },
+      { label: 'Export as HTML', icon: 'note', run: () => void exportHtml(path) },
+      { label: 'Print or save as PDF', icon: 'note', run: () => printNote() },
+      ...(single ? [] : (['-'] as const)),
+      ...fileItems(path),
+    ];
+  }
+
+  async function exportHtml(path: string): Promise<void> {
+    if (workspace.view() !== 'read' && workspace.view() !== 'split') setView('read');
+    const link = el('a');
+    link.href = URL.createObjectURL(new Blob([await workspace.exportHtml()], { type: 'text/html' }));
+    link.download = baseName(path).replace(/\.(md|markdown)$/i, '.html');
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+  function printNote(): void {
+    setView('read');
+    workspace.print();
+  }
+
+  // ── Commands ────────────────────────────────────────────────────────────
+  const quickOpen = (): void =>
+    openPalette('Open a note', async (text) =>
+      (await index.query({ text, limit: 40 })).map((row) => noteEntry(row, (path) => void openNote(path))),
+    );
+  function commandEntries(): PaletteEntry[] {
+    const commands = MENU_COMMANDS.filter(({ id }) => id !== 'commands' && (id !== 'open-folder' || canOpenFolder())).map(
+      ({ id, label }) => ({ label, detail: acceleratorFor(id, platform), run: () => void run(id) }),
+    );
+    const actions = noteMenu().filter((item): item is MenuItem => item !== '-');
+    return [...commands, ...actions.map((item) => ({ label: item.label, run: item.run }))];
+  }
+  const canOpenFolder = (): boolean => options.libraryMenu().some((item) => item.label === 'Open folder…');
+
+  /** Runs a command of the menu, a shortcut or the palette. */
+  function run(command: string): boolean {
+    switch (command) {
+      case 'new-tab': void newNote(); return true;
+      case 'open-folder': options.libraryMenu().find((item) => item.label === 'Open folder…')?.run(); return true;
+      case 'save': void attempt('The note was not saved.', () => workspace.save()); return true;
+      case 'quick-open': quickOpen(); return true;
+      case 'commands':
+        openPalette('Run a command', async (text) =>
+          commandEntries().filter((entry) => entry.label.toLowerCase().includes(text.toLowerCase())),
+        );
+        return true;
+      case 'toggle-edit': if (currentPath() !== undefined) setEditing(workspace.view() === 'read'); return true;
+      case 'toggle-sidebar': change({ sidebar: !settings.sidebar }); return true;
+      case 'search':
+        if (!settings.sidebar) change({ sidebar: true });
+        showColumn('list');
+        list.focusSearch();
+        return true;
+      case 'toggle-theme': {
+        const order = ['system', 'light', 'dark'] as const;
+        const theme = order[(order.indexOf(settings.theme) + 1) % order.length] as Settings['theme'];
+        change({ theme });
+        toast(`Theme: ${theme}`);
+        return true;
+      }
+      case 'settings': openSettingsPanel(settings, change); return true;
+      case 'bold': case 'italic': case 'code': case 'heading': case 'list': case 'quote':
+        if (currentPath() === undefined || workspace.view() === 'read') return false;
+        workspace.insertGfm(command);
+        return true;
+      default: return false;
+    }
+  }
+
+  // ── Imports ─────────────────────────────────────────────────────────────
+  async function importFiles(files: Iterable<File>): Promise<void> {
+    const folder = scope.kind === 'folder' ? scope.value : '';
+    let lastPath: string | undefined;
+    await attempt('The import stopped.', async () => {
+      for (const file of files) {
+        if (!isNotePath(file.name) && !file.name.toLowerCase().endsWith('.txt')) continue;
+        lastPath = await freePath(folder, file.name.replace(/\.txt$/i, '.md'));
+        await tree.createFile(lastPath, await file.text());
+      }
+      await refresh();
+    });
+    if (lastPath === undefined) toast('Drop Markdown or text files to add them.');
+    else await openNote(lastPath);
+  }
+
+  // ── Session ─────────────────────────────────────────────────────────────
+  const sessionKey = `onemark.session.${library.id}`;
+  let savedSession = '';
+  function saveSession(): void {
+    if (single || !restored) return;
+    const value = JSON.stringify({ tabs: workspace.exportSession(), active: currentPath() ?? null });
+    if (value !== savedSession) kv.setItem(sessionKey, value);
+    savedSession = value;
+  }
+  let restored = false;
+  async function restoreSession(): Promise<void> {
+    try {
+      const saved = JSON.parse(kv.getItem(sessionKey) ?? 'null') as { tabs?: SessionTab[]; active?: string } | null;
+      if (Array.isArray(saved?.tabs)) await workspace.restoreSession(saved.tabs);
+      const active = workspace.tabs().find((tab) => tab.refId !== undefined && tab.refId === saved?.active);
+      if (active) workspace.activateTab(active.id);
+    } catch {
+      // a broken session costs the open tabs, never the start
+    }
+    restored = true;
+  }
+
+  // ── Events ──────────────────────────────────────────────────────────────
+  let lastSave: SaveState = 'idle';
+  let infoTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopTabs = workspace.onTabsChanged(() => {
+    const tab = activeTab();
+    if (tab?.dirty && tab.id === passing) passing = undefined;
+    root.dataset['tabs'] = String(workspace.tabs().length);
+    renderHeader();
+    saveSession();
+    const state = tab?.saveState ?? 'idle';
+    if (state === 'saved' && lastSave !== 'saved') void refresh();
+    lastSave = state;
+    clearTimeout(infoTimer);
+    infoTimer = setTimeout(() => void renderInfo(), 300);
+  });
+
+  const onDiskChange = (): void => {
+    void workspace.syncWithDisk((title) =>
+      confirmDialog({
+        title: `${title} changed on disk`,
+        detail: 'You also have changes here that are not saved. Which version do you want?',
+        action: 'Keep mine',
+      }),
+    );
+    void refresh();
+  };
+  const onVisibility = (): void => {
+    if (document.visibilityState === 'hidden') void workspace.flushSaves();
+    // Without a watcher, coming back is the moment to look for changes.
+    else if (!library.watch) onDiskChange();
+  };
+  const onPageHide = (): void => void workspace.flushSaves();
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pagehide', onPageHide);
+  const stopSwipe = wireSwipeDrawer(root, () => root.dataset['drawer'] === 'open', (action) => {
+    if (root.dataset['column'] === 'list') toggleDrawer(action === 'open-drawer');
+    else if (action === 'open-drawer') void leaveNote();
+  });
+  const onEscape = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape' && root.dataset['drawer'] === 'open') toggleDrawer(false);
+  };
+  document.addEventListener('keydown', onEscape);
+
+  applySettings();
+  renderHeader();
+  renderNavigation();
+  void (async () => {
+    if (library.singleFile !== undefined) {
+      await openNote(library.singleFile);
+      return;
+    }
+    await Promise.all([refresh(), restoreSession()]);
+    renderHeader();
+    void renderList();
+    stopWatch = await library.watch?.(onDiskChange).catch((error: unknown) => {
+      console.warn('OneMark: changes by other programs will not show', error);
+      return undefined;
+    });
+    if (destroyed) stopWatch?.();
+  })();
+
+  return {
+    workspace,
+    run,
+    openNote: (path) => openNote(path),
+    importFiles,
+    async importText(text) {
+      await createNote(scope.kind === 'folder' ? scope.value : '', 'Untitled.md', text);
+      await settle(currentPath());
+    },
+    onSystemTheme: () => workspace.setTheme(settings.theme),
+    async destroy() {
+      await workspace.flushSaves();
+      destroyed = true;
+      stopWatch?.();
+      stopTabs();
+      stopSwipe();
+      clearTimeout(infoTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('keydown', onEscape);
+      preview?.destroy();
+      workspace.destroy();
+      root.replaceChildren();
+    },
+  };
+}

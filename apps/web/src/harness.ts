@@ -1,7 +1,6 @@
 /**
  * The headless kill -9 harness's in-app side (onemark-76u.5.2): the config
- * reader, the boot marker, the picker override, and the two-phase
- * scenario the shell drives. Everything here runs only when the
+ * reader, the boot marker, and the two-phase scenario the shell drives. Everything here runs only when the
  * ONEMARK_E2E_* environment variables are set; the entry point keeps the
  * two call sites.
  *
@@ -35,16 +34,6 @@ export async function readHarnessOrError(insideShell: boolean): Promise<HarnessL
   } catch (error) {
     return { config: null, error: String(error) };
   }
-}
-
-/** The picker the desktop bridge uses: the harness folder wins when set. */
-export async function pickFolderWithHarnessOverride(
-  invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>,
-  openDialog: () => Promise<string | null>,
-): Promise<string | null> {
-  const harness = (await invoke('e2e_harness_config', {}).catch(() => null)) as HarnessConfig | null;
-  if (typeof harness?.folder === 'string' && harness.folder !== '') return harness.folder;
-  return openDialog();
 }
 
 /** What the scenario needs from the app (tests drive fakes). */
@@ -117,40 +106,21 @@ export async function runKill9Scenario(
   }
 }
 
-/**
- * The entry point's boot-phase hook (onemark-76u.5.2): opens the harness
- * folder before the mode settles, drives the scenario, and keeps the
- * diagnostic marker for a dev shell without the variables.
- */
+/** Runs the scenario when the harness asked for one (onemark-76u.5.2). */
 export async function runHarnessBootPhase(options: {
-  harness: HarnessConfig | null;
-  load: HarnessLoad;
-  insideShell: boolean;
-  isDev: boolean;
+  harness: HarnessConfig;
   workspace: HarnessScenarioDependencies['workspace'];
   storage: HarnessScenarioDependencies['storage'];
-  openFolder(): Promise<void>;
   /** Injectable for tests; the real writer goes to app data. */
   writeMarker?(state: Record<string, unknown>): Promise<void>;
-  /** Injectable for tests; the real wait is a 2.5 s timer. */
+  /** Injectable for tests; the real wait is a timer. */
   sleep?(ms: number): Promise<void>;
 }): Promise<void> {
-  const { harness, load, insideShell, isDev } = options;
-  // The harness folder opens before the mode settles, so the Notes tree
-  // mounts with it (the picker override answers the environment folder).
-  const writeMarker = options.writeMarker ?? writeHarnessMarker;
-  if (harness?.folder && insideShell) await options.openFolder();
-  if (!harness?.file || !insideShell) {
-    if (isDev && insideShell) {
-      // Diagnostic only: a dev shell without the harness variables.
-      await writeMarker({ ...load });
-    }
-    return;
-  }
-  await runKill9Scenario(harness, {
+  if (!options.harness.file) return;
+  await runKill9Scenario(options.harness, {
     workspace: options.workspace,
     storage: options.storage,
-    writeMarker,
+    writeMarker: options.writeMarker ?? writeHarnessMarker,
     sleep: options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
   });
 }

@@ -11,7 +11,7 @@
  */
 
 import { shellInvoke } from './shell-invoke.js';
-import type { KV } from './shell/mode.js';
+import type { KV } from './shell/settings.js';
 
 const KV_FILE = 'kv.json';
 
@@ -24,9 +24,13 @@ export async function appDataKV(): Promise<KV> {
   } catch {
     // corrupt or missing: start empty, never block boot
   }
+  // One write at a time: the commands run on several threads, so two free
+  // writes could land in the wrong order and bring an old value back.
+  let last: Promise<unknown> = Promise.resolve();
   const flush = (): void => {
-    void invoke('appdata_write', { name: KV_FILE, contents: JSON.stringify(dict) }).catch(() => {
-      // a failed flush loses the least recent write, never the app
+    const contents = JSON.stringify(dict);
+    last = last.then(() => invoke('appdata_write', { name: KV_FILE, contents })).catch(() => {
+      // a failed write loses one setting, never the app
     });
   };
   return {

@@ -4,9 +4,10 @@
  * comrak AND the render+highlight pass never run on the UI thread.
  *
  * The worker owns the WASM engine, the Shiki adapter and the string renderer.
- * It answers two messages:
+ * It answers three messages:
  *   `{ id, source }`                    → `{ id, ast }`      (parse only)
  *   `{ id, source, render: { theme } }` → `{ id, blocks }`   (render unsafe blocks)
+ *   `{ id, index }`                     → `{ id, answer }`   (note index request)
  *
  * Deliberately NOT here: sanitisation. DOMPurify needs a complete DOM and
  * fails closed on shims (ADR-0022) — the main thread sanitises with its real
@@ -22,20 +23,27 @@
  * load, the fence falls back to plain escaped code.
  */
 
-import { loadWebEngine, GFM_OPTIONS } from '@onemark/engine';
+import { loadWebEngine, loadWebNoteLibrary, GFM_OPTIONS } from '@onemark/engine';
 import { renderToUnsafeBlocks, createSyntaxHighlighter, collectFenceLanguages, type SyntaxHighlighter } from '@onemark/renderer';
 
-const engine = await loadWebEngine();
+// Not a top-level await: messages that arrive before `onmessage` is set are
+// lost. Each message waits for the engine instead, in order.
+const ready = loadWebEngine().then(async (engine) => ({ engine, library: await loadWebNoteLibrary() }));
 
 let highlighterPromise: Promise<SyntaxHighlighter> | null = null;
 const getHighlighter = (): Promise<SyntaxHighlighter> =>
   (highlighterPromise ??= createSyntaxHighlighter());
 
 self.onmessage = async (
-  event: MessageEvent<{ id: number; source: string; render?: { theme: 'light' | 'dark' } }>,
+  event: MessageEvent<{ id: number; source: string; render?: { theme: 'light' | 'dark' }; index?: string }>,
 ): Promise<void> => {
-  const { id, source, render } = event.data;
+  const { id, source, render, index } = event.data;
   try {
+    const { engine, library } = await ready;
+    if (index !== undefined) {
+      self.postMessage({ id, answer: library.handle(index) });
+      return;
+    }
     const ast = await engine.parse(source, GFM_OPTIONS);
     if (!render) {
       self.postMessage({ id, ast });

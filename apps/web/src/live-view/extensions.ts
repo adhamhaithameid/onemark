@@ -160,6 +160,24 @@ export class TaskWidget extends WidgetType {
   }
 }
 
+/** Short text shown in place of Markdown syntax: a bullet, an alert title. */
+export class TextWidget extends WidgetType {
+  constructor(readonly text: string, readonly className: string) {
+    super();
+  }
+
+  override eq(other: TextWidget): boolean {
+    return other.text === this.text && other.className === this.className;
+  }
+
+  override toDOM(): HTMLElement {
+    const span = document.createElement('span');
+    span.className = this.className;
+    span.textContent = this.text;
+    return span;
+  }
+}
+
 /** The bundle the Live view configures everywhere (editor, gate, tests). */
 export const liveMarkdownExtension: MarkdownExtension = [
   Emoji,

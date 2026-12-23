@@ -11,6 +11,7 @@
  * Shortcuts (documented in docs/08-Writing-shortcuts.md):
  *   Mod-B bold · Mod-I italic · Mod-E inline code · Mod-K link
  *   Mod-Alt-1/2/3 heading level 1/2/3 · Mod-Shift-. quote · Mod-Shift-X task
+ *   Mod-Shift-7 numbered list · Mod-Shift-8 bullet list
  *   Enter continues a list/task/quote item; an empty item exits it
  *   Tab / Shift-Tab indents and outdents a list item (outside lists, Tab
  *   stays free for focus movement).
@@ -18,6 +19,8 @@
 
 import { EditorSelection, type Extension, type SelectionRange } from '@codemirror/state';
 import { EditorView, keymap, type Command } from '@codemirror/view';
+
+import { icon, type IconName } from './shell/icons.js';
 
 /** The list-marker grammar shared by continuation, task toggling and indent. */
 const LIST_RE = /^(\s*)([-*+]|\d{1,9}[.)])\s+(\[[xX ]\]\s+)?/;
@@ -55,8 +58,23 @@ export function toggleInline(view: EditorView, marker: string): boolean {
 }
 
 export const toggleBold = (view: EditorView): boolean => toggleInline(view, '**');
-export const toggleItalic = (view: EditorView): boolean => toggleInline(view, '*');
-export const toggleInlineCode = (view: EditorView): boolean => toggleInline(view, '`');
+/** GitHub's own button writes underscores. */
+export const toggleItalic = (view: EditorView): boolean => toggleInline(view, '_');
+export const toggleStrike = (view: EditorView): boolean => toggleInline(view, '~~');
+
+/** Inline code; a selection of several lines becomes a fenced block. */
+export function toggleInlineCode(view: EditorView): boolean {
+  const { from, to } = view.state.selection.main;
+  if (!view.state.sliceDoc(from, to).includes('\n')) return toggleInline(view, '`');
+  view.dispatch({
+    changes: [
+      { from, insert: '```\n' },
+      { from: to, insert: '\n```' },
+    ],
+    selection: { anchor: from + 3 },
+  });
+  return true;
+}
 
 /** Wrap the selection as `[text](url)` and select the url for typing over. */
 export function insertLink(view: EditorView): boolean {
@@ -103,8 +121,10 @@ export function toggleHeading(view: EditorView, level: 1 | 2 | 3 | 4 | 5 | 6): b
       delta -= to - line.from;
     } else {
       const insert = `${'#'.repeat(level)} `;
-      changes.push({ from: line.from, insert });
-      delta += insert.length;
+      // A heading of another level: replace its marker, never stack a second.
+      const replaced = existing ? existing[0].length : 0;
+      changes.push({ from: line.from, to: line.from + replaced, insert });
+      delta += insert.length - replaced;
     }
   }
   view.dispatch({
@@ -124,7 +144,7 @@ export function toggleHeading(view: EditorView, level: 1 | 2 | 3 | 4 | 5 | 6): b
 function toggleLinePrefix(
   view: EditorView,
   detect: (text: string) => number | null,
-  insert: (text: string) => { at: number; text: string },
+  insert: (text: string, index: number) => { at: number; text: string },
 ): boolean {
   const { state } = view;
   const range = state.selection.main;
@@ -136,7 +156,7 @@ function toggleLinePrefix(
     const removeLen = detect(line.text);
     if (removeLen !== null) changes.push({ from: line.from, to: line.from + removeLen });
     else {
-      const spec = insert(line.text);
+      const spec = insert(line.text, n - first);
       changes.push({ from: line.from + spec.at, insert: spec.text });
     }
   }
@@ -173,6 +193,46 @@ export function toggleTask(view: EditorView): boolean {
     },
   );
 }
+
+/** The marker of a plain list item, for removal or for a change of kind. */
+const PLAIN_ITEM_RE = /^(\s*)([-*+]|\d{1,9}[.)])\s+(?!\[[xX ]\]\s)/;
+
+/** Toggle `- ` on every selected line. A numbered item becomes a bullet. */
+export const toggleBulletList = (view: EditorView): boolean =>
+  toggleList(view, (marker) => /^[-*+]$/.test(marker), () => '- ');
+
+/** Toggle `1. `, `2. `, … on the selected lines. */
+export const toggleNumberedList = (view: EditorView): boolean =>
+  toggleList(view, (marker) => /^\d/.test(marker), (index) => `${index + 1}. `);
+
+function toggleList(
+  view: EditorView,
+  isOwn: (marker: string) => boolean,
+  marker: (index: number) => string,
+): boolean {
+  const { state } = view;
+  const { from, to } = state.selection.main;
+  const first = state.doc.lineAt(from).number;
+  const last = state.doc.lineAt(to).number;
+  const lines = Array.from({ length: last - first + 1 }, (_, i) => {
+    const line = state.doc.line(first + i);
+    return { line, item: PLAIN_ITEM_RE.exec(line.text) };
+  });
+  const remove = lines.every(({ item }) => item && isOwn(item[2]!));
+  view.dispatch({
+    changes: lines.map(({ line, item }, index) => {
+      const at = line.from + (item?.[1]?.length ?? 0);
+      return { from: at, to: line.from + (item?.[0].length ?? 0), insert: remove ? '' : marker(index) };
+    }),
+  });
+  return true;
+}
+
+/** Insert a table at the cursor (the slash menu inserts the same one). */
+export const insertTableHere: Command = (view) => {
+  void import('./table.js').then((m) => m.insertTable(view, 3, 3));
+  return true;
+};
 
 /** A quote line: optional spaces, `>`, one optional space. */
 const QUOTE_RE = /^(\s*>\s?)/;
@@ -251,6 +311,8 @@ export function formatting(): Extension {
     { key: 'Mod-Alt-3', run: (v) => toggleHeading(v, 3) },
     { key: 'Mod-Shift-.', run: toggleQuote },
     { key: 'Mod-Shift-x', run: toggleTask },
+    { key: 'Mod-Shift-7', run: toggleNumberedList },
+    { key: 'Mod-Shift-8', run: toggleBulletList },
     { key: 'Enter', run: continueListItem },
     { key: 'Tab', run: (v) => indentListItem(v, 1) },
     { key: 'Shift-Tab', run: (v) => indentListItem(v, -1) },
@@ -259,21 +321,27 @@ export function formatting(): Extension {
 
 interface ToolbarButtonSpec {
   action: string;
-  label: string;
+  icon: IconName;
   ariaLabel: string;
   run: Command;
 }
 
-const BUTTONS: ToolbarButtonSpec[] = [
-  { action: 'bold', label: 'B', ariaLabel: 'Bold', run: toggleBold },
-  { action: 'italic', label: 'I', ariaLabel: 'Italic', run: toggleItalic },
-  { action: 'code', label: '</>', ariaLabel: 'Inline code', run: toggleInlineCode },
-  { action: 'link', label: 'Link', ariaLabel: 'Insert link', run: insertLink },
-  { action: 'h1', label: 'H1', ariaLabel: 'Heading 1', run: (v) => toggleHeading(v, 1) },
-  { action: 'h2', label: 'H2', ariaLabel: 'Heading 2', run: (v) => toggleHeading(v, 2) },
-  { action: 'h3', label: 'H3', ariaLabel: 'Heading 3', run: (v) => toggleHeading(v, 3) },
-  { action: 'quote', label: '>', ariaLabel: 'Block quote', run: toggleQuote },
-  { action: 'task', label: '[ ]', ariaLabel: 'Task list item', run: toggleTask },
+/** GitHub's buttons in GitHub's order; `null` is a gap between groups. */
+const BUTTONS: Array<ToolbarButtonSpec | null> = [
+  { action: 'heading', icon: 'heading', ariaLabel: 'Heading', run: (v) => toggleHeading(v, 3) },
+  { action: 'bold', icon: 'bold', ariaLabel: 'Bold', run: toggleBold },
+  { action: 'italic', icon: 'italic', ariaLabel: 'Italic', run: toggleItalic },
+  { action: 'strike', icon: 'strike', ariaLabel: 'Strikethrough', run: toggleStrike },
+  null,
+  { action: 'quote', icon: 'quote', ariaLabel: 'Quote', run: toggleQuote },
+  { action: 'code', icon: 'code', ariaLabel: 'Code', run: toggleInlineCode },
+  { action: 'link', icon: 'link', ariaLabel: 'Link', run: insertLink },
+  null,
+  { action: 'numbers', icon: 'numbers', ariaLabel: 'Numbered list', run: toggleNumberedList },
+  { action: 'bullets', icon: 'bullets', ariaLabel: 'Unordered list', run: toggleBulletList },
+  { action: 'task', icon: 'tasks', ariaLabel: 'Task list', run: toggleTask },
+  null,
+  { action: 'table', icon: 'table', ariaLabel: 'Table', run: insertTableHere },
 ];
 
 /**
@@ -288,12 +356,18 @@ export function createFormattingToolbar(view: EditorView): HTMLElement {
   bar.setAttribute('role', 'toolbar');
   bar.setAttribute('aria-label', 'Formatting');
   for (const spec of BUTTONS) {
+    if (!spec) {
+      const gap = document.createElement('span');
+      gap.setAttribute('role', 'separator');
+      bar.append(gap);
+      continue;
+    }
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset['action'] = spec.action;
     b.setAttribute('aria-label', spec.ariaLabel);
     b.setAttribute('title', spec.ariaLabel);
-    b.textContent = spec.label;
+    b.append(icon(spec.icon));
     // Keep the writer's selection: the button never receives focus.
     b.addEventListener('pointerdown', (e) => e.preventDefault());
     b.addEventListener('click', () => spec.run(view));

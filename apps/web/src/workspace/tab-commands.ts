@@ -1,11 +1,19 @@
 /**
  * Per-tab editing commands (onemark-4mr.6/8): cursor and scroll seams,
- * selection injection for tests, outline navigation, and the touch bar's
- * GFM insertion. Each command targets one tab by id (the active tab for
+ * selection injection for tests, outline navigation, and the format commands. Each command targets one tab by id (the active tab for
  * insertGfm). Pure operations — the entry point only forwards them.
  */
 
-import { EditorView } from '@codemirror/view';
+import { EditorView, type Command } from '@codemirror/view';
+
+import {
+  toggleBold,
+  toggleBulletList,
+  toggleHeading,
+  toggleInlineCode,
+  toggleItalic,
+  toggleQuote,
+} from '../formatting.js';
 
 import type { Tab, TabStateSnapshot } from './types.js';
 
@@ -45,34 +53,16 @@ export function scrollToLine(tab: Tab | undefined, line: number): void {
 
 export type GfmKind = 'bold' | 'italic' | 'code' | 'heading' | 'list' | 'quote';
 
-/**
- * Inserts GFM syntax around the active tab's selection — the seam the touch
- * formatting bar drives (onemark-4mr.8). Inline kinds wrap the selection;
- * block kinds prefix the current line (idempotent enough for v1: the bar is
- * a shortcut, not an editor command suite).
- */
+const FORMAT_COMMANDS: Record<GfmKind, Command> = {
+  bold: toggleBold,
+  italic: toggleItalic,
+  code: toggleInlineCode,
+  heading: (view) => toggleHeading(view, 2),
+  list: toggleBulletList,
+  quote: toggleQuote,
+};
+
+/** Runs the same command as the toolbar button and the shortcut. */
 export function insertGfm(tab: Tab | undefined, kind: GfmKind): void {
-  if (!tab) return;
-  const state = tab.view.state;
-  const range = state.selection.main;
-  const inline: Record<string, [string, string]> = {
-    bold: ['**', '**'],
-    italic: ['_', '_'],
-    code: ['`', '`'],
-  };
-  if (kind in inline) {
-    const [before, after] = inline[kind]!;
-    const selected = state.sliceDoc(range.from, range.to);
-    tab.view.dispatch({
-      changes: { from: range.from, to: range.to, insert: `${before}${selected}${after}` },
-      selection: { head: range.from + before.length + selected.length + after.length, anchor: range.from + before.length },
-    });
-    return;
-  }
-  const line = state.doc.lineAt(range.head);
-  const prefix = kind === 'heading' ? '## ' : kind === 'list' ? '- ' : '> ';
-  tab.view.dispatch({
-    changes: { from: line.from, to: line.from, insert: prefix },
-    selection: { anchor: range.head + prefix.length },
-  });
+  if (tab) FORMAT_COMMANDS[kind](tab.view);
 }

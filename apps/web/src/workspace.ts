@@ -14,6 +14,7 @@
  * suite drives it under jsdom with the real engine and renderer.
  */
 
+import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
 import { applyTheme, type ThemeChoice } from './theme.js';
@@ -65,6 +66,10 @@ export type {
 } from './workspace/types.js';
 export { DOCUMENT_VIEWS } from './workspace/types.js';
 
+/** True for `folder` itself and for every path inside it. */
+const isAtOrBelow = (path: string, folder: string): boolean =>
+  path === folder || path.startsWith(`${folder}/`);
+
 const EDITOR_PANE_CLASS = 'onemark-editor-pane';
 const PREVIEW_PANE_CLASS = 'onemark-preview-pane';
 
@@ -76,7 +81,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
 
   container.classList.add('onemark-workspace');
   const strip = createTabstrip({
-    onNew: () => void workspace.newTab(),
+    onNew: () => (options.onNewTab ? options.onNewTab() : void workspace.newTab()),
     onActivate: (id) => workspace.activateTab(id),
     onClose: (id) => void workspace.closeTab(id, { confirmDirty: confirmCloseDirty }),
     onMove: (from, to) => workspace.moveTab(from, to),
@@ -93,7 +98,11 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   // TM-002 (onemark-5bw.6): links in the preview never navigate this webview.
   // The policy is delegated from the pane itself, so it covers every render
   // and every anchor (renderer-emitted or raw HTML) without re-binding.
-  const unbindLinks = attachPreviewLinkPolicy(previewPane);
+  const { confirm } = options;
+  const unbindLinks = attachPreviewLinkPolicy(
+    previewPane,
+    confirm ? { confirm: (message) => confirm(message, 'Open') } : {},
+  );
 
   // ── Tab state (onemark-4mr.3) ─────────────────────────────────────────────
   const tabs: Tab[] = [];
@@ -114,6 +123,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       ? { thresholdBytes: options.virtualiseThresholdBytes }
       : {}),
     afterRender: (source) => frontmatter?.refresh(source),
+    ...(options.onRendered ? { onMounted: options.onRendered } : {}),
   });
   const live = createLiveWiring(options.liveScope ?? 'element');
 
@@ -152,12 +162,13 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       formatting: options.formatting === true,
       editing: options.editing === true,
       ...(options.assets ? { assets: options.assets } : {}),
+      ...(options.extensions ? { extensions: options.extensions } : {}),
       spellcheckOn: editorSpellcheck,
       markdownFactory: () => live.markdownFactory(),
       onDirty: (changed) => tabAutosave?.touch(changed),
-      onDocChanged: (changed) => {
+      onDocChanged: () => {
         notifyTabsChanged();
-        scheduleRender(changed.view.state.doc.toString());
+        scheduleRender();
       },
       isActive: (id) => id === activeId,
     });
@@ -171,6 +182,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   }
 
   function confirmCloseDirty(): Promise<boolean> {
+    if (options.confirm) return options.confirm('Close this note without saving your changes?', 'Close');
     // No shell-provided dialog (jsdom, plain embedding): refuse rather than
     // lose text. Real shells pass a styled confirm (PRD: a dirty tab asks).
     if (typeof window.confirm !== 'function') return Promise.resolve(false);
@@ -181,20 +193,18 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let rendering: Promise<void> = Promise.resolve();
-  function scheduleRender(source: string): void {
-    if (timer !== undefined) clearTimeout(timer);
-    if (debounceMs === 0) {
-      rendering = rendering.then(() => renderer.render(source)).catch(() => {});
-      return;
-    }
-    timer = setTimeout(() => {
-      rendering = rendering.then(() => renderer.render(source)).catch(() => {});
-    }, debounceMs);
+  /** Renders after a pause. The note is read then: it can be another one. */
+  function scheduleRender(): void {
+    clearTimeout(timer);
+    const run = (): void => {
+      rendering = rendering.then(() => renderer.render(activeDoc())).catch(() => {});
+    };
+    if (debounceMs === 0) run();
+    else timer = setTimeout(run, debounceMs);
   }
 
   function renderActivePreview(): void {
-    const tab = activeTab();
-    if (tab) scheduleRender(tab.view.state.doc.toString());
+    if (activeTab()) scheduleRender();
   }
 
   function setActive(tab: Tab | undefined): void {
@@ -223,8 +233,11 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   function loadInto(tab: Tab, content: string): void {
     tab.view.dispatch({
       changes: { from: 0, to: tab.view.state.doc.length, insert: content },
+      // Loading is not an edit: undo must never return to the empty tab.
+      annotations: Transaction.addToHistory.of(false),
     });
     tab.dirty = false;
+    tab.diskText = content;
     tabAutosave?.forget(tab);
   }
 
@@ -368,6 +381,53 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       return summaryOf(tab, activeId);
     },
 
+    relocate(from: string, to: string): void {
+      for (const tab of tabs) {
+        const path = tab.ref?.path;
+        if (!tab.ref || path === undefined || !isAtOrBelow(path, from)) continue;
+        const next = to + path.slice(from.length);
+        const remembered = viewByDoc.get(tab.ref.id);
+        viewByDoc.delete(tab.ref.id);
+        if (remembered) viewByDoc.set(next, remembered);
+        tab.ref = { ...tab.ref, id: next, path: next, name: next.split('/').pop() ?? next };
+      }
+      viewedDocKey = activeTab()?.ref?.id ?? viewedDocKey;
+      notifyTabsChanged();
+    },
+
+    closePath(path: string): void {
+      for (const tab of tabs.filter((t) => t.ref && isAtOrBelow(t.ref.path, path))) {
+        // Clean first: closing must not write the file back.
+        tabAutosave?.forget(tab);
+        tab.dirty = false;
+        void workspace.closeTab(tab.id);
+      }
+    },
+
+    async syncWithDisk(keepMine): Promise<void> {
+      if (!storage) return;
+      for (const tab of [...tabs]) {
+        const ref = tab.ref;
+        if (!ref || tab.saveState === 'saving') continue;
+        const disk = await storage.read(ref).catch(() => undefined);
+        // A deleted file keeps its tab: the text may exist nowhere else.
+        if (disk === undefined || disk === tab.diskText || !tabs.includes(tab)) continue;
+        if (disk === tab.view.state.doc.toString()) {
+          tab.diskText = disk;
+          continue;
+        }
+        if (tab.dirty && (await keepMine(ref.name))) {
+          tab.diskText = disk; // asked and answered for this version
+          continue;
+        }
+        const caret = Math.min(tab.view.state.selection.main.head, disk.length);
+        loadInto(tab, disk);
+        tab.view.dispatch({ selection: { anchor: caret } });
+        if (tab.id === activeId) renderActivePreview();
+        notifyTabsChanged();
+      }
+    },
+
     activateTab(id: string): void {
       const tab = tabById(id);
       if (!tab || tab.id === activeId) return;
@@ -501,7 +561,10 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     },
 
     setTheme(choice: ThemeChoice): void {
-      applyTheme(document, choice, options.prefersDark ?? false);
+      // The system is asked each time: it can change while the app runs.
+      const prefersDark =
+        options.prefersDark ?? (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches);
+      applyTheme(document, choice, prefersDark);
       // Token colours are rendered into the spans at render time, so the
       // preview must re-render for existing code blocks to switch themes.
       if (activeDoc().length > 0) void scheduleRendered(activeDoc());

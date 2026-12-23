@@ -14,12 +14,14 @@ import type { MarkdownEngine, MarkdownNode, ParseOptions } from '@onemark/engine
 interface Pending {
   resolve: (value: never) => void;
   reject: (error: Error) => void;
-  kind: 'ast' | 'blocks';
+  kind: 'ast' | 'blocks' | 'answer';
 }
 
 export interface WorkerEngine extends MarkdownEngine {
   /** Rendered-but-unsanitised top-level blocks from the worker (safe-path options forced). */
   renderUnsafeBlocks(source: string, theme: 'light' | 'dark'): Promise<string[]>;
+  /** One note index request (`crates/onemark-index`), as JSON. */
+  index(request: string): Promise<string>;
 }
 
 export function startWorkerEngine(workerFactory?: () => Worker): WorkerEngine {
@@ -31,7 +33,7 @@ export function startWorkerEngine(workerFactory?: () => Worker): WorkerEngine {
   let nextId = 1;
 
   worker.onmessage = (event: MessageEvent) => {
-    const data = event.data as { id: number; ast?: MarkdownNode; blocks?: string[]; error?: string };
+    const data = event.data as { id: number; ast?: MarkdownNode; blocks?: string[]; answer?: string; error?: string };
     const entry = pending.get(data.id);
     if (!entry) return;
     pending.delete(data.id);
@@ -41,6 +43,8 @@ export function startWorkerEngine(workerFactory?: () => Worker): WorkerEngine {
       entry.resolve(data.ast as never);
     } else if (entry.kind === 'blocks' && data.blocks !== undefined) {
       entry.resolve(data.blocks as never);
+    } else if (entry.kind === 'answer' && data.answer !== undefined) {
+      entry.resolve(data.answer as never);
     } else {
       entry.reject(new Error('worker returned no payload for the request kind'));
     }
@@ -70,6 +74,13 @@ export function startWorkerEngine(workerFactory?: () => Worker): WorkerEngine {
       return new Promise<string[]>((resolve, reject) => {
         pending.set(id, { resolve: resolve as never, reject, kind: 'blocks' });
         worker.postMessage({ id, source, render: { theme } });
+      });
+    },
+    index(request: string): Promise<string> {
+      const id = nextId++;
+      return new Promise<string>((resolve, reject) => {
+        pending.set(id, { resolve: resolve as never, reject, kind: 'answer' });
+        worker.postMessage({ id, index: request });
       });
     },
   };

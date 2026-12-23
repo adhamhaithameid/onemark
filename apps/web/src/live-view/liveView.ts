@@ -37,7 +37,7 @@ import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { type EditorState, type Range } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 
-import { TaskWidget } from './extensions.js';
+import { TaskWidget, TextWidget } from './extensions.js';
 import { taskWidgetKeymap } from './widgets.js';
 
 export type RevealScope = 'element' | 'block';
@@ -192,8 +192,15 @@ export function buildLiveDecorations(
               out.push(Decoration.line({ class: `ol-alert ol-alert-${kind}` }).range(state.doc.line(n).from));
             }
             if (!selectionTouches(state, node.from, node.to, 'block')) {
+              // The kind stands where GitHub shows its title.
               const tagFrom = first.from + m[1]!.length;
-              out.push(hide.range(tagFrom, tagFrom + (m[0].length - m[1]!.length)));
+              const title = m[2]!.charAt(0) + kind.slice(1);
+              out.push(
+                Decoration.replace({ widget: new TextWidget(title, `ol-alert-title ol-alert-${kind}`) }).range(
+                  tagFrom,
+                  tagFrom + (m[0].length - m[1]!.length),
+                ),
+              );
             }
             return;
           }
@@ -203,10 +210,42 @@ export function buildLiveDecorations(
           return;
         }
 
+        if (name === 'QuoteMark') {
+          // Hidden per line, so the line under the cursor shows its marker.
+          if (!selectionTouches(state, node.from, node.to, 'block')) {
+            const end = state.sliceDoc(node.to, node.to + 1) === ' ' ? node.to + 1 : node.to;
+            out.push(hide.range(node.from, end));
+          }
+          return;
+        }
+
+        // Bullets show as bullets; a task shows only its box.
+        if (name === 'ListMark') {
+          if (/^[-*+]$/.test(state.sliceDoc(node.from, node.to)) && !selectionTouches(state, node.from, node.to, 'block')) {
+            const isTask = node.node.nextSibling?.name === 'Task';
+            if (isTask) out.push(hide.range(node.from, Math.min(node.to + 1, state.doc.length)));
+            else out.push(Decoration.replace({ widget: new TextWidget('•', 'ol-bullet') }).range(node.from, node.to));
+          }
+          return;
+        }
+
+        // Code and tables keep every character, in the code font, so columns
+        // line up while the writer edits them.
+        if (name === 'FencedCode' || name === 'CodeBlock' || name === 'Table') {
+          const kind = name === 'Table' ? 'ol-table' : 'ol-codeblock';
+          const last = state.doc.lineAt(node.to).number;
+          const start = state.doc.lineAt(node.from).number;
+          for (let n = start; n <= last; n++) {
+            const edge = `${n === start ? ' ol-block-first' : ''}${n === last ? ' ol-block-last' : ''}`;
+            out.push(Decoration.line({ class: `${kind}${edge}` }).range(state.doc.line(n).from));
+          }
+          return;
+        }
+
         // Task checkboxes (ADR-0032): the TaskMarker range ([ ]/[x]) is
         // replaced by a real checkbox widget; clicking it rewrites exactly
         // the box character (widgets.ts). The marker is atomic, so cursor
-        // and selection never land inside it. Bullets and tables stay raw.
+        // and selection never land inside it.
         if (name === 'TaskMarker') {
           if (node.to > node.from) {
             const text = state.sliceDoc(node.from, node.to);
@@ -321,7 +360,7 @@ export function liveView(scope: RevealScope = 'element') {
   ];
 }
 
-/** Document-style theme for the Live view. Matches the vendored GitHub light palette. */
+/** Document style of the Live view. The colours are tokens, so dark mode follows. */
 export const liveViewTheme = EditorView.baseTheme({
   '.ol-frontmatter': { opacity: '0.6', fontFamily: 'ui-monospace, monospace', fontSize: '0.9em' },
   '.ol-h1': { fontSize: '2em', fontWeight: '600', lineHeight: '1.3' },
@@ -334,20 +373,31 @@ export const liveViewTheme = EditorView.baseTheme({
   '.ol-em': { fontStyle: 'italic' },
   '.ol-code': { fontFamily: 'ui-monospace, monospace', background: 'rgba(127,127,127,.15)', borderRadius: '3px' },
   '.ol-strike': { textDecoration: 'line-through' },
-  '.ol-link': { color: '#0969da', textDecoration: 'underline' },
+  '.ol-link': { color: 'var(--om-info-text)', textDecoration: 'underline' },
   // Live view extensions (onemark-76u.11).
   '.ol-emoji': { background: 'rgba(127,127,127,.12)', borderRadius: '3px', padding: '0 1px' },
   '.ol-math': { fontFamily: 'ui-monospace, monospace', fontStyle: 'italic' },
   '.ol-footnote': { fontSize: '0.9em', opacity: '0.75' },
-  '.ol-footnote-ref': { fontSize: '0.8em', verticalAlign: 'super', color: '#0969da' },
+  '.ol-footnote-ref': { fontSize: '0.8em', verticalAlign: 'super', color: 'var(--om-info-text)' },
   // Alert metrics mirror the vendored GitHub sheets (border-left: .25em solid).
   '.ol-alert': { borderLeft: '.25em solid', padding: '2px 10px', margin: '2px 0' },
-  '.ol-alert-note': { borderColor: '#0969da' },
-  '.ol-alert-tip': { borderColor: '#1a7f37' },
-  '.ol-alert-important': { borderColor: '#8250df' },
-  '.ol-alert-warning': { borderColor: '#9a6700' },
-  '.ol-alert-caution': { borderColor: '#cf222e' },
+  '.ol-alert-note': { borderColor: 'var(--om-info-text)' },
+  '.ol-alert-tip': { borderColor: 'var(--om-success-text)' },
+  '.ol-alert-important': { borderColor: 'var(--om-important-text)' },
+  '.ol-alert-warning': { borderColor: 'var(--om-warning-text)' },
+  '.ol-alert-caution': { borderColor: 'var(--om-danger-text)' },
   // ADR-0032: plain quote bar (alerts keep their colored ol-alert border).
-  '.ol-quote': { borderLeft: '.25em solid #848b98', padding: '2px 10px', margin: '2px 0' },
-  '.onemark-task-box input': { verticalAlign: 'middle', margin: '0 3px 0 0', accentColor: '#0969da' },
+  '.ol-quote': { borderLeft: '.25em solid var(--om-border-strong)', padding: '2px 10px', margin: '2px 0' },
+  '.ol-alert-title': { fontWeight: '600' },
+  '.ol-alert-title.ol-alert-note': { color: 'var(--om-info-text)' },
+  '.ol-alert-title.ol-alert-tip': { color: 'var(--om-success-text)' },
+  '.ol-alert-title.ol-alert-important': { color: 'var(--om-important-text)' },
+  '.ol-alert-title.ol-alert-warning': { color: 'var(--om-warning-text)' },
+  '.ol-alert-title.ol-alert-caution': { color: 'var(--om-danger-text)' },
+  '.ol-bullet': { display: 'inline-block', width: '0.9em', textAlign: 'center' },
+  '.ol-codeblock, .ol-table': { fontFamily: 'var(--om-font-mono)', fontSize: '0.85em', padding: '0 12px' },
+  '.ol-codeblock': { background: 'var(--om-surface)' },
+  '.ol-block-first': { borderRadius: '6px 6px 0 0' },
+  '.ol-block-last': { borderRadius: '0 0 6px 6px' },
+  '.onemark-task-box input': { verticalAlign: 'middle', margin: '0 3px 0 0', accentColor: 'var(--om-primary)' },
 });

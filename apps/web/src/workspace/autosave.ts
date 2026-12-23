@@ -85,7 +85,10 @@ export function createTabAutosave(options: {
           const target = tab.ref;
           if (!target) throw new Error('autosave: the tab has no document');
           const written = edited.get(tab);
-          const { ref } = await options.storage.put({ name: target.name ?? target.id, content });
+          // The path, never the bare name: a name alone would write
+          // `docs/README.md` over the README.md at the root.
+          const { ref } = await options.storage.put({ name: target.path, content });
+          tab.diskText = content;
           // The tab moved on while this write ran (newer text, another
           // document, a destroyed workspace): it stays as it is.
           if (!saver.live || edited.get(tab) !== written) return;

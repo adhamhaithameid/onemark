@@ -1,64 +1,26 @@
 /**
- * The desktop shell adapter (onemark-g61.9): maps the `FolderTreeAdapter`
- * seam (see `tauri-folder-tree.ts`) onto the Tauri fs plugin and the four
- * Rust commands of `src-tauri/src/folder_tree.rs`.
+ * The Tauri side of the library folder: maps `TauriFolderTree` onto the
+ * guarded Rust commands (`src-tauri/src/library.rs`).
  *
- * Two layers, following the v1 discipline (the web build never imports
- * Tauri statically):
- *
- * - `buildFolderTreeAdapter(bridge)` — the pure mapping, fully unit-tested
- *   with a fake bridge: plugin-call mapping, the Rust commands ALWAYS as
- *   root + relative paths (a path outside the open root is refused in the
- *   adapter before the shell sees it), and the WatchCore feed (g61.5) that
- *   turns one recursive root watcher into coalesced, ignore-filtered
- *   batches for the open document.
- * - `createDesktopAdapter()` — builds the real bridge from the dynamically
- *   imported plugin APIs and the `__TAURI_INTERNALS__` invoke bridge.
- *   Browser/shell-only by construction.
- *
- * The invoke bridge uses `__TAURI_INTERNALS__` rather than a static
- * `@tauri-apps/api` import — the same pattern as the `IN_TAURI` check in
- * `main.ts`, and one less dependency in the web bundle.
+ * The adapter sends the open root and a relative path with every call. Rust
+ * refuses a root that the user did not open, and then refuses a path that
+ * leaves it, so nothing here is a security boundary.
  */
 import { WatchCore } from '@onemark/storage';
 import type { JournalEntry, JournalStore } from '@onemark/storage';
 import type { FolderTreeAdapter, NativeTreeRow } from './tauri-folder-tree.js';
-import { FOLDER_OPEN_OPTIONS } from './folder-open-options.js';
 import { shellInvoke } from './shell-invoke.js';
-import { pickFolderWithHarnessOverride } from './harness.js';
-
-/** One entry of the fs plugin's `readDir`. */
-export interface BridgeDirEntry {
-  name: string;
-  isFile?: boolean;
-  isDirectory?: boolean;
-  isSymlink?: boolean;
-}
 
 /** One event of the fs plugin's watcher (shape-minimal view). */
 export interface BridgeWatchEvent {
-  /** Plugin kinds: `'any'`, `'created'`, `'modified'`, `'removed'`, or an object form. */
+  /** A kind of the `notify` crate: `'any'`, or `{ create | modify | remove | access: … }`. */
   type: unknown;
   paths?: string[];
 }
 
 /** The slice of the Tauri surface this adapter touches. */
 export interface TauriBridge {
-  pickFolder(): Promise<string | null>;
-  /** The app's own Rust commands (invoke). */
   invoke<T = unknown>(command: string, args?: Record<string, unknown>): Promise<T>;
-  readDir(path: string): Promise<BridgeDirEntry[]>;
-  mkdir(path: string, options?: { recursive?: boolean }): Promise<void>;
-  rename(from: string, to: string): Promise<void>;
-  copyFile(from: string, to: string): Promise<void>;
-  exists(path: string): Promise<boolean>;
-  stat(path: string): Promise<{ size: number | bigint; mtime?: Date | null }>;
-  readTextFile(path: string): Promise<string>;
-  writeTextFile(path: string, contents: string): Promise<void>;
-  remove(path: string): Promise<void>;
-  /** String key-value persistence (localStorage in the real bridge). */
-  kvGet(key: string): Promise<string | null>;
-  kvSet(key: string, value: string): Promise<void>;
   watchImmediate(
     path: string,
     callback: (event: BridgeWatchEvent) => void,
@@ -66,41 +28,34 @@ export interface TauriBridge {
   ): Promise<() => void>;
 }
 
-/** Raw plugin watcher kinds, normalised to the WatchCore vocabulary. */
-function normaliseWatchType(type: unknown): 'created' | 'modified' | 'deleted' {
-  if (type === 'created') return 'created';
-  if (type === 'removed') return 'deleted';
-  return 'modified'; // 'modified', 'any', object forms, and anything unknown
+/**
+ * The watcher's kinds in the WatchCore vocabulary. Null for reads: on Linux
+ * the index itself causes them, and a refresh for each would never end.
+ */
+function normaliseWatchType(type: unknown): 'created' | 'modified' | 'deleted' | null {
+  const kind = typeof type === 'object' && type !== null ? type : {};
+  if ('access' in kind) return null;
+  if ('create' in kind) return 'created';
+  if ('remove' in kind) return 'deleted';
+  return 'modified';
 }
 
-export type DesktopFolderTreeAdapter = Omit<FolderTreeAdapter, 'verifyInRootPath' | 'listTreeNative' | 'watchFile'> & {
-  /** Always present on the desktop adapter (optional on the seam). */
+export interface DesktopFolderTreeAdapter extends FolderTreeAdapter {
   verifyInRootPath(root: string, relPath: string): Promise<string>;
-  /** Always present on the desktop adapter (optional on the seam). */
   listTreeNative(root: string): Promise<NativeTreeRow[]>;
-  /** Always present on the desktop adapter (optional on the seam). */
   watchFile(path: string, onChange: () => void): Promise<() => void>;
-  /** Current open root (null until openFolder/restore succeeded). */
-  currentRoot(): string | null;
-  /** Opens the OS folder picker; remembers the choice. */
-  openFolder(): Promise<boolean>;
-  /** Restores the remembered root, if any. */
-  restore(): Promise<boolean>;
+  renameReplace(from: string, to: string): Promise<void>;
+  /** Reports every change in the folder, one call per coalesced batch. */
+  watchFolder(onChange: () => void): Promise<() => void>;
+  /** Uses a folder that Rust has opened already (start, reopen). */
+  useRoot(root: string): void;
   /** Stops the root watcher and the watch core. */
   dispose(): void;
-  /**
-   * POSIX replace rename for the atomic seam (onemark-76u.5.1, ADR-0035):
-   * renames `from` over `to` through the verified Rust command, replacing
-   * an existing target, never touching the OS trash.
-   */
-  renameReplace(from: string, to: string): Promise<void>;
-};
+}
+
+type RawKind = 'file' | 'dir' | 'symlink';
 
 export function buildFolderTreeAdapter(bridge: TauriBridge): DesktopFolderTreeAdapter {
-  // The remembered root lives in app data (ADR-0031: app metadata never in
-  // localStorage) — WebKit's localStorage can deadlock for a long time in
-  // the instance after a SIGKILL, which froze crash recovery (76u.5.3).
-  const ROOT_FILE = 'root.json';
   let root: string | null = null;
   let watcher: (() => void) | null = null;
   let core: WatchCore | null = null;
@@ -113,207 +68,140 @@ export function buildFolderTreeAdapter(bridge: TauriBridge): DesktopFolderTreeAd
   /** Strips the root from an absolute path; refuses anything outside it. */
   const toRel = (abs: string): string => {
     const current = requireRoot();
-    const prefix = current.endsWith('/') ? current : `${current}/`;
-    if (abs !== current && !abs.startsWith(prefix)) {
+    if (abs === current) return '';
+    const rest = abs.slice(current.length);
+    // The watcher reports `\\` on Windows; the tree always uses `/`.
+    if (!abs.startsWith(current) || !(current.endsWith('/') || /^[/\\]/.test(rest))) {
       throw new Error(`path is outside the open root: ${abs}`);
     }
-    return abs === current ? '' : abs.slice(prefix.length);
+    return rest.replace(/\\/g, '/').replace(/^\//, '');
   };
 
-  const invokeVerified = async <T>(command: string, relPath: string, extra: Record<string, unknown> = {}): Promise<T> =>
-    bridge.invoke<T>(command, { root: requireRoot(), ...extra, relPath });
+  const onPath = <T>(command: string, path: string, extra: Record<string, unknown> = {}): Promise<T> =>
+    bridge.invoke<T>(command, { root: requireRoot(), relPath: toRel(path), ...extra });
+  const onPair = (command: string, from: string, to: string): Promise<void> =>
+    bridge.invoke(command, { root: requireRoot(), from: toRel(from), to: toRel(to) });
+  const requireSame = (other: string): string => {
+    if (other !== requireRoot()) throw new Error(`not the open folder: ${other}`);
+    return other;
+  };
 
-  const adapter: DesktopFolderTreeAdapter = {
-    // --- v1 surface ---
-    async pickFolder() {
-      return bridge.pickFolder();
-    },
-    async readDir(path) {
-      return (await bridge.readDir(path))
-        .filter((entry) => !entry.isDirectory)
-        .map((entry) => entry.name);
-    },
-    exists: (path) => bridge.exists(path),
-    stat: async (path) => {
-      const s = await bridge.stat(path);
-      return { size: Number(s.size), modifiedAt: s.mtime ? s.mtime.getTime() : 0 };
-    },
-    readTextFile: (path) => bridge.readTextFile(path),
-    writeTextFile: (path, contents) => bridge.writeTextFile(path, contents),
-    remove: (path) => bridge.remove(path),
-    kvGet: (key) => bridge.kvGet(key),
-    kvSet: (key, value) => bridge.kvSet(key, value),
+  function dispose(): void {
+    watcher?.();
+    watcher = null;
+    core?.dispose();
+    core = null;
+  }
 
-    // --- v2 tree surface ---
+  function useRoot(next: string): void {
+    if (next !== root) dispose();
+    root = next;
+  }
+
+  /** One recursive watcher per root: a `git pull` gives one batch. */
+  async function watchCore(): Promise<WatchCore> {
+    if (core) return core;
+    const started = new WatchCore();
+    core = started;
+    const stop = await bridge.watchImmediate(
+      requireRoot(),
+      (event) => {
+        const type = normaliseWatchType(event.type);
+        if (type === null) return;
+        for (const absolute of event.paths ?? []) {
+          let path: string;
+          try {
+            path = toRel(absolute);
+          } catch {
+            continue; // outside the root: not ours
+          }
+          started.push({ path, kind: 'file', type });
+        }
+      },
+      { recursive: true },
+    );
+    if (core === started) watcher = stop;
+    else stop(); // the folder changed while the watcher started
+    return started;
+  }
+
+  return {
     async readDirEntries(path) {
-      return (await bridge.readDir(path)).map((entry) => ({
-        name: entry.name,
-        kind: entry.isSymlink ? ('symlink' as const) : entry.isDirectory ? ('dir' as const) : ('file' as const),
-      }));
+      const rows = await onPath<Array<{ name: string; kind: RawKind }>>('library_list_dir', path);
+      return rows.map(({ name, kind }) => ({ name, kind }));
     },
-    async createDir(path) {
-      await bridge.mkdir(path, { recursive: true });
+    exists: (path) => onPath<boolean>('library_exists', path),
+    async stat(path) {
+      const [size, modifiedAt] = await onPath<[number, number]>('library_stat', path);
+      return { size, modifiedAt };
     },
-    async renamePath(from, to) {
-      await bridge.rename(from, to);
-    },
-    async copyFile(from, to) {
-      await bridge.copyFile(from, to);
-    },
-    async copyDir(from, to) {
-      await bridge.invoke('copy_dir', {
-        root: requireRoot(),
-        from: toRel(from),
-        to: toRel(to),
-      });
-    },
-    async trash(path) {
-      await invokeVerified('trash_path', toRel(path));
-    },
-    async renameReplace(from, to) {
-      await bridge.invoke('rename_path_replace', {
-        root: requireRoot(),
-        from: toRel(from),
-        to: toRel(to),
-      });
-    },
-    async verifyInRootPath(rootArg, relPath) {
-      // The provider passes the root it opened; the adapter refuses a
-      // mismatch instead of verifying against a folder it does not know.
-      if (rootArg !== requireRoot()) {
-        throw new Error(`verify called with a root other than the open folder: ${rootArg}`);
-      }
-      return bridge.invoke<string>('verify_tree_path', { root: rootArg, relPath });
-    },
+    readTextFile: (path) => onPath<string>('library_read', path),
+    writeTextFile: (path, contents) => onPath<void>('library_write', path, { contents }),
+    remove: (path) => onPath<void>('library_remove', path),
+    createDir: (path) => onPath<void>('library_make_dir', path),
+    renamePath: (from, to) => onPair('library_rename', from, to),
+    renameReplace: (from, to) => onPair('library_replace', from, to),
+    copyFile: (from, to) => onPair('library_copy_file', from, to),
+    copyDir: (from, to) => onPair('library_copy_dir', from, to),
+    trash: (path) => onPath<void>('library_trash', path),
+    verifyInRootPath: async (rootArg, relPath) =>
+      bridge.invoke<string>('library_verify', { root: requireSame(rootArg), relPath }),
     async listTreeNative(rootArg) {
-      if (rootArg !== requireRoot()) {
-        throw new Error(`list_tree called with a root other than the open folder: ${rootArg}`);
-      }
-      const rows = await bridge.invoke<Array<{ name: string; path: string; kind: string; size: number; modified_at_ms: number }>>(
-        'list_tree',
-        { root: rootArg },
-      );
+      const rows = await bridge.invoke<
+        Array<{ name: string; path: string; kind: RawKind; size: number; modified_at_ms: number }>
+      >('library_list_tree', { root: requireSame(rootArg) });
       return rows.map((row) => ({
         name: row.name,
         path: row.path,
-        kind: row.kind === 'dir' ? ('dir' as const) : row.kind === 'symlink' ? ('symlink' as const) : ('file' as const),
-        size: Number(row.size),
-        modifiedAtMs: Number(row.modified_at_ms),
-      })) satisfies NativeTreeRow[];
+        kind: row.kind,
+        size: row.size,
+        modifiedAtMs: row.modified_at_ms,
+      }));
     },
 
-    // --- root + watch management ---
-    async restore() {
-      const remembered = await bridge.invoke<string | null>('appdata_read', { name: ROOT_FILE });
-      if (!remembered) return false;
-      if (!(await bridge.exists(remembered))) {
-        await bridge.invoke('appdata_write', { name: ROOT_FILE, contents: '' });
-        return false;
-      }
-      root = remembered;
-      return true;
-    },
     async openFolder() {
-      const picked = await bridge.pickFolder();
+      const picked = await bridge.invoke<string | null>('library_pick');
       if (!picked) return false;
-      root = picked;
-      await bridge.invoke('appdata_write', { name: ROOT_FILE, contents: picked });
+      useRoot(picked);
       return true;
     },
+    useRoot,
     currentRoot: () => root,
-    dispose() {
-      watcher?.();
-      watcher = null;
-      core?.dispose();
-      core = null;
-    },
+    dispose,
 
     async watchFile(docPath, onChange) {
-      requireRoot();
-      if (!core) {
-        core = new WatchCore();
-        // One recursive root watcher: a git pull produces one coalesced
-        // batch instead of one reload per touched file (g61.5).
-        watcher = await bridge.watchImmediate(
-          requireRoot(),
-          (event) => {
-            for (const absolute of event.paths ?? []) {
-              let rel: string;
-              try {
-                rel = toRel(absolute);
-              } catch {
-                continue; // outside the root: not ours
-              }
-              core?.push({ path: rel, kind: 'file', type: normaliseWatchType(event.type) });
-            }
-          },
-          { recursive: true },
-        );
-      }
-      const rel = toRel(docPath);
-      const unsubscribe = core.onBatch((batch) => {
-        if (batch.events.some((e) => e.path === rel || e.path.startsWith(`${rel}/`))) {
-          onChange();
-        }
+      const path = toRel(docPath);
+      return (await watchCore()).onBatch((batch) => {
+        if (batch.events.some((e) => e.path === path || path.startsWith(`${e.path}/`))) onChange();
       });
-      return unsubscribe;
+    },
+    async watchFolder(onChange) {
+      return (await watchCore()).onBatch(() => onChange());
     },
   };
-  return adapter;
 }
 
 /**
- * The crash-recovery journal store (onemark-76u.5), persisted in app data
- * through the `appdata_read`/`appdata_write` commands (onemark-o26). The
- * injectable invoke keeps it unit-testable; shell callers pass the real
- * one. A corrupt journal fails loudly (fail-honest, like the workspace
- * document) — boot code catches and reports it.
+ * The crash-recovery journal (onemark-76u.5) in app data. A corrupt journal
+ * fails loudly; the boot code catches and reports it.
  */
-export function createAppDataJournal(invoke?: TauriBridge['invoke'], name = 'drafts.json'): JournalStore {
-  const inv = invoke ?? shellInvoke();
+export function createAppDataJournal(
+  invoke: TauriBridge['invoke'] = shellInvoke(),
+  name = 'drafts.json',
+): JournalStore {
   return {
     async load(): Promise<JournalEntry[]> {
-      const raw = await inv<string | null>('appdata_read', { name });
-      if (raw === null || raw === undefined) return [];
-      return JSON.parse(raw) as JournalEntry[];
+      const raw = await invoke<string | null>('appdata_read', { name });
+      return raw ? (JSON.parse(raw) as JournalEntry[]) : [];
     },
     async save(entries: readonly JournalEntry[]): Promise<void> {
-      await inv('appdata_write', { name, contents: JSON.stringify(entries) });
+      await invoke('appdata_write', { name, contents: JSON.stringify(entries) });
     },
   };
 }
 
-/**
- * The real bridge, from the dynamically imported plugin APIs. Shell-only:
- * it must never be called from the web build (the imports stay dynamic, so
- * the bundle never pulls the plugin code unless the shell path runs).
- */
+/** The real bridge. Shell-only: the web build never loads the plugin. */
 export async function createDesktopAdapter(): Promise<DesktopFolderTreeAdapter> {
-  const [dialog, fs] = await Promise.all([
-    import('@tauri-apps/plugin-dialog'),
-    import('@tauri-apps/plugin-fs'),
-  ]);
-  const invoke = shellInvoke();
-
-  const bridge: TauriBridge = {
-    pickFolder: async () =>
-      pickFolderWithHarnessOverride(invoke, async () => {
-        const picked = await dialog.open(FOLDER_OPEN_OPTIONS);
-        return typeof picked === 'string' ? picked : null;
-      }),
-    invoke: <T>(command: string, args?: Record<string, unknown>) => invoke(command, args) as Promise<T>,
-    readDir: (path) => fs.readDir(path),
-    mkdir: (path, options) => fs.mkdir(path, options),
-    rename: (from, to) => fs.rename(from, to),
-    copyFile: (from, to) => fs.copyFile(from, to),
-    exists: (path) => fs.exists(path),
-    stat: (path) => fs.stat(path),
-    readTextFile: (path) => fs.readTextFile(path),
-    writeTextFile: (path, contents) => fs.writeTextFile(path, contents),
-    remove: (path) => fs.remove(path),
-    kvGet: async (key) => localStorage.getItem(key),
-    kvSet: async (key, value) => localStorage.setItem(key, value),
-    watchImmediate: (path, callback, options) => fs.watchImmediate(path, callback, options),
-  };
-  return buildFolderTreeAdapter(bridge);
+  const fs = await import('@tauri-apps/plugin-fs');
+  return buildFolderTreeAdapter({ invoke: shellInvoke(), watchImmediate: fs.watchImmediate });
 }

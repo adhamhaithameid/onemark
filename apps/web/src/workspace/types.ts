@@ -4,7 +4,7 @@
  * the module. Import the workspace only through the entry point.
  */
 
-import type { Compartment } from '@codemirror/state';
+import type { Compartment, Extension } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type { MarkdownEngine } from '@onemark/engine';
 import type { DocumentRef, StorageProvider } from '@onemark/storage';
@@ -63,6 +63,14 @@ export interface WorkspaceOptions {
    * rendering happens inline (the integration tests' path).
    */
   renderHtml?: (source: string, theme: 'light' | 'dark') => Promise<string[]>;
+  /** Runs after each render, with the element that holds the new content. */
+  onRendered?(root: HTMLElement): void;
+  /** The "+" of the tab strip. Without it, "+" opens an empty tab. */
+  onNewTab?(): void;
+  /** Asks a question with a named action. Default `window.confirm`. */
+  confirm?(message: string, action: string): Promise<boolean>;
+  /** More CodeMirror extensions for every editor. */
+  extensions?: Extension;
   /** Tests pass 0 to skip debounce waits. Default 150 ms (task 1.15). */
   debounceMs?: number;
   prefersDark?: boolean;
@@ -124,6 +132,8 @@ export interface Tab {
   /** Display title for ref-less tabs (tree snapshots, onemark-4mr.2). */
   title?: string;
   dirty: boolean;
+  /** The text of the document as the tab last read or wrote it. */
+  diskText: string;
   /** Write status of the tab's text; autosave owns it (onemark-b97). */
   saveState: SaveState;
   view: EditorView;
@@ -154,6 +164,16 @@ export interface Workspace {
   openSnapshot(entry: DocumentRef, content: string): Promise<TabSummary>;
   /** A fresh untitled tab (the Notes shell "+" button). */
   newTab(): TabSummary;
+  /** The file moved: tabs of `from`, or of files below it, follow to `to`. */
+  relocate(from: string, to: string): void;
+  /** The file is gone: closes its tab, or the tabs of files below it. */
+  closePath(path: string): void;
+  /**
+   * Compares each open tab with its file. A clean tab takes the new text. A
+   * tab with unsaved text asks `keepMine` first. The app's own writes never
+   * count as a change.
+   */
+  syncWithDisk(keepMine: (title: string) => Promise<boolean>): Promise<void>;
   activateTab(id: string): void;
   /**
    * Closes a tab. With autosave on, a changed tab saves its text first. A

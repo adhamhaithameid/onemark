@@ -40,6 +40,8 @@ export interface PreviewRendererParams {
   thresholdBytes?: number;
   /** Runs after every render (frontmatter panel re-sync). */
   afterRender?: (source: string) => void;
+  /** Runs on each part that mounts: the pane, or one virtualised block. */
+  onMounted?: (root: HTMLElement) => void;
 }
 
 export interface PreviewRenderer {
@@ -56,6 +58,8 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
   // holds a window of blocks while previewHtml() must still serve the whole
   // document (export and the integration contract read it).
   let virtualiser: BlockVirtualiser | undefined;
+  // The newest render wins: a slow old one must not cover a newer note.
+  let turn = 0;
 
   /**
    * Sanitised mount units: straddling raw-HTML groups stay atomic, and each
@@ -72,6 +76,7 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
         prepare: (unit) => hydrateMathInHtml(unit),
         mounted: (slot) => {
           void hydrateMermaid(slot);
+          params.onMounted?.(slot);
         },
       });
       return;
@@ -82,13 +87,16 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
 
   return {
     async render(source: string): Promise<void> {
+      const current = ++turn;
       const theme = document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light';
       if (params.renderHtml) {
         // Worker path: parse+render+highlight happened off-thread; sanitise
         // the blocks (chunked, linear) and hydrate math here, on the main
         // thread's complete DOM (fail-closed).
+        const blocks = await params.renderHtml(source, theme);
+        if (current !== turn) return;
         mountUnits(
-          groupStraddlingBlocks(await params.renderHtml(source, theme)).map((group) =>
+          groupStraddlingBlocks(blocks).map((group) =>
             sanitiseHtml(joinBlocks(group)),
           ),
         );
@@ -101,6 +109,7 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
           // enhancement, never a failed render.
           await highlighter.ensureLanguages(collectFenceLanguages(ast)).catch(() => {});
         }
+        if (current !== turn) return;
         // The unsafe-blocks path mirrors renderToSafeHtml's forced options;
         // the sanitise+hydrate happens in mountUnits, per block above the
         // threshold and whole-document below it.
@@ -115,9 +124,11 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
         );
       }
       await hydrateMermaid(previewPane);
+      if (current !== turn) return;
       // RTL/bidi (onemark-76u.8): app-level hydration on the rendered DOM —
       // the renderer's output stays byte-exact for the fidelity gates.
       hydrateDirection(previewPane);
+      if (!virtualiser) params.onMounted?.(previewPane);
       params.afterRender?.(source);
     },
 

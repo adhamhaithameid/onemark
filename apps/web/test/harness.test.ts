@@ -8,7 +8,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  pickFolderWithHarnessOverride,
   readHarnessOrError,
   runHarnessBootPhase,
   runKill9Scenario,
@@ -18,31 +17,6 @@ import {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-});
-
-describe('the picker override', () => {
-  it('answers the harness folder without touching the dialog', async () => {
-    const invoke = vi.fn(async () => ({ folder: '/tmp/harness-ws' }));
-    const openDialog = vi.fn(async () => null);
-    const picked = await pickFolderWithHarnessOverride(invoke, openDialog);
-    expect(picked).toBe('/tmp/harness-ws');
-    expect(openDialog).not.toHaveBeenCalled();
-  });
-
-  it('falls back to the dialog when the config is absent', async () => {
-    const invoke = vi.fn(async () => null);
-    const openDialog = vi.fn(async () => '/picked');
-    expect(await pickFolderWithHarnessOverride(invoke, openDialog)).toBe('/picked');
-    expect(openDialog).toHaveBeenCalledTimes(1);
-  });
-
-  it('falls back when the config command fails', async () => {
-    const invoke = vi.fn(async () => {
-      throw new Error('command not registered');
-    });
-    const openDialog = vi.fn(async () => '/picked');
-    expect(await pickFolderWithHarnessOverride(invoke, openDialog)).toBe('/picked');
-  });
 });
 
 describe('the config loader', () => {
@@ -134,54 +108,19 @@ describe('the scenario', () => {
 });
 
 describe('the boot phase hook', () => {
-  it('opens the harness folder before the scenario runs', async () => {
-    const order: string[] = [];
+  it('runs the scenario only when the harness names a file', async () => {
     const h = fakeDeps('seed', 'file');
-    h.deps.workspace.openDocument = async () => {
-      order.push('open');
-    };
-    await runHarnessBootPhase({
-      harness: { folder: '/ws', file: 'note.md', phase: 'ready' },
-      load: { config: { folder: '/ws', file: 'note.md', phase: 'ready' }, error: undefined },
-      insideShell: true,
-      isDev: false,
-      workspace: h.deps.workspace,
-      storage: h.deps.storage,
-      openFolder: async () => {
-        order.push('folder');
-      },
-      writeMarker: h.deps.writeMarker,
-      sleep: async (ms) => {
-        h.sleeps.push(ms);
-        h.calls.push(`sleep(${ms})`);
-      },
-    });
-    expect(order).toEqual(['folder', 'open']);
-  });
-
-  it('reports the load error in a dev shell without the variables', async () => {
-    const marker = vi.fn(async () => {});
-    vi.spyOn(await import('../src/shell-invoke.js'), 'writeHarnessMarker').mockImplementation(marker);
-    await runHarnessBootPhase({
-      harness: null,
-      load: { config: null, error: 'not inside the Tauri shell' },
-      insideShell: true,
-      isDev: true,
-      workspace: fakeDeps('seed', 'file').deps.workspace,
-      storage: fakeDeps('seed', 'file').deps.storage,
-      openFolder: async () => {},
-    });
-    expect(marker).toHaveBeenCalledWith({ config: null, error: 'not inside the Tauri shell' });
-    marker.mockRestore();
-  });
-
-  it('a scenario without a file reports the error and stops', async () => {
-    const h = fakeDeps('seed', 'file');
-    const markers: Array<Record<string, unknown>> = [];
-    h.deps.writeMarker = async (state) => {
-      markers.push(state);
-    };
-    await runKill9Scenario({}, h.deps);
-    expect(markers).toEqual([{ phase: 'error', error: 'no harness file configured' }]);
+    const run = (file: string | null) =>
+      runHarnessBootPhase({
+        harness: { folder: '/ws', file, phase: 'ready' },
+        workspace: h.deps.workspace,
+        storage: h.deps.storage,
+        writeMarker: h.deps.writeMarker,
+        sleep: async () => {},
+      });
+    await run(null);
+    expect(h.markers).toEqual([]);
+    await run('note.md');
+    expect(h.markers).toHaveLength(1);
   });
 });

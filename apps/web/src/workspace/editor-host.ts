@@ -6,7 +6,7 @@
  * formatting toolbar (onemark-76u.4) so it hides with its tab.
  */
 
-import { Compartment } from '@codemirror/state';
+import { Compartment, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import type { LanguageSupport } from '@codemirror/language';
@@ -28,6 +28,8 @@ export interface EditorHostParams {
   editing: boolean;
   /** Where pasted image bytes go (76u.7); without a sink image paste is inert. */
   assets?: AssetSink;
+  /** More extensions from the shell. */
+  extensions?: Extension;
   /** Current spellcheck preference, read at creation (onemark-4mr.7). */
   spellcheckOn: boolean;
   /**
@@ -65,7 +67,11 @@ export function makeEditorHost(params: EditorHostParams): Tab {
       // Editing features (76u.8): spellcheck + dir=auto always active when
       // opted in; the find panel itself loads lazily on Mod-F.
       ...(params.editing ? editingExtensions(params.assets) : []),
+      ...(params.extensions ? [params.extensions] : []),
       keymap.of([...defaultKeymap, ...historyKeymap]),
+      EditorView.lineWrapping,
+      // Each line follows its own text: Arabic right to left, code left to right.
+      EditorView.perLineTextDirection.of(true),
       // The markdown parser sits in a compartment so the Live view can add
       // the alert/math/footnote/emoji Lezer extensions when it loads
       // (onemark-76u.11) — the base config stays extension-free for the
@@ -96,6 +102,7 @@ export function makeEditorHost(params: EditorHostParams): Tab {
     id,
     ref: undefined,
     dirty: false,
+    diskText: params.content,
     saveState: 'idle',
     view,
     host,

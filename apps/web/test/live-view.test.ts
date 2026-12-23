@@ -28,7 +28,9 @@ function stateAt(doc: string, cursor: number): EditorState {
     extensions: [markdown({ base: markdownLanguage })],
   });
   ensureSyntaxTree(s, doc.length, 5000);
-  return s;
+  // The state keeps the tree of its first 20 ms; an empty update takes the
+  // finished one. Without it a cold start reads half a tree.
+  return s.update({}).state;
 }
 /** Text ranges that the decorations hide (replace). */
 function hidden(s: EditorState, scope: 'element' | 'block' = 'element'): string[] {
