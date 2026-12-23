@@ -85,8 +85,7 @@ export function createTabAutosave(options: {
   function saverFor(tab: Tab): Saver {
     const existing = savers.get(tab);
     if (existing) return existing;
-    let saver: Saver;
-    saver = {
+    const saver: Saver = {
       live: true,
       failures: 0,
       controller: new AutosaveController({

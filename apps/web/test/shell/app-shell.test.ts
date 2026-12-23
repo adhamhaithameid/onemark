@@ -232,3 +232,49 @@ describe('sessions and single files', () => {
     expect(kv.getItem('onemark.session.test')).toBeNull();
   });
 });
+
+describe('commands', () => {
+  it('every command of the menu does something', async () => {
+    const app = await start();
+    expect(app.run('bold')).toBe(false); // no note is open
+    await app.openNote('Home.md');
+    expect(app.run('bold')).toBe(false); // the note is not in the editor
+    app.run('toggle-edit');
+    expect(root.dataset['view']).toBe('live');
+    expect(app.run('bold')).toBe(true);
+    app.run('toggle-sidebar');
+    expect(root.dataset['sidebar']).toBe('false');
+    app.run('search'); // needs the list, so it shows it
+    expect(root.dataset['sidebar']).toBe('true');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Search notes');
+    app.run('toggle-theme');
+    expect(document.documentElement.dataset['theme']).toBe('light');
+    app.run('toggle-theme');
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+    for (const id of ['settings', 'quick-open', 'commands']) {
+      app.run(id);
+      expect(document.querySelectorAll('dialog')).toHaveLength(1);
+      document.querySelector('dialog')!.close();
+    }
+    expect(app.run('unknown')).toBe(false);
+  });
+
+  it('the palette finds a note and opens it', async () => {
+    const app = await start();
+    app.run('quick-open');
+    const input = document.querySelector<HTMLInputElement>('.om-palette-input')!;
+    input.value = 'plan';
+    input.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => expect(document.querySelectorAll('[role="option"]')).toHaveLength(2)); // Home links to Plan
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe('docs/Plan.md'));
+  });
+
+  it('adds Markdown files and refuses others', async () => {
+    const app = await start();
+    const file = (name: string, body: string): File => Object.assign(new File([body], name), { text: async () => body });
+    await app.importFiles([file('Home.md', '# Other home'), file('photo.png', 'x')]);
+    expect(await files()).toEqual(['docs/Plan.md', 'Home 2.md', 'Home.md']);
+    expect(await read('Home.md')).toContain('See [[Plan]]');
+  });
+});

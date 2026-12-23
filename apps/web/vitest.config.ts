@@ -8,6 +8,6 @@ export default defineConfig({
     hookTimeout: 30_000,
     // More workers than half the cores only wait for each other.
     maxWorkers: '50%',
-    coverage: { provider: 'v8', include: ['src/**/*.ts'], reporter: ['text-summary', 'json'] },
+    coverage: { provider: 'v8', include: ['src/**/*.ts'], reporter: ['text-summary', 'json'], thresholds: { lines: 85, branches: 80, functions: 80, statements: 85 } },
   },
 });

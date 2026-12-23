@@ -122,7 +122,10 @@ function browserLibrary(
 type FolderPicker = (options: { mode: 'readwrite' }) => Promise<OpfsDirectoryHandle & { name: string }>;
 
 export async function browserHost(ask: Ask): Promise<Host> {
-  const markers = await IdbLibraryStore.open(indexedDB).catch(() => new InMemoryLibraryStore());
+  // Inside the promise: some private windows have no `indexedDB` at all.
+  const markers = await Promise.resolve()
+    .then(() => IdbLibraryStore.open(indexedDB))
+    .catch(() => new InMemoryLibraryStore());
   let library: Library;
   try {
     const root = await openOpfsRoot();

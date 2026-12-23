@@ -8,8 +8,6 @@ export interface FileFormat {
   lineEnd: '\n' | '\r\n' | '\r';
 }
 
-export const NEW_FILE: FileFormat = { bom: false, lineEnd: '\n' };
-
 /** The format of a file. In a file with mixed line ends, the most common wins. */
 export function formatOf(file: string): FileFormat {
   const crlf = file.match(/\r\n/g)?.length ?? 0;

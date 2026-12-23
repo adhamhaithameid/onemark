@@ -268,7 +268,7 @@ export const continueListItem: Command = (view) => {
     } else {
       marker = '>';
     }
-    const insert = `\n${marked === list ? (list![1] ?? '') : quote![1]!.slice(0, quote![1]!.indexOf('>'))}${marker} `;
+    const insert = `\n${marked === list ? (list[1] ?? '') : quote![1]!.slice(0, quote![1]!.indexOf('>'))}${marker} `;
     return {
       changes: { from: r.to, insert },
       range: EditorSelection.cursor(r.to + insert.length),

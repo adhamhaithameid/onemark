@@ -59,7 +59,7 @@ export function loadSettings(kv: KV): Settings {
     const value = stored[key];
     const choices: readonly unknown[] | undefined = CHOICES[key as keyof typeof CHOICES];
     const ok = choices ? choices.includes(value) : typeof value === 'boolean';
-    return [key, ok ? value : fallback];
+    return [key, ok ? value : fallback] as const;
   });
   return Object.fromEntries(valid) as unknown as Settings;
 }

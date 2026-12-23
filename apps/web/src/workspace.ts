@@ -43,9 +43,7 @@ import {
 } from './workspace/tab-commands.js';
 import { exportSession, reopenClosedTab, restoreSession } from './workspace/session.js';
 import type {
-  AutosaveOptions,
   DocumentView,
-  SaveState,
   SessionTab,
   Tab,
   TabStateSnapshot,
@@ -55,16 +53,13 @@ import type {
 } from './workspace/types.js';
 
 export type {
-  AutosaveOptions,
   DocumentView,
   SaveState,
   SessionTab,
-  TabStateSnapshot,
   TabSummary,
   Workspace,
   WorkspaceOptions,
 } from './workspace/types.js';
-export { DOCUMENT_VIEWS } from './workspace/types.js';
 
 /** True for `folder` itself and for every path inside it. */
 const isAtOrBelow = (path: string, folder: string): boolean =>

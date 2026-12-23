@@ -15,7 +15,7 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
       control.set(value);
       onChange({ [key]: value });
     });
-    control.set(current[key] as Settings[K] & string);
+    control.set(current[key]);
     return el('div', 'om-settings-row', el('span', '', label), control.el);
   }
 

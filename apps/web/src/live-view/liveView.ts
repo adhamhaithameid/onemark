@@ -42,15 +42,6 @@ import { taskWidgetKeymap } from './widgets.js';
 
 export type RevealScope = 'element' | 'block';
 
-/** Elements whose marker children are hidden while the selection is elsewhere. */
-const INLINE_WITH_MARKS = new Set([
-  'StrongEmphasis',
-  'Emphasis',
-  'InlineCode',
-  'Strikethrough',
-  'Link',
-  'Image',
-]);
 const HIDEABLE_MARKS = new Set([
   'EmphasisMark',
   'CodeMark',
@@ -60,13 +51,6 @@ const HIDEABLE_MARKS = new Set([
   'LinkTitle',
   'LinkLabel', // the `[ref]` part of `[text][ref]`
 ]);
-const STYLE_CLASS: Record<string, string> = {
-  StrongEmphasis: 'ol-strong',
-  Emphasis: 'ol-em',
-  InlineCode: 'ol-code',
-  Strikethrough: 'ol-strike',
-  Link: 'ol-link',
-};
 
 const hide = Decoration.replace({});
 
@@ -138,6 +122,137 @@ export function atomicRangesOf(set: DecorationSet): DecorationSet {
   return Decoration.set(out, true);
 }
 
+type IterateSpec = Parameters<ReturnType<typeof syntaxTree>['iterate']>[0];
+type SyntaxNodeRef = Parameters<IterateSpec['enter']>[0];
+
+/** What a handler knows about the element it decorates. */
+interface Element {
+  node: SyntaxNodeRef;
+  state: EditorState;
+  tree: ReturnType<typeof syntaxTree>;
+  scope: RevealScope;
+  /** The part of the document to decorate: what is on screen. */
+  range: { from: number; to: number };
+  add(...decorations: Range<Decoration>[]): void;
+}
+type Handler = (element: Element) => void;
+
+const mark = (className: string): Handler => ({ node, add }) => add(Decoration.mark({ class: className }).range(node.from, node.to));
+
+/** True while the cursor is on a line of the element: its Markdown shows. */
+const onCursorLine = ({ state, node }: Element): boolean => selectionTouches(state, node.from, node.to, 'block');
+
+/** `end`, or one further when a space follows. */
+const withSpace = (state: EditorState, end: number): number => (state.sliceDoc(end, end + 1) === ' ' ? end + 1 : end);
+
+/** A class on each visible line of the element; its first and last line are known. */
+function eachLine({ state, node, range, add }: Element, classOf: (first: boolean, last: boolean) => string): void {
+  const first = state.doc.lineAt(node.from).number;
+  const last = state.doc.lineAt(Math.max(node.from, node.to - 1)).number;
+  // A table of 5,000 rows must not cost 5,000 decorations per key.
+  const from = Math.max(first, state.doc.lineAt(range.from).number);
+  const to = Math.min(last, state.doc.lineAt(range.to).number);
+  for (let n = from; n <= to; n++) {
+    add(Decoration.line({ class: classOf(n === first, n === last) }).range(state.doc.line(n).from));
+  }
+}
+
+function hideMarks({ node, add }: Element, names: ReadonlySet<string>): void {
+  for (let child = node.node.firstChild; child; child = child.nextSibling) {
+    if (names.has(child.name) && child.to > child.from) add(hide.range(child.from, child.to));
+  }
+}
+
+const heading = (level: number): Handler => (element) => {
+  const { node, state, add } = element;
+  add(Decoration.line({ class: `ol-h${level}` }).range(state.doc.lineAt(node.from).from));
+  const marker = node.node.getChild('HeaderMark');
+  if (marker && !onCursorLine(element)) add(hide.range(marker.from, withSpace(state, marker.to)));
+};
+
+/** A quote, or a GitHub alert when its first line is `> [!KIND]`. */
+const blockquote: Handler = (element) => {
+  const { node, state, add } = element;
+  const first = state.doc.lineAt(node.from);
+  const alert = /^(\s*>[ \t]?)\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/.exec(first.text);
+  if (!alert) {
+    eachLine(element, () => 'ol-quote');
+    return;
+  }
+  const [whole, before, name] = alert as unknown as [string, string, string];
+  const kind = name.toLowerCase();
+  eachLine(element, () => `ol-alert ol-alert-${kind}`);
+  if (onCursorLine(element)) return;
+  // The kind stands where GitHub shows its title.
+  const title = new TextWidget(name.charAt(0) + kind.slice(1), `ol-alert-title ol-alert-${kind}`);
+  add(Decoration.replace({ widget: title }).range(first.from + before.length, first.from + whole.length));
+};
+
+const quoteMark: Handler = (element) => {
+  const { node, state, add } = element;
+  if (!onCursorLine(element)) add(hide.range(node.from, withSpace(state, node.to)));
+};
+
+/** Bullets show as bullets. A task shows only its box. */
+const listMark: Handler = (element) => {
+  const { node, state, add } = element;
+  if (!/^[-*+]$/.test(state.sliceDoc(node.from, node.to)) || onCursorLine(element)) return;
+  if (node.node.nextSibling?.name === 'Task') add(hide.range(node.from, Math.min(node.to + 1, state.doc.length)));
+  else add(Decoration.replace({ widget: new TextWidget('•', 'ol-bullet') }).range(node.from, node.to));
+};
+
+/** The box is one unit: the cursor never lands inside it (ADR-0032). */
+const taskMarker: Handler = ({ node, state, add }) => {
+  if (node.to <= node.from) return;
+  const checked = state.sliceDoc(node.from, node.to) !== '[ ]';
+  add(Decoration.replace({ widget: new TaskWidget(checked, node.from), block: false }).range(node.from, node.to));
+};
+
+/** Code and tables keep every character, in the code font: columns line up. */
+const codeLines = (className: string): Handler => (element) =>
+  eachLine(element, (first, last) => `${className}${first ? ' ol-block-first' : ''}${last ? ' ol-block-last' : ''}`);
+
+const MATH_MARKS = new Set(['MathMark']);
+const inlineMath: Handler = (element) => {
+  const { node, state, scope } = element;
+  mark('ol-math')(element);
+  if (!selectionTouches(state, node.from, node.to, scope)) hideMarks(element, MATH_MARKS);
+};
+
+/** Bold, italic, code, strikethrough, links and images. */
+const inline = (className?: string): Handler => (element) => {
+  const { node, state, scope } = element;
+  if (className) mark(className)(element);
+  if (!selectionTouches(state, node.from, node.to, scope)) hideMarks(element, HIDEABLE_MARKS);
+};
+const sureLink = (className?: string): Handler => (element) => {
+  if (isSureLink(element.state, element.node, element.tree)) inline(className)(element);
+};
+
+const HANDLERS: Readonly<Record<string, Handler>> = {
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((level) => [`ATXHeading${level}`, heading(level)])),
+  Blockquote: blockquote,
+  QuoteMark: quoteMark,
+  ListMark: listMark,
+  TaskMarker: taskMarker,
+  FencedCode: codeLines('ol-codeblock'),
+  CodeBlock: codeLines('ol-codeblock'),
+  Table: codeLines('ol-table'),
+  Emoji: mark('ol-emoji'),
+  InlineMath: inlineMath,
+  FootnoteReference: mark('ol-footnote-ref'),
+  FootnoteDefinition: ({ node, state, add }) =>
+    add(Decoration.line({ class: 'ol-footnote' }).range(state.doc.lineAt(node.from).from)),
+  StrongEmphasis: inline('ol-strong'),
+  Emphasis: inline('ol-em'),
+  InlineCode: inline('ol-code'),
+  Strikethrough: inline('ol-strike'),
+  Link: sureLink('ol-link'),
+  Image: sureLink(),
+};
+/** The children of these are handled with them. */
+const CLOSED = new Set(['FencedCode', 'CodeBlock', 'Table']);
+
 /**
  * Pure function: decorations for the given ranges. Exported so tests and the
  * benchmark can call it without a DOM. `ranges` is the viewport in the plugin.
@@ -148,146 +263,23 @@ export function buildLiveDecorations(
   scope: RevealScope = 'element',
 ): DecorationSet {
   const out: Range<Decoration>[] = [];
+  const add = (...decorations: Range<Decoration>[]): void => void out.push(...decorations);
   const tree = syntaxTree(state);
-  const fmEnd = frontmatterEnd(state);
-  if (fmEnd > 0) {
-    for (let n = 1; n <= state.doc.lineAt(fmEnd).number; n++) {
-      out.push(Decoration.line({ class: 'ol-frontmatter' }).range(state.doc.line(n).from));
+  const frontmatter = frontmatterEnd(state);
+  if (frontmatter > 0) {
+    for (let n = 1; n <= state.doc.lineAt(frontmatter).number; n++) {
+      add(Decoration.line({ class: 'ol-frontmatter' }).range(state.doc.line(n).from));
     }
   }
-
-  for (const { from: rawFrom, to } of ranges) {
-    const from = Math.max(rawFrom, fmEnd);
+  for (const { from: start, to } of ranges) {
+    const from = Math.max(start, frontmatter);
     if (from >= to) continue;
     tree.iterate({
       from,
       to,
       enter(node) {
-        const name = node.name;
-
-        // Headings: style the whole line; hide `#`s (and the space after) off-cursor.
-        if (/^ATXHeading[1-6]$/.test(name)) {
-          out.push(Decoration.line({ class: `ol-h${name.slice(-1)}` }).range(state.doc.lineAt(node.from).from));
-          if (!selectionTouches(state, node.from, node.to, 'block')) {
-            const mark = node.node.getChild('HeaderMark');
-            if (mark) {
-              const end = state.sliceDoc(mark.to, mark.to + 1) === ' ' ? mark.to + 1 : mark.to;
-              out.push(hide.range(mark.from, end));
-            }
-          }
-          return;
-        }
-
-        // GitHub alerts (onemark-76u.11): decoration-only — a blockquote
-        // whose first line opens with `> [!KIND]`. The kind colours the
-        // quote's lines; the tag hides off-cursor. ADR-0032: alerts keep
-        // their colored bar; plain quotes get the neutral ol-quote bar.
-        if (name === 'Blockquote') {
-          const first = state.doc.lineAt(node.from);
-          const m = /^(\s*>[ \t]?)\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/.exec(first.text);
-          const lastLine = state.doc.lineAt(Math.max(node.from, node.to - 1)).number;
-          if (m) {
-            const kind = m[2]!.toLowerCase();
-            for (let n = first.number; n <= lastLine; n++) {
-              out.push(Decoration.line({ class: `ol-alert ol-alert-${kind}` }).range(state.doc.line(n).from));
-            }
-            if (!selectionTouches(state, node.from, node.to, 'block')) {
-              // The kind stands where GitHub shows its title.
-              const tagFrom = first.from + m[1]!.length;
-              const title = m[2]!.charAt(0) + kind.slice(1);
-              out.push(
-                Decoration.replace({ widget: new TextWidget(title, `ol-alert-title ol-alert-${kind}`) }).range(
-                  tagFrom,
-                  tagFrom + (m[0].length - m[1]!.length),
-                ),
-              );
-            }
-            return;
-          }
-          for (let n = first.number; n <= lastLine; n++) {
-            out.push(Decoration.line({ class: 'ol-quote' }).range(state.doc.line(n).from));
-          }
-          return;
-        }
-
-        if (name === 'QuoteMark') {
-          // Hidden per line, so the line under the cursor shows its marker.
-          if (!selectionTouches(state, node.from, node.to, 'block')) {
-            const end = state.sliceDoc(node.to, node.to + 1) === ' ' ? node.to + 1 : node.to;
-            out.push(hide.range(node.from, end));
-          }
-          return;
-        }
-
-        // Bullets show as bullets; a task shows only its box.
-        if (name === 'ListMark') {
-          if (/^[-*+]$/.test(state.sliceDoc(node.from, node.to)) && !selectionTouches(state, node.from, node.to, 'block')) {
-            const isTask = node.node.nextSibling?.name === 'Task';
-            if (isTask) out.push(hide.range(node.from, Math.min(node.to + 1, state.doc.length)));
-            else out.push(Decoration.replace({ widget: new TextWidget('•', 'ol-bullet') }).range(node.from, node.to));
-          }
-          return;
-        }
-
-        // Code and tables keep every character, in the code font, so columns
-        // line up while the writer edits them.
-        if (name === 'FencedCode' || name === 'CodeBlock' || name === 'Table') {
-          const kind = name === 'Table' ? 'ol-table' : 'ol-codeblock';
-          const last = state.doc.lineAt(node.to).number;
-          const start = state.doc.lineAt(node.from).number;
-          for (let n = start; n <= last; n++) {
-            const edge = `${n === start ? ' ol-block-first' : ''}${n === last ? ' ol-block-last' : ''}`;
-            out.push(Decoration.line({ class: `${kind}${edge}` }).range(state.doc.line(n).from));
-          }
-          return;
-        }
-
-        // Task checkboxes (ADR-0032): the TaskMarker range ([ ]/[x]) is
-        // replaced by a real checkbox widget; clicking it rewrites exactly
-        // the box character (widgets.ts). The marker is atomic, so cursor
-        // and selection never land inside it.
-        if (name === 'TaskMarker') {
-          if (node.to > node.from) {
-            const text = state.sliceDoc(node.from, node.to);
-            const checked = text !== '[ ]';
-            out.push(Decoration.replace({ widget: new TaskWidget(checked, node.from), block: false }).range(node.from, node.to));
-          }
-          return;
-        }
-
-        // Extension nodes from live-view/extensions.ts (onemark-76u.11).
-        if (name === 'Emoji') {
-          out.push(Decoration.mark({ class: 'ol-emoji' }).range(node.from, node.to));
-          return;
-        }
-        if (name === 'InlineMath') {
-          out.push(Decoration.mark({ class: 'ol-math' }).range(node.from, node.to));
-          if (!selectionTouches(state, node.from, node.to, scope)) {
-            for (let c = node.node.firstChild; c; c = c.nextSibling) {
-              if (c.name === 'MathMark' && c.to > c.from) out.push(hide.range(c.from, c.to));
-            }
-          }
-          return;
-        }
-        if (name === 'FootnoteReference') {
-          out.push(Decoration.mark({ class: 'ol-footnote-ref' }).range(node.from, node.to));
-          return;
-        }
-        if (name === 'FootnoteDefinition') {
-          out.push(Decoration.line({ class: 'ol-footnote' }).range(state.doc.lineAt(node.from).from));
-          return;
-        }
-
-        if (INLINE_WITH_MARKS.has(name)) {
-          if ((name === 'Link' || name === 'Image') && !isSureLink(state, node, tree)) return;
-          const cls = STYLE_CLASS[name];
-          if (cls) out.push(Decoration.mark({ class: cls }).range(node.from, node.to));
-          if (!selectionTouches(state, node.from, node.to, scope)) {
-            for (let c = node.node.firstChild; c; c = c.nextSibling) {
-              if (HIDEABLE_MARKS.has(c.name) && c.to > c.from) out.push(hide.range(c.from, c.to));
-            }
-          }
-        }
+        HANDLERS[node.name]?.({ node, state, tree, scope, range: { from, to }, add });
+        return !CLOSED.has(node.name);
       },
     });
   }

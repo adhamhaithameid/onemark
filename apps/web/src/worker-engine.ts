@@ -27,7 +27,7 @@ export interface WorkerEngine extends MarkdownEngine {
 export function startWorkerEngine(workerFactory?: () => Worker): WorkerEngine {
   const worker =
     workerFactory?.() ??
-    (new Worker(new URL('./parse.worker.ts', import.meta.url), { type: 'module' }) as Worker);
+    (new Worker(new URL('./parse.worker.ts', import.meta.url), { type: 'module' }));
 
   const pending = new Map<number, Pending>();
   let nextId = 1;
@@ -65,21 +65,21 @@ export function startWorkerEngine(workerFactory?: () => Worker): WorkerEngine {
       void options;
       const id = nextId++;
       return new Promise<MarkdownNode>((resolve, reject) => {
-        pending.set(id, { resolve: resolve as never, reject, kind: 'ast' });
+        pending.set(id, { resolve: resolve, reject, kind: 'ast' });
         worker.postMessage({ id, source });
       });
     },
     renderUnsafeBlocks(source: string, theme: 'light' | 'dark'): Promise<string[]> {
       const id = nextId++;
       return new Promise<string[]>((resolve, reject) => {
-        pending.set(id, { resolve: resolve as never, reject, kind: 'blocks' });
+        pending.set(id, { resolve: resolve, reject, kind: 'blocks' });
         worker.postMessage({ id, source, render: { theme } });
       });
     },
     index(request: string): Promise<string> {
       const id = nextId++;
       return new Promise<string>((resolve, reject) => {
-        pending.set(id, { resolve: resolve as never, reject, kind: 'answer' });
+        pending.set(id, { resolve: resolve, reject, kind: 'answer' });
         worker.postMessage({ id, index: request });
       });
     },

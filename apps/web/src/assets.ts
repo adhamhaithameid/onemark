@@ -9,13 +9,7 @@
  * sortable, collision-free within a second for one writer, and readable in
  * GitHub after push (the acceptance is author-verified on the desktop flow).
  *
- * Storage: the sink interface is satisfied per platform. `MemoryAssetSink`
- * is the test double and the no-persistence fallback; `OpfsAssetSink` writes
- * a real `assets/` directory through the browser's OPFS API, typed by local
- * structural interfaces (the same pattern packages/storage uses — nothing in
- * that package changed). Desktop (Tauri) writes into the opened folder via
- * the folder adapter; that wiring ships with the desktop shell (unverified
- * here, reported in the bead notes).
+ * `platform.ts` stores the bytes; `MemoryAssetSink` is the test double.
  */
 
 import TurndownService from 'turndown';
@@ -37,44 +31,6 @@ export class MemoryAssetSink implements AssetSink {
 
   async read(name: string): Promise<Uint8Array | undefined> {
     return this.files.get(name);
-  }
-}
-
-/** Local structural views of the OPFS surface (browser API; no package changed). */
-interface OpfsDirLike {
-  getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<OpfsDirLike>;
-  getFileHandle(name: string, options?: { create?: boolean }): Promise<{
-    createWritable(options?: { keepExistingData?: boolean }): Promise<{
-      write(data: string | BufferSource | Blob): Promise<void>;
-      close(): Promise<void>;
-    }>;
-  }>;
-}
-
-/** Writes pasted assets into a real `assets/` directory in OPFS. */
-export class OpfsAssetSink implements AssetSink {
-  private readonly dir: Promise<OpfsDirLike>;
-
-  constructor(root?: OpfsDirLike) {
-    // The root comes from navigator.storage.getDirectory() in the browser.
-    this.dir = root
-      ? Promise.resolve(root)
-      : (navigator.storage.getDirectory() as unknown as Promise<OpfsDirLike>).then((r) =>
-          r.getDirectoryHandle('assets', { create: true }),
-        );
-  }
-
-  async put(name: string, data: Uint8Array): Promise<string> {
-    // `name` is `assets/<file>`; the sink lives INSIDE the assets dir.
-    const file = name.replace(/^assets\//, '');
-    const dir = await this.dir;
-    const handle = await dir.getFileHandle(file, { create: true });
-    const writable = await handle.createWritable();
-    // The structural write surface takes BufferSource; a Uint8Array view
-    // over a plain ArrayBuffer satisfies it, and the boundary is ours.
-    await writable.write(data as unknown as BufferSource);
-    await writable.close();
-    return name;
   }
 }
 
@@ -144,15 +100,12 @@ export async function pasteInto(
     if (!sink) return false;
     const name = assetFileName(content.image.mime, content.when ?? new Date());
     const path = await sink.put(name, content.image.bytes);
-    const pos = view.state.selection.main.head;
-    const insert = `![pasted](${path})`;
-    view.dispatch({ changes: { from: pos, insert }, selection: { anchor: pos + insert.length } });
+    view.dispatch(view.state.replaceSelection(`![pasted](${path})`));
     return true;
   }
   if (content.html) {
     const md = htmlToMarkdown(content.html);
-    const pos = view.state.selection.main.head;
-    view.dispatch({ changes: { from: pos, insert: md }, selection: { anchor: pos + md.length } });
+    view.dispatch(view.state.replaceSelection(md));
     return true;
   }
   return false;
