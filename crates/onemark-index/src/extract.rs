@@ -3,10 +3,27 @@
 //! The text comes from comrak's tree, so a `#tag` or `[[link]]` inside code
 //! never counts.
 
+use std::ops::Range;
+
 use comrak::nodes::{AstNode, NodeValue};
 use comrak::{parse_document, Arena, Options};
 
 const SNIPPET_CHARS: usize = 160;
+
+/// Windows editors write it at the start; it would hide the first `#`.
+pub(crate) const BYTE_ORDER_MARK: &str = "\u{feff}";
+
+/// How the index reads a note. The rewriter must see the same tree.
+pub(crate) fn note_options() -> Options<'static> {
+    let mut options = Options::default();
+    options.extension.table = true;
+    options.extension.strikethrough = true;
+    options.extension.tasklist = true;
+    // Without it, `[!TIP]` is text and shows in the list.
+    options.extension.alerts = true;
+    options.extension.front_matter_delimiter = Some("---".to_string());
+    options
+}
 
 /// The facts of one note.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -17,26 +34,26 @@ pub struct Extract {
     pub snippet: String,
     /// Lowercase, unique, in order of appearance, without `#`.
     pub tags: Vec<String>,
-    /// Targets of `[[wikilinks]]` and of relative links, without anchors.
+    /// Targets of `[[wikilinks]]`, without headings.
     pub links: Vec<String>,
+    /// Targets of `[text](relative.md)` links, without headings.
+    pub urls: Vec<String>,
     pub tasks_done: usize,
     pub tasks_total: usize,
     pub words: usize,
 }
 
-pub fn extract(source: &str) -> Extract {
-    // Windows editors write a byte order mark; it would hide the first `#`.
-    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-    let mut options = Options::default();
-    options.extension.table = true;
-    options.extension.strikethrough = true;
-    options.extension.tasklist = true;
-    // Without it, `[!TIP]` is text and shows in the list.
-    options.extension.alerts = true;
-    options.extension.front_matter_delimiter = Some("---".to_string());
+impl Extract {
+    /// The targets of every link to another note.
+    pub fn targets(&self) -> impl Iterator<Item = &String> {
+        self.links.iter().chain(&self.urls)
+    }
+}
 
+pub fn extract(source: &str) -> Extract {
+    let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
     let arena = Arena::new();
-    let root = parse_document(&arena, source, &options);
+    let root = parse_document(&arena, source, &note_options());
     let mut out = Extract::default();
     let mut has_heading = false;
     let mut snippet = String::new();
@@ -53,14 +70,16 @@ pub fn extract(source: &str) -> Extract {
             }
             NodeValue::Link(link) => {
                 if let Some(target) = relative_target(&link.url) {
-                    push_unique(&mut out.links, target);
+                    push_unique(&mut out.urls, target);
                 }
             }
             NodeValue::Heading(_) | NodeValue::Paragraph | NodeValue::TableCell => {
                 let is_heading = matches!(value, NodeValue::Heading(_));
                 let (visible, scannable) = inline_text(node);
                 out.words += visible.split_whitespace().count();
-                scan_tags(&scannable, &mut out.tags);
+                scan_tags(&scannable, None, |_, tag| {
+                    push_unique(&mut out.tags, tag.to_string());
+                });
                 scan_wikilinks(&scannable, &mut out.links);
                 let visible = visible.split_whitespace().collect::<Vec<_>>().join(" ");
                 if is_heading && !has_heading {
@@ -147,14 +166,19 @@ fn is_tag_char(c: char) -> bool {
 }
 
 /// `#tag`, `#nested/tag` and Bear's `#several words#`. A `#` inside a word
-/// does not start a tag, and `#123` is an issue number, not a tag.
-fn scan_tags(text: &str, tags: &mut Vec<String>) {
-    let mut previous: Option<char> = None;
-    let mut rest = text;
-    while let Some(c) = rest.chars().next() {
-        let after = &rest[c.len_utf8()..];
+/// does not start a tag, and `#123` is an issue number, not a tag. `found`
+/// gets the bytes with their signs and the lowercase tag.
+pub(crate) fn scan_tags(
+    text: &str,
+    mut previous: Option<char>,
+    mut found: impl FnMut(Range<usize>, &str),
+) {
+    let mut at = 0;
+    while let Some(c) = text[at..].chars().next() {
+        let after = &text[at + c.len_utf8()..];
         let at_boundary =
             previous.is_none_or(|p| p.is_whitespace() || matches!(p, '(' | '[' | ','));
+        previous = Some(c);
         if c == '#' && at_boundary {
             let end = after.find(|c| !is_tag_char(c)).unwrap_or(after.len());
             let word = &after[..end];
@@ -168,18 +192,14 @@ fn scan_tags(text: &str, tags: &mut Vec<String>) {
             let tag = closed.unwrap_or(word);
             let clean = tag.trim_matches('/').to_lowercase();
             if clean.chars().any(char::is_alphabetic) {
-                push_unique(tags, clean);
-                previous = tag.chars().last();
-                rest = &after[tag.len()..];
-                if closed.is_some() {
-                    previous = Some('#');
-                    rest = &rest[1..];
-                }
+                let end = at + 1 + tag.len() + usize::from(closed.is_some());
+                found(at..end, &clean);
+                previous = text[..end].chars().next_back();
+                at = end;
                 continue;
             }
         }
-        previous = Some(c);
-        rest = after;
+        at += c.len_utf8();
     }
 }
 
@@ -199,10 +219,11 @@ fn scan_wikilinks(text: &str, links: &mut Vec<String>) {
 }
 
 /// The path of a link to another file of the library, or `None` for the web.
-fn relative_target(url: &str) -> Option<String> {
+pub(crate) fn relative_target(url: &str) -> Option<String> {
     let path = url.split(['#', '?']).next().unwrap_or("");
     let is_web = path.contains(':') || path.starts_with("//");
-    let is_note = path.to_ascii_lowercase().ends_with(".md");
+    let lower = path.to_ascii_lowercase();
+    let is_note = lower.ends_with(".md") || lower.ends_with(".markdown");
     (!is_web && is_note).then(|| path.replace("%20", " "))
 }
 
@@ -234,7 +255,7 @@ fn unquote(value: &str) -> &str {
     value.trim().trim_matches(['"', '\''])
 }
 
-fn clean_tag(value: &str) -> String {
+pub(crate) fn clean_tag(value: &str) -> String {
     unquote(value).trim_start_matches('#').to_lowercase()
 }
 
@@ -333,7 +354,8 @@ mod tests {
             "[[Plan]] [[Plan|again]] [[Notes/Day one#Top]] [a](sub/b%20c.md#x) \
              [web](https://x.dev/a.md) [img](a.png) `[[code]]`\n",
         );
-        assert_eq!(note.links, ["Plan", "Notes/Day one", "sub/b c.md"]);
+        assert_eq!(note.links, ["Plan", "Notes/Day one"]);
+        assert_eq!(note.urls, ["sub/b c.md"]);
     }
 
     #[test]

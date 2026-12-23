@@ -9,6 +9,16 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- A rename or a move of a note or folder repairs the links to it and from it, in `[[wiki]]` and `[text](url)` form.
+- Tags can be renamed or removed in every note: right-click a tag, or press it long on a phone.
+- Search operators: `tag:`, `#`, `path:`, `file:`, `title:`, `content:`, `task-todo:`, `task-done:`, `"exact words"`, `-not` and `OR`.
+- `<picture>` with a light and a dark version. The app never changes the pixels of an image.
+
+### Fixed
+- A small note with a wide table no longer uses 181 MB.
+- The desktop app lists `.markdown` files too.
+
 ### 2026-12-23: one interface on every platform (ADR-0036)
 
 **Added**

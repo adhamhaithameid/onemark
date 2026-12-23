@@ -207,7 +207,10 @@ pub fn library_index_folder(library: State<'_, Library>, root: String) -> Result
     let listing: Vec<(String, u64)> = library_list_tree(library.clone(), root.clone())?
         .into_iter()
         .filter(|e| e.kind == TreeKind::File && e.size <= MAX_INDEXED_BYTES)
-        .filter(|e| e.path.to_lowercase().ends_with(".md"))
+        .filter(|e| {
+            let path = e.path.to_lowercase();
+            path.ends_with(".md") || path.ends_with(".markdown")
+        })
         .map(|e| (e.path, e.modified_at_ms))
         .collect();
     let mut index = library.index.lock().map_err(|e| e.to_string())?;

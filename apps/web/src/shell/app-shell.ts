@@ -9,6 +9,7 @@
 import type { MarkdownEngine } from '@onemark/engine';
 import type { AtomicStorageProvider, LibraryStore, TreeStorageProvider } from '@onemark/storage';
 
+import { changeTag, describeEdits, repairLinks, type EditResult } from '../library-edits.js';
 import { noteEditor } from '../note-editor.js';
 import { isNotePath, type NoteIndex, type NoteOverview, type NoteQuery, type NoteRow } from '../note-index.js';
 import { createNotePreview, resolveRelative, scrollToHeading, toggleTask, type NotePreview } from '../note-preview.js';
@@ -150,6 +151,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   const navigation = createNavigation({
     onSelect: (next) => select(next),
     onFolderMenu: (path, x, y) => openMenu({ x, y }, folderMenu(path)),
+    onTagMenu: (tag, x, y) => openMenu({ x, y }, tagMenu(tag)),
     onNewFolder: () => void newFolder(''),
     onDropNote: (path, folder) => void moveNote(path, folder),
   });
@@ -506,15 +508,46 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     if (name !== '') await rename(path, baseName(await freePath(folderOf(path), name)));
   }
 
+  /**
+   * Moves a note or a folder and repairs the links to it and from it.
+   * Answers what to tell the user about the links.
+   */
+  async function relocate(
+    path: string,
+    to: string,
+    move: () => Promise<{ path: string }>,
+    mark: () => Promise<unknown>,
+  ): Promise<{ next: string; links: string | undefined }> {
+    // A waiting save would write the old name again.
+    await workspace.flushSaves();
+    await index.refresh();
+    const relinks = await index.relink(path, to);
+    const { path: next } = await move();
+    workspace.relocate(path, next);
+    await mark().catch(() => undefined);
+    if (scope.kind === 'folder' && scope.value === path) scope = { kind: 'folder', value: next };
+    const links = await finishEdits('Links updated', await repairLinks(storage, index, relinks));
+    return { next, links };
+  }
+  /** Shows what a change to many files did, also in the open notes. */
+  async function finishEdits(what: string, result: EditResult): Promise<string | undefined> {
+    if (result.changed > 0) {
+      await syncOpenNotes();
+      library.announce?.();
+    }
+    await refresh();
+    return describeEdits(what, result);
+  }
+
   async function rename(path: string, newName: string): Promise<void> {
     await attempt('The name did not change.', async () => {
-      // A waiting save would write the old name again.
-      await workspace.flushSaves();
-      const { path: next } = await tree.renamePath(path, newName);
-      workspace.relocate(path, next);
-      await markers.renamePath(library.id, path, newName).catch(() => undefined);
-      if (scope.kind === 'folder' && scope.value === path) scope = { kind: 'folder', value: next };
-      await refresh();
+      const { links } = await relocate(
+        path,
+        inFolder(folderOf(path), newName),
+        () => tree.renamePath(path, newName),
+        () => markers.renamePath(library.id, path, newName),
+      );
+      if (links) toast(links);
     });
   }
   async function askRename(path: string): Promise<void> {
@@ -526,12 +559,14 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   async function moveNote(path: string, folder: string): Promise<void> {
     if (folderOf(path) === folder) return;
     await attempt('The note did not move.', async () => {
-      await workspace.flushSaves();
-      const { path: next } = await tree.movePath(path, folder);
-      workspace.relocate(path, next);
-      await markers.movePath(library.id, path, folder).catch(() => undefined);
-      await refresh();
-      toast(`Moved to ${folder === '' ? library.name : folder}`, { label: 'Undo', run: () => void moveNote(next, folderOf(path)) });
+      const { next, links } = await relocate(
+        path,
+        inFolder(folder, baseName(path)),
+        () => tree.movePath(path, folder),
+        () => markers.movePath(library.id, path, folder),
+      );
+      const moved = `Moved to ${folder === '' ? library.name : folder}`;
+      toast(links ? `${moved}. ${links}` : moved, { label: 'Undo', run: () => void moveNote(next, folderOf(path)) });
     });
   }
   function askMove(path: string): void {
@@ -600,6 +635,48 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       await markers.deletePath(library.id, path).catch(() => undefined);
       await refresh();
     });
+  }
+
+  // ── Tags ────────────────────────────────────────────────────────────────
+  async function editTag(tag: string, next: string | null): Promise<void> {
+    await attempt('The tag did not change.', async () => {
+      await workspace.flushSaves();
+      await index.refresh();
+      const result = await changeTag(storage, index, tag, next);
+      if (next !== null && result.changed > 0 && scope.kind === 'tag' && scope.value === tag) {
+        scope = { kind: 'tag', value: next };
+      }
+      const said = await finishEdits(next === null ? `#${tag} removed` : `#${tag} is now #${next}`, result);
+      if (said) toast(said);
+    });
+  }
+  async function askRenameTag(tag: string): Promise<void> {
+    const answer = await promptDialog({ title: `Rename #${tag}`, label: 'New tag', value: tag, action: 'Rename' });
+    const next = answer?.replace(/^#|#$/g, '').replace(/^\/+|\/+$/g, '').trim().toLowerCase();
+    if (!next || next === tag) return;
+    if (!/^[\p{L}\p{N}_/ -]*\p{L}[\p{L}\p{N}_/ -]*$/u.test(next)) {
+      toast('A tag needs a letter. It can hold letters, numbers, spaces, - _ and /.', undefined, 'error');
+      return;
+    }
+    await editTag(tag, next);
+  }
+  async function askRemoveTag(tag: string): Promise<void> {
+    const { length } = await index.query({ tag });
+    const sure = await confirmDialog({
+      title: `Remove #${tag} from ${length === 1 ? '1 note' : `${length} notes`}?`,
+      detail: 'The notes stay. Tags below this one go too.',
+      action: 'Remove tag',
+      danger: true,
+    });
+    if (sure) await editTag(tag, null);
+  }
+  function tagMenu(tag: string): Array<MenuItem | '-'> {
+    return [
+      { label: 'New note with this tag', icon: 'compose', run: () => (select({ kind: 'tag', value: tag }), void newNote()) },
+      { label: 'Rename tag…', icon: 'tag', run: () => void askRenameTag(tag) },
+      '-',
+      { label: 'Remove tag…', icon: 'trash', danger: true, run: () => void askRemoveTag(tag) },
+    ];
   }
 
   // ── Menus ───────────────────────────────────────────────────────────────
@@ -784,17 +861,22 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   });
 
   let asking = false;
-  const onDiskChange = (): void => {
-    void refresh();
+  async function syncOpenNotes(): Promise<void> {
     if (asking) return; // one question at a time
     asking = true;
-    void workspace.syncWithDisk((title) =>
-      confirmDialog({
-        title: `${title} changed in another place`,
-        detail: 'You also have changes here that are not saved. Keep mine replaces the other version. Cancel loads it and drops your changes.',
-        action: 'Keep mine',
-      }),
-    ).finally(() => (asking = false));
+    await workspace
+      .syncWithDisk((title) =>
+        confirmDialog({
+          title: `${title} changed in another place`,
+          detail: 'You also have changes here that are not saved. Keep mine replaces the other version. Cancel loads it and drops your changes.',
+          action: 'Keep mine',
+        }),
+      )
+      .finally(() => (asking = false));
+  }
+  const onDiskChange = (): void => {
+    void refresh();
+    void syncOpenNotes();
   };
   const onVisibility = (): void => {
     if (document.visibilityState === 'hidden') void workspace.flushSaves();
