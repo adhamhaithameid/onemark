@@ -18,9 +18,14 @@ concurrency:
 
 jobs:
   rust:
-    name: Rust — note index
+    name: Rust — note index (${{ matrix.shard }} of 6)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      # Every shard reports its survivors, also when another one has some.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
@@ -28,10 +33,15 @@ jobs:
         with: { tool: cargo-mutants }
       # Code 2: a mutant survived, so the job fails. Code 3: no survivor, but a
       # mutant looped for ever until the timeout, which is a catch too.
-      - run: cargo mutants -p onemark-index -j 2 --no-shuffle --timeout 60 || [ $? -eq 3 ]
+      # The tests with ten thousand notes check the speed. They took most of
+      # the time here, once per mutant; the Rust job of ci.yml runs them.
+      - run: |
+          cargo mutants -p onemark-index -j 2 --no-shuffle --timeout 60 \
+            --shard "$((${{ matrix.shard }} - 1))/6" \
+            -- -- --skip ten_thousand_notes || [ $? -eq 3 ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: mutants-rust, path: mutants.out }
+        with: { name: 'mutants-rust-${{ matrix.shard }}', path: mutants.out }
 
   typescript:
     name: TypeScript — code that touches files and pages

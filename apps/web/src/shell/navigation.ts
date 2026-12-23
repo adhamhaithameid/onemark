@@ -27,6 +27,7 @@ export function scopeTitle(scope: Scope): string {
 export interface NavigationHooks {
   onSelect(scope: Scope): void;
   onFolderMenu(path: string, x: number, y: number): void;
+  onTagMenu(tag: string, x: number, y: number): void;
   onNewFolder(): void;
   /** A note was dropped on a folder; the empty path is the library itself. */
   onDropNote(notePath: string, folder: string): void;
@@ -97,6 +98,8 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
         if (kind === 'folder') {
           dropTarget(button, value);
           onContextMenu(button, (x, y) => hooks.onFolderMenu(value, x, y));
+        } else {
+          onContextMenu(button, (x, y) => hooks.onTagMenu(value, x, y));
         }
         const line = el('div', 'om-nav-line', button);
         if (values.some((other) => other.startsWith(`${value}/`))) {

@@ -176,6 +176,54 @@ describe('managing files', () => {
     expect(await read('docs/Roadmap.md')).toBe('new text');
   });
 
+  const menuOf = (row: string, item: string): void => {
+    const all = [...root.querySelectorAll<HTMLElement>('.om-row, .om-nav-row')];
+    const target = all.find((r) => r.dataset['path'] === row || r.querySelector('.om-nav-label')?.textContent === row);
+    if (!target) throw new Error(`no row "${row}"`);
+    target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    press(item);
+  };
+  // jsdom does not submit a dialog form.
+  const answer = (text: string): void => {
+    document.querySelector<HTMLInputElement>('dialog input')!.value = text;
+    document.querySelector('dialog')!.close('ok');
+  };
+
+  it('repairs the links of other notes after a rename and a move', async () => {
+    await tree.createFile('docs/Beta.md', '[p](Plan.md) and [[Home]]\n');
+    await start();
+    await shell!.openNote('Home.md'); // the repair also reaches an open note
+    menuOf('docs/Plan.md', 'Rename…');
+    answer('Road map');
+    await vi.waitFor(async () => expect(await read('Home.md')).toBe('# Home\n\nSee [[Road map]].\n'));
+    await vi.waitFor(async () => expect(await read('docs/Beta.md')).toBe('[p](Road%20map.md) and [[Home]]\n'));
+    await vi.waitFor(() => expect(pane().textContent).toContain('Road map'));
+    expect(document.querySelector('.om-toast')?.textContent).toBe('Links updated in 2 notes');
+  });
+
+  it('renames a tag in every note, and removes it', async () => {
+    await tree.createFile('Two.md', '#work and `#work`\n');
+    await start();
+    menuOf('work', 'Rename tag…');
+    answer('#Job');
+    await vi.waitFor(async () => expect(await read('docs/Plan.md')).toContain('#job/launch'));
+    expect(await read('Two.md')).toBe('#job and `#work`\n');
+    await vi.waitFor(() => expect(root.querySelector('.om-nav-list')?.textContent).toContain('job'));
+    menuOf('job', 'Remove tag…');
+    await vi.waitFor(() => expect(document.querySelector('dialog')?.textContent).toContain('2 notes'));
+    document.querySelector('dialog')!.close('ok');
+    await vi.waitFor(async () => expect(await read('Two.md')).toBe(' and `#work`\n'.trimStart()));
+    expect(await read('docs/Plan.md')).not.toContain('#job');
+  });
+
+  it('refuses a tag name that is not a tag', async () => {
+    await start();
+    menuOf('work', 'Rename tag…');
+    answer('123');
+    await vi.waitFor(() => expect(document.querySelector('.om-toast')?.textContent).toContain('needs a letter'));
+    expect(await read('docs/Plan.md')).toContain('#work/launch');
+  });
+
   it('deletes a note and brings it back with Undo', async () => {
     const app = await start();
     await app.openNote('docs/Plan.md');

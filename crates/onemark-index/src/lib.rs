@@ -9,14 +9,22 @@
 //! structure to keep correct.
 
 mod extract;
+mod names;
 mod protocol;
+mod rewrite;
+mod search;
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 pub use extract::{extract, Extract};
 pub use protocol::handle;
+pub use rewrite::{rewrite_links, rewrite_tag, LinkChange};
+
+use names::{folder_of, join, relative, Names};
+use search::{is_nested, Search, Subject};
 
 struct Note {
     facts: Extract,
@@ -49,7 +57,7 @@ pub struct TagCount {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Query {
-    /// Every word must occur in the title, the path or the text.
+    /// Words and operators; see `search.rs`.
     pub text: String,
     /// This tag or a tag nested in it.
     pub tag: Option<String>,
@@ -75,10 +83,35 @@ pub struct Overview {
     pub tags: Vec<TagCount>,
 }
 
+/// The links of one note that a move breaks.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Relink {
+    /// Where the note is after the move.
+    pub path: String,
+    pub changes: Vec<LinkChange>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GraphNode {
+    /// `None` for a note that a link names but that does not exist.
+    pub path: Option<String>,
+    pub title: String,
+    pub tags: Vec<String>,
+}
+
+/// All notes and the links between them, as positions in `nodes`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Graph {
+    pub nodes: Vec<GraphNode>,
+    pub links: Vec<(usize, usize)>,
+}
+
 #[derive(Default)]
 pub struct NoteIndex {
     // Ordered, so every answer is the same on every platform.
     notes: BTreeMap<String, Note>,
+    /// Built at the first link after a change.
+    names: OnceCell<Names>,
 }
 
 impl NoteIndex {
@@ -94,6 +127,7 @@ impl NoteIndex {
             modified_at,
         };
         self.notes.insert(path.to_string(), note);
+        self.names.take();
     }
 
     /// Drops the notes that are gone and returns the paths that need
@@ -101,6 +135,7 @@ impl NoteIndex {
     pub fn sync(&mut self, listing: &[(String, u64)]) -> Vec<String> {
         let present: BTreeSet<&str> = listing.iter().map(|(path, _)| path.as_str()).collect();
         self.notes.retain(|path, _| present.contains(path.as_str()));
+        self.names.take();
         listing
             .iter()
             .filter(|(path, time)| self.notes.get(path).is_none_or(|n| n.modified_at != *time))
@@ -109,20 +144,20 @@ impl NoteIndex {
     }
 
     pub fn query(&self, query: &Query) -> Vec<NoteRow> {
-        let text = query.text.to_lowercase();
-        let words: Vec<&str> = text.split_whitespace().collect();
+        let search = Search::parse(&query.text);
         let mut hits: Vec<(bool, &String, &Note)> = self
             .notes
             .iter()
             .filter(|(path, note)| matches(query, path, note))
             .filter_map(|(path, note)| {
                 let title = display_title(path, note).to_lowercase();
-                let path_text = path.to_lowercase();
-                let found = words
-                    .iter()
-                    .all(|w| title.contains(w) || path_text.contains(w) || note.text.contains(w));
-                let in_title = !words.is_empty() && words.iter().all(|w| title.contains(w));
-                found.then_some((in_title, path, note))
+                let found = search.matches(&Subject {
+                    title: &title,
+                    path: &path.to_lowercase(),
+                    text: &note.text,
+                    facts: &note.facts,
+                });
+                found.then(|| (search.in_title(&title), path, note))
             })
             .collect();
         hits.sort_by(|(title_a, path_a, a), (title_b, path_b, b)| {
@@ -177,39 +212,113 @@ impl NoteIndex {
         }
     }
 
-    /// The note that `target` means when `from` links to it: an exact path,
-    /// a path relative to `from`, then a file name or a title.
+    fn names(&self) -> &Names {
+        self.names
+            .get_or_init(|| self.names_after(|path| path.to_string()))
+    }
+
+    /// The names once every path is replaced by `moved(path)`.
+    fn names_after(&self, moved: impl Fn(&str) -> String) -> Names {
+        let mut notes: Vec<_> = self
+            .notes
+            .iter()
+            .map(|(path, note)| (moved(path), note.facts.title.as_str()))
+            .collect();
+        notes.sort();
+        Names::new(notes.into_iter())
+    }
+
+    /// The note that `target` means when `from` links to it.
     pub fn resolve(&self, target: &str, from: &str) -> Option<String> {
-        let with_ext = |p: &str| {
-            if p.to_lowercase().ends_with(".md") {
-                p.to_string()
-            } else {
-                format!("{p}.md")
-            }
+        self.names().resolve(target, from).map(str::to_string)
+    }
+
+    /// The links to change when a note or a folder moves. Ask before the move.
+    pub fn relink(&self, from: &str, to: &str) -> Vec<Relink> {
+        let moved = |path: &str| match path.strip_prefix(from) {
+            Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{to}{rest}"),
+            _ => path.to_string(),
         };
-        let file = with_ext(target.trim_start_matches('/'));
-        let folder = from.rfind('/').map_or("", |i| &from[..i]);
-        for candidate in [join(folder, &file), join("", &file)].into_iter().flatten() {
-            if self.notes.contains_key(&candidate) {
-                return Some(candidate);
+        let before = self.names();
+        let after = self.names_after(moved);
+        let mut relinks = Vec::new();
+        for (path, note) in &self.notes {
+            let new_path = moved(path);
+            let mut changes = Vec::new();
+            let here = folder_of(&new_path);
+            // What the target means after the move, when the move matters.
+            let meaning = |target: &str| {
+                let old = before.resolve(target, path)?;
+                let new = moved(old);
+                (new != old || new_path != *path).then_some(new)
+            };
+            for target in &note.facts.links {
+                if let Some(new) = meaning(target) {
+                    // A link by title keeps its text. A link by file name must
+                    // name a file again, because Obsidian knows no titles.
+                    let by_file = before.resolve_file(target, path).is_some();
+                    let found = match by_file {
+                        true => after.resolve_file(target, &new_path),
+                        false => after.resolve(target, &new_path),
+                    };
+                    if found != Some(&new) {
+                        let text = wiki_target(&after, &new, &new_path);
+                        changes.push(LinkChange::wiki(target, text));
+                    }
+                }
+            }
+            for target in &note.facts.urls {
+                if let Some(new) = meaning(target) {
+                    // Other programs read a Markdown link as a path only.
+                    if join(here, target).as_ref() != Some(&new) {
+                        changes.push(LinkChange::url(target, relative(here, &new)));
+                    }
+                }
+            }
+            if !changes.is_empty() {
+                relinks.push(Relink {
+                    path: new_path,
+                    changes,
+                });
             }
         }
-        if target.contains('/') {
-            return None;
+        relinks
+    }
+
+    /// Every note and every link, for the graph view.
+    pub fn graph(&self) -> Graph {
+        let mut graph = Graph::default();
+        let mut position: BTreeMap<String, usize> = BTreeMap::new();
+        for (path, note) in &self.notes {
+            position.insert(path.clone(), graph.nodes.len());
+            graph.nodes.push(GraphNode {
+                path: Some(path.clone()),
+                title: display_title(path, note).to_string(),
+                tags: note.facts.tags.clone(),
+            });
         }
-        let wanted = file.to_lowercase();
-        let title = target.to_lowercase();
-        let name_of = |path: &str| path.rsplit('/').next().unwrap_or(path).to_lowercase();
-        self.notes
-            .keys()
-            .find(|path| name_of(path) == wanted)
-            .or_else(|| {
-                self.notes
-                    .iter()
-                    .find(|(_, note)| note.facts.title.to_lowercase() == title)
-                    .map(|(path, _)| path)
-            })
-            .cloned()
+        let mut missing: BTreeMap<String, usize> = BTreeMap::new();
+        let mut links = BTreeSet::new();
+        for (from, (path, note)) in self.notes.iter().enumerate() {
+            for target in note.facts.targets() {
+                let to = match self.names().resolve(target, path) {
+                    Some(found) => position[found],
+                    None => *missing.entry(target.to_lowercase()).or_insert_with(|| {
+                        graph.nodes.push(GraphNode {
+                            path: None,
+                            title: target.clone(),
+                            tags: Vec::new(),
+                        });
+                        graph.nodes.len() - 1
+                    }),
+                };
+                if to != from {
+                    links.insert((from, to));
+                }
+            }
+        }
+        graph.links = links.into_iter().collect();
+        graph
     }
 
     /// The notes that link to `path`, newest first.
@@ -220,9 +329,8 @@ impl NoteIndex {
             .filter(|(from, _)| from.as_str() != path)
             .filter(|(from, note)| {
                 note.facts
-                    .links
-                    .iter()
-                    .any(|link| self.resolve(link, from).as_deref() == Some(path))
+                    .targets()
+                    .any(|link| self.names().resolve(link, from) == Some(path))
             })
             .map(|(from, note)| row(from, note))
             .collect();
@@ -232,20 +340,14 @@ impl NoteIndex {
 }
 
 fn matches(query: &Query, path: &str, note: &Note) -> bool {
-    let nested = |value: &str, parent: &str| {
-        value == parent
-            || value
-                .strip_prefix(parent)
-                .is_some_and(|r| r.starts_with('/'))
-    };
     query
         .tag
         .as_ref()
-        .is_none_or(|tag| note.facts.tags.iter().any(|t| nested(t, tag)))
+        .is_none_or(|tag| note.facts.tags.iter().any(|t| is_nested(t, tag)))
         && query
             .folder
             .as_ref()
-            .is_none_or(|folder| nested(path, folder))
+            .is_none_or(|folder| is_nested(path, folder))
         && (!query.open_tasks || has_open_tasks(note))
         && (!query.untagged || note.facts.tags.is_empty())
         && query.since.is_none_or(|time| note.modified_at >= time)
@@ -277,24 +379,17 @@ fn row(path: &str, note: &Note) -> NoteRow {
     }
 }
 
-/// Joins and resolves `.` and `..`; `None` when the path leaves the library.
-fn join(folder: &str, relative: &str) -> Option<String> {
-    let mut parts: Vec<&str> = folder.split('/').filter(|s| !s.is_empty()).collect();
-    for segment in relative.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            name => parts.push(name),
-        }
-    }
-    Some(parts.join("/"))
+/// The shortest wikilink from `from` that means `path`.
+fn wiki_target(names: &Names, path: &str, from: &str) -> String {
+    let without_extension = path.strip_suffix(".md").unwrap_or(path);
+    let name = names::file_name(without_extension);
+    let is_clear = names.resolve_file(name, from) == Some(path);
+    if is_clear { name } else { without_extension }.to_string()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{NoteIndex, Query};
+    use super::{LinkChange, NoteIndex, Query};
 
     fn library() -> NoteIndex {
         let mut index = NoteIndex::new();
@@ -458,6 +553,104 @@ mod tests {
         };
         assert_eq!(links("docs/Plan.md"), ["Home.md"]);
         assert_eq!(links("Home.md"), ["docs/Beta.md"]);
+    }
+
+    #[test]
+    fn a_rename_changes_only_the_links_that_break() {
+        let mut index = library();
+        // A link by title still works after a rename of the file.
+        index.upsert("t.md", "[[Launch plan]]\n", 1);
+        let relinks = index.relink("docs/Plan.md", "docs/Roadmap.md");
+        assert_eq!(relinks.len(), 1);
+        assert_eq!(relinks[0].path, "Home.md");
+        let change = LinkChange::wiki("Plan", "Roadmap".into());
+        assert_eq!(relinks[0].changes, [change]);
+    }
+
+    #[test]
+    fn a_link_by_file_name_does_not_become_a_link_by_title() {
+        let mut index = NoteIndex::new();
+        index.upsert("Plan.md", "# Plan\n", 1);
+        index.upsert("t.md", "[[Plan]]\n", 1);
+        let relinks = index.relink("Plan.md", "Map.md");
+        assert_eq!(relinks[0].changes, [LinkChange::wiki("Plan", "Map".into())]);
+    }
+
+    #[test]
+    fn a_folder_move_repairs_links_in_both_directions() {
+        let relinks = library().relink("docs", "old/docs");
+        // `[[Plan]]` in Home still finds the note by its name.
+        let home = LinkChange::url("docs/Beta.md", "old/docs/Beta.md".into());
+        // The moved note links back over one more folder.
+        let beta = LinkChange::url("../Home.md", "../../Home.md".into());
+        let got: Vec<_> = relinks
+            .iter()
+            .map(|r| (r.path.as_str(), r.changes.clone()))
+            .collect();
+        assert_eq!(
+            got,
+            [("Home.md", vec![home]), ("old/docs/Beta.md", vec![beta])]
+        );
+    }
+
+    #[test]
+    fn a_folder_with_a_similar_name_stays() {
+        let mut index = NoteIndex::new();
+        index.upsert("doc/a.md", "x\n", 1);
+        index.upsert("docs/b.md", "x\n", 1);
+        index.upsert("t.md", "[a](doc/a.md) [b](docs/b.md)\n", 1);
+        let relinks = index.relink("doc", "new");
+        assert_eq!(relinks.len(), 1);
+        assert_eq!(
+            relinks[0].changes,
+            [LinkChange::url("doc/a.md", "new/a.md".into())]
+        );
+    }
+
+    #[test]
+    fn two_notes_with_one_name_get_the_full_path() {
+        let mut index = library();
+        index.upsert("a/Same.md", "x\n", 1);
+        index.upsert("b/Other.md", "x\n", 1);
+        index.upsert("t.md", "[[Other]]\n", 1);
+        let relinks = index.relink("b/Other.md", "b/Same.md");
+        assert_eq!(
+            relinks[0].changes,
+            [LinkChange::wiki("Other", "b/Same".into())]
+        );
+    }
+
+    #[test]
+    fn the_graph_has_every_note_and_every_missing_one_once() {
+        let mut index = library();
+        index.upsert(
+            "z.md",
+            "[[Nowhere]] [[nowhere]] [[z]] [[Plan]] [[Launch plan]]\n",
+            1,
+        );
+        let graph = index.graph();
+        let titles: Vec<_> = graph.nodes.iter().map(|n| n.title.as_str()).collect();
+        assert_eq!(titles, ["Home", "Beta", "Launch plan", "z", "Nowhere"]);
+        assert_eq!(graph.nodes[4].path, None);
+        assert_eq!(graph.links, [(0, 1), (0, 2), (1, 0), (3, 2), (3, 4)]);
+    }
+
+    #[test]
+    fn follows_the_links_of_ten_thousand_notes_quickly() {
+        let mut index = NoteIndex::new();
+        for i in 0..10_000 {
+            let links: String = (1..6)
+                .map(|k| format!("[[n{}]] ", (i * k) % 10_000))
+                .collect();
+            index.upsert(&format!("d{}/n{i}.md", i % 50), &links, i);
+        }
+        let start = std::time::Instant::now();
+        assert_eq!(index.graph().nodes.len(), 10_000);
+        assert!(!index.backlinks("d1/n1.md").is_empty());
+        assert!(!index.relink("d1/n1.md", "d1/new.md").is_empty());
+        let took = start.elapsed();
+        println!("graph, backlinks and relink: {took:?}");
+        assert!(took.as_secs() < 5, "{took:?}");
     }
 
     #[test]

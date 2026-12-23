@@ -12,6 +12,7 @@
     "apps/web/src/workspace/file-format.ts",
     "apps/web/src/note-preview.ts",
     "apps/web/src/note-index.ts",
+    "apps/web/src/library-edits.ts",
     "apps/web/src/tauri-folder-tree-adapter.ts",
     "apps/web/src/shell/settings.ts",
     "apps/web/src/workspace/autosave.ts",

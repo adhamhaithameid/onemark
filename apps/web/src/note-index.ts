@@ -34,6 +34,26 @@ export interface NoteOverview {
   tags: Array<{ tag: string; count: number }>;
 }
 
+export interface LinkChange {
+  form: 'wiki' | 'url';
+  from: string;
+  to: string;
+}
+
+/** The links of one note that a move breaks. */
+export interface Relink {
+  /** Where the note is after the move. */
+  path: string;
+  changes: LinkChange[];
+}
+
+export interface NoteGraph {
+  /** A node without a path is a note that a link names but that is missing. */
+  nodes: Array<{ path: string | null; title: string; tags: string[] }>;
+  /** Positions in `nodes`: from, to. */
+  links: Array<[number, number]>;
+}
+
 export interface NoteIndex {
   /** Reads the notes that changed since the last call. */
   refresh(): Promise<void>;
@@ -42,6 +62,12 @@ export interface NoteIndex {
   /** The note that a link in `from` means, or null. */
   resolve(target: string, from: string): Promise<string | null>;
   backlinks(path: string): Promise<NoteRow[]>;
+  /** What to repair when a note or folder moves. Ask before the move. */
+  relink(from: string, to: string): Promise<Relink[]>;
+  /** The new text, or null when no safe edit exists. */
+  rewriteLinks(source: string, changes: LinkChange[]): Promise<string | null>;
+  rewriteTag(source: string, from: string, to: string | null): Promise<string | null>;
+  graph(): Promise<NoteGraph>;
 }
 
 type Ask = (request: string) => Promise<string>;
@@ -69,6 +95,10 @@ function client(ask: Ask, refresh: () => Promise<void>): NoteIndex {
     overview: () => send({ op: 'overview' }),
     resolve: (target, from) => send({ op: 'resolve', target, from }),
     backlinks: (path) => send({ op: 'backlinks', path }),
+    relink: (from, to) => send({ op: 'relink', from, to }),
+    rewriteLinks: (source, changes) => send({ op: 'rewriteLinks', source, changes }),
+    rewriteTag: (source, from, to) => send({ op: 'rewriteTag', source, from, to }),
+    graph: () => send({ op: 'graph' }),
   };
 }
 
