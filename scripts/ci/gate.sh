@@ -160,16 +160,25 @@ case "$name" in
       # check (found 2026-12-18), so this gate starts the preview server
       # itself. OM_E2E_SERVER=external makes the Playwright config reuse it:
       # in CI the config otherwise refuses a busy port (first real run).
-      (cd apps/web && corepack pnpm run dev:preview >> "../../$log" 2>&1 &)
+      port="${OM_E2E_PORT:-4173}"
+      if curl -s -o /dev/null "http://localhost:$port/"; then
+        # The tests would run against the page of another project.
+        note "e2e: port $port is in use. Set OM_E2E_PORT to a free one."
+        finish fail
+        exit 1
+      fi
+      (cd apps/web && exec ./node_modules/.bin/vite preview --port "$port" --strictPort >> "../../$log" 2>&1) &
+      server=$!
       for _ in $(seq 1 30); do
-        curl -sf -o /dev/null http://localhost:4173/ && break
+        curl -sf -o /dev/null "http://localhost:$port/" && break
         sleep 1
       done
       run corepack pnpm --filter @onemark/web exec playwright install chromium --with-deps || rc=1
       if [ "$rc" -eq 0 ]; then
         OM_E2E_SERVER=external run corepack pnpm --filter @onemark/web test:e2e --project chromium || rc=1
       fi
-      lsof -ti tcp:4173 | xargs kill -9 2>/dev/null || true
+      # Only the server of this gate: the port can belong to another project.
+      kill "$server" 2>/dev/null || true
     fi
     [ "$rc" -eq 0 ] && finish pass || finish fail
     ;;
