@@ -6,7 +6,7 @@
  * formatting toolbar (onemark-76u.4) so it hides with its tab.
  */
 
-import { Compartment, type Extension } from '@codemirror/state';
+import { Compartment, EditorState, Transaction, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import type { LanguageSupport } from '@codemirror/language';
@@ -15,6 +15,7 @@ import { createFormattingToolbar, formatting } from '../formatting.js';
 import { editingExtensions } from '../editing.js';
 import type { AssetSink } from '../assets.js';
 import { bindScrollSync } from './scroll-sync.js';
+import { formatOf, toEditor } from './file-format.js';
 import type { Tab } from './types.js';
 
 export interface EditorHostParams {
@@ -55,9 +56,9 @@ export function makeEditorHost(params: EditorHostParams): Tab {
   host.className = 'om-editor-host';
   const liveComp = new Compartment();
   const langComp = new Compartment();
-  const view = new EditorView({
-    parent: host,
-    doc: params.content,
+  const stateOf = (file: string): EditorState =>
+    EditorState.create({
+    doc: toEditor(file),
     extensions: [
       lineNumbers(),
       highlightActiveLine(),
@@ -84,6 +85,8 @@ export function makeEditorHost(params: EditorHostParams): Tab {
       EditorView.updateListener.of((update) => {
         const tab = holder.tab;
         if (!tab || !update.docChanged) return;
+        // Loading a file is not an edit; the loader renders it.
+        if (update.transactions.every((tr) => tr.annotation(Transaction.addToHistory) === false)) return;
         tab.dirty = true;
         params.onDirty(tab);
         // Only the visible tab drives the shared preview pane.
@@ -91,6 +94,7 @@ export function makeEditorHost(params: EditorHostParams): Tab {
       }),
     ],
   });
+  const view = new EditorView({ parent: host, state: stateOf(params.content) });
   // The formatting toolbar sits above its tab's editor (onemark-76u.4); it
   // binds this tab's view and hides with the host when the tab is inactive.
   if (params.formatting) {
@@ -103,12 +107,37 @@ export function makeEditorHost(params: EditorHostParams): Tab {
     ref: undefined,
     dirty: false,
     diskText: params.content,
+    format: formatOf(params.content),
     saveState: 'idle',
     view,
     host,
     unbindScroll: bindScrollSync(view.scrollDOM, params.previewPane),
     liveComp,
     langComp,
+    load(file) {
+      if (view.inView) {
+        // On screen: a change keeps the scroll position and the cursor.
+        const { head } = view.state.selection.main;
+        const text = toEditor(file);
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: text },
+          selection: { anchor: Math.min(head, text.length) },
+          // Loading is not an edit: undo must never return to the old text.
+          annotations: Transaction.addToHistory.of(false),
+        });
+      } else {
+        // Hidden, CodeMirror would draw every line of a changed document:
+        // 36,000 for a 1 MB note. A new state draws only the first screen.
+        const spellcheck = view.contentDOM.getAttribute('spellcheck');
+        view.setState(stateOf(file));
+        if (spellcheck !== null) view.contentDOM.setAttribute('spellcheck', spellcheck);
+        tab.liveApplied = false;
+        tab.extApplied = false;
+      }
+      tab.dirty = false;
+      tab.diskText = file;
+      tab.format = formatOf(file);
+    },
     liveApplied: false,
     extApplied: false,
   };

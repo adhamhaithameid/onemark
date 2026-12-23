@@ -31,4 +31,4 @@
 export const CSP_META =
   "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; " +
   "img-src 'self' data: https:; media-src 'none'; connect-src 'self' ipc: http://ipc.localhost; " +
-  "script-src 'self' 'wasm-unsafe-eval'";
+  "script-src 'self' 'wasm-unsafe-eval'; manifest-src 'self'";

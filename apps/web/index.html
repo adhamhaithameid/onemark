@@ -5,10 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="light dark" />
     <title>OneMark</title>
+    <meta name="description" content="Markdown notes, rendered as GitHub renders them" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icon-192.png" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <style>
+      /* The first screen, before any other file arrives on a slow network. */
+      .boot { display: grid; place-content: center; height: 100vh; font: 15px system-ui, sans-serif; color: #59636e; }
+      @media (prefers-color-scheme: dark) { html { background: #0d1117; } .boot { color: #9198a1; } }
+    </style>
     <link id="theme-active" rel="stylesheet" href="./themes/github-light.css" />
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app"><p class="boot" role="status">Opening your notes…</p></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

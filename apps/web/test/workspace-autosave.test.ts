@@ -54,14 +54,16 @@ function gatedStorage() {
   }
   /** Lands the oldest open write, then lets the workspace continue. */
   async function land(): Promise<void> {
+    await flush(); // a save reads the file before it writes
     open.shift()?.release();
     await flush();
   }
   async function failOldest(error: Error): Promise<void> {
+    await flush();
     open.shift()?.fail(error);
     await flush();
   }
-  return { inner, started, open, storage, land, failOldest };
+  return { inner, started, open, storage, flush, land, failOldest };
 }
 
 type Gate = ReturnType<typeof gatedStorage>;
@@ -209,6 +211,7 @@ describe('autosave through the workspace (onemark-b97)', () => {
 
     workspace.setDocumentText('now');
     const saving = workspace.save();
+    await gate.flush();
     expect(gate.started).toEqual(['now']);
     await gate.land();
     expect((await saving)?.id).toBe(ref.id);
@@ -246,6 +249,7 @@ describe('autosave through the workspace (onemark-b97)', () => {
     workspace.setDocumentText('notes changed');
 
     const flushed = workspace.flushSaves();
+    await gate.flush();
     expect(gate.started).toEqual(['notes changed', 'other changed']);
     await gate.land();
     await gate.land();
@@ -277,6 +281,7 @@ describe('autosave through the workspace (onemark-b97)', () => {
 
     workspace.setDocumentText('close me');
     const closing = workspace.closeTab(id, { confirmDirty });
+    await gate.flush();
     expect(gate.started).toEqual(['close me']);
     await gate.land();
     await expect(closing).resolves.toBe(true);
@@ -349,5 +354,19 @@ describe('autosave through the workspace (onemark-b97)', () => {
     ws = undefined;
     await vi.advanceTimersByTimeAsync(5000);
     expect(gate.started).toEqual([]);
+  });
+
+  it('tries a failed save again, so a full disk only costs time', async () => {
+    const gate = gatedStorage();
+    const workspace = makeWorkspace(gate.storage, { intervalMs: 1000 });
+    const ref = await openSeeded(workspace, gate);
+    workspace.setDocumentText('must land');
+    await vi.advanceTimersByTimeAsync(1000);
+    await gate.failOldest(new Error('disk full'));
+    expect(active(workspace).saveState).toBe('failed');
+    await vi.advanceTimersByTimeAsync(6000);
+    await gate.land();
+    expect(await gate.inner.read(ref)).toBe('must land');
+    expect(active(workspace).saveState).toBe('saved');
   });
 });

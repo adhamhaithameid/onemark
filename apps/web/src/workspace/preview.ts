@@ -1,12 +1,8 @@
 /**
- * The preview pipeline. Worker path (perf rungs 1+2, ADR-0019/0022): the
- * worker returns unsafe top-level blocks; this module sanitises them per
- * straddling group (ADR-0023 — sanitiseHtml per group, joined, is exactly
- * what sanitiseBlocks does) and mounts each unit whole, or virtualised above
- * the rung-4 threshold (onemark-7et.2). Inline path (integration tests):
- * parse + renderToUnsafeBlocks with the same mounting. Math hydrates at
- * string level before a unit mounts; mermaid and RTL/bidi hydration run on
- * the mounted pane; `afterRender` re-syncs the frontmatter panel.
+ * The preview pipeline. The worker (or, in tests, this thread) renders the
+ * note to unsafe HTML blocks. This module sanitises them, typesets the math
+ * and puts them on the page: all of a small note, or the visible chunks of a
+ * big one (`block-virtualiser.ts`).
  */
 
 import type { MarkdownEngine, MarkdownNode } from '@onemark/engine';
@@ -51,6 +47,19 @@ export interface PreviewRenderer {
   destroy(): void;
 }
 
+/** Text of the first render of a big note: a few screens. */
+const LEADING_CHARS = 20_000;
+
+/** The start of a note, cut at an empty line outside a code fence. */
+export function leadingPart(source: string): string | undefined {
+  for (let end = source.lastIndexOf('\n\n', LEADING_CHARS); end > 0; end = source.lastIndexOf('\n\n', end - 1)) {
+    const part = source.slice(0, end + 1);
+    const fences = part.match(/^ {0,3}(?:```|~~~)/gm)?.length ?? 0;
+    if (fences % 2 === 0) return part;
+  }
+  return undefined;
+}
+
 export function createPreviewRenderer(params: PreviewRendererParams): PreviewRenderer {
   const { engine, highlighter, previewPane } = params;
   const threshold = params.thresholdBytes ?? VIRTUALISE_THRESHOLD_BYTES;
@@ -62,80 +71,83 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
   let turn = 0;
 
   /**
-   * Sanitised mount units: straddling raw-HTML groups stay atomic, and each
-   * unit is the smallest HTML the preview can mount alone.
+   * Sanitise, then typeset math: nothing else may enter the page. A block that
+   * the browser cannot handle (Safari gives up on 10,000 nested quotes) shows
+   * as plain text, so the rest of the note stays readable.
    */
-  function mountUnits(units: string[]): void {
+  const makeSafe = (unsafe: string): string => {
+    try {
+      return hydrateMathInHtml(sanitiseHtml(unsafe));
+    } catch (error) {
+      console.warn('OneMark: a block shows as plain text', error);
+      const pre = document.createElement('pre');
+      pre.textContent = unsafe.replace(/<[^>]*>/g, '').trim();
+      return pre.outerHTML;
+    }
+  };
+
+  function mount(blocks: string[]): void {
+    const units = groupStraddlingBlocks(blocks).map(joinBlocks);
     const total = units.reduce((sum, unit) => sum + unit.length, 0);
     virtualiser?.destroy();
     virtualiser = undefined;
     if (shouldVirtualise(total, threshold) && intersectionObserverAvailable()) {
       virtualiser = mountVirtualisedBlocks(previewPane, units, {
-        // Math hydrates at string level just before its unit mounts — the
-        // same sanitise-then-hydrate order the whole-document path uses.
-        prepare: (unit) => hydrateMathInHtml(unit),
+        render: makeSafe,
         mounted: (slot) => {
           void hydrateMermaid(slot);
+          hydrateDirection(slot);
           params.onMounted?.(slot);
         },
       });
       return;
     }
-    previewPane.innerHTML = hydrateMathInHtml(joinBlocks(units));
-    void hydrateMermaid(previewPane);
+    // One unit at a time: the sanitiser's cost grows faster than its input.
+    previewPane.innerHTML = joinBlocks(units.map(makeSafe));
+  }
+
+  async function blocksOf(source: string, theme: 'light' | 'dark'): Promise<string[]> {
+    if (params.renderHtml) return params.renderHtml(source, theme);
+    const ast: MarkdownNode = await engine.parse(source, GFM_OPTIONS);
+    // A grammar that fails to load leaves plain code, never a failed render.
+    if (highlighter) await highlighter.ensureLanguages(collectFenceLanguages(ast)).catch(() => {});
+    return renderToUnsafeBlocks(ast, {
+      ...(highlighter ? { highlighter, theme } : {}),
+      urlPolicy: true,
+      headingAnchors: true,
+      softBreakAsBr: true,
+    });
   }
 
   return {
     async render(source: string): Promise<void> {
       const current = ++turn;
       const theme = document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light';
-      if (params.renderHtml) {
-        // Worker path: parse+render+highlight happened off-thread; sanitise
-        // the blocks (chunked, linear) and hydrate math here, on the main
-        // thread's complete DOM (fail-closed).
-        const blocks = await params.renderHtml(source, theme);
+      // A big note shows its start at once; the rest follows.
+      const start = params.renderHtml && source.length > threshold ? leadingPart(source) : undefined;
+      if (start !== undefined) {
+        const blocks = await blocksOf(start, theme);
         if (current !== turn) return;
-        mountUnits(
-          groupStraddlingBlocks(blocks).map((group) =>
-            sanitiseHtml(joinBlocks(group)),
-          ),
-        );
-      } else {
-        const ast: MarkdownNode = await engine.parse(source, GFM_OPTIONS);
-        if (highlighter) {
-          // Rung 3 loads grammars lazily; the inline path pre-loads the
-          // document's fence languages exactly as the worker path does. A
-          // failed load degrades that fence to plain escaped code — an
-          // enhancement, never a failed render.
-          await highlighter.ensureLanguages(collectFenceLanguages(ast)).catch(() => {});
-        }
-        if (current !== turn) return;
-        // The unsafe-blocks path mirrors renderToSafeHtml's forced options;
-        // the sanitise+hydrate happens in mountUnits, per block above the
-        // threshold and whole-document below it.
-        const unsafeBlocks = renderToUnsafeBlocks(ast, {
-          ...(highlighter ? { highlighter, theme } : {}),
-          urlPolicy: true,
-          headingAnchors: true,
-          softBreakAsBr: true,
-        });
-        mountUnits(
-          groupStraddlingBlocks(unsafeBlocks).map((group) => sanitiseHtml(joinBlocks(group))),
-        );
+        mount(blocks);
       }
-      await hydrateMermaid(previewPane);
+      const blocks = await blocksOf(source, theme);
       if (current !== turn) return;
-      // RTL/bidi (onemark-76u.8): app-level hydration on the rendered DOM —
-      // the renderer's output stays byte-exact for the fidelity gates.
-      hydrateDirection(previewPane);
-      if (!virtualiser) params.onMounted?.(previewPane);
+      const scrollTop = previewPane.scrollTop;
+      mount(blocks);
+      if (start !== undefined) previewPane.scrollTop = scrollTop;
+      if (!virtualiser) {
+        await hydrateMermaid(previewPane);
+        if (current !== turn) return;
+        hydrateDirection(previewPane);
+        params.onMounted?.(previewPane);
+      }
       params.afterRender?.(source);
     },
 
     previewHtml(): string {
       // Virtualised panes hold a window of the document, not the document;
       // the contract promises the document (export, integration tests).
-      return virtualiser ? virtualiser.fullHtml : previewPane.innerHTML;
+      return virtualiser ? virtualiser.fullHtml() : previewPane.innerHTML;
     },
 
     destroy(): void {

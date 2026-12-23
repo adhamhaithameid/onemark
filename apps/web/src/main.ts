@@ -87,4 +87,17 @@ async function boot(): Promise<void> {
   }
 }
 
-void boot();
+boot().catch((error: unknown) => {
+  // A blank page tells the user nothing, and their notes are safe.
+  const message = document.createElement('p');
+  message.className = 'boot';
+  message.setAttribute('role', 'alert');
+  message.textContent = 'OneMark could not start. Your notes are not changed. Reload the page to try again.';
+  document.getElementById('app')?.replaceChildren(message);
+  throw error;
+});
+
+// The web app keeps working without a network. Tauri has its files already.
+if (!IN_TAURI && import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => void navigator.serviceWorker.register('./sw.js').catch(() => undefined));
+}

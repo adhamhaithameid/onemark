@@ -1,129 +1,134 @@
 /**
- * Preview virtualisation (perf ladder rung 4, onemark-7et.2; ADR-0019 ladder
- * item 4). Above the threshold the preview mounts a *window* of the
- * document's sanitised top-level blocks: each block occupies a placeholder
- * `<div>` that holds its measured height when far from the viewport and its
- * real HTML when near. The savings are structural — the DOM carries a bounded
- * number of live subtrees regardless of document size — and they stack with
- * the off-thread pipeline of rungs 1–3, which still produces the HTML.
+ * Preview virtualisation (perf ladder rung 4, onemark-7et.2). Above the
+ * threshold the page holds a list of slots, and only the slots near the
+ * screen hold content.
  *
- * Blocks arrive as sanitised units already grouped by `groupStraddlingBlocks`
- * (ADR-0023): a unit is the smallest HTML that can be mounted alone. Math and
- * mermaid hydration runs per mount, after the unit enters the DOM — the same
- * order the whole-document path uses (sanitise, then hydrate).
+ * A slot is a chunk of many blocks, not one block. One slot per block made
+ * 18,000 elements for a 1 MB note, and because an empty slot has no height,
+ * all of them counted as visible: each mounted and forced a layout, for 13 of
+ * the 17 seconds that the note took to open. A chunk has an estimated height
+ * from the start, and the observer reports real heights without a layout.
  *
- * Without IntersectionObserver the caller mounts everything (jsdom, old
- * webviews): virtualisation is an enhancement, never a render risk.
+ * `render` runs when a chunk mounts, so sanitising is lazy too. Nothing
+ * enters the page without it.
+ *
+ * Blocks arrive grouped by `groupStraddlingBlocks` (ADR-0023): a unit is the
+ * smallest HTML that can be mounted alone. Without IntersectionObserver the
+ * caller mounts everything.
  */
+
+import { joinBlocks } from '@onemark/renderer';
 
 export const VIRTUALISE_THRESHOLD_BYTES = 200_000;
 
+/** HTML per slot: a few screens of text. */
+const CHUNK_BYTES = 16_000;
+/** Pixels per byte of HTML before the first chunk is measured. */
+const GUESSED_HEIGHT_PER_BYTE = 0.2;
+
 export interface BlockVirtualiser {
-  /** The full, joined HTML of every block — what `previewHtml()` must return. */
-  fullHtml: string;
+  /** The HTML of the whole note. Sanitises what was never on screen. */
+  fullHtml(): string;
   destroy(): void;
 }
 
-type IntersectionObserverLike = {
-  observe(target: Element): void;
-  unobserve(target: Element): void;
-  disconnect(): void;
-};
+interface ObserverEntry {
+  target: Element;
+  isIntersecting: boolean;
+  boundingClientRect?: { height: number };
+}
 
 type IntersectionObserverCtor = new (
-  callback: (entries: { target: Element; isIntersecting: boolean }[]) => void,
-  options?: { rootMargin?: string },
-) => IntersectionObserverLike;
+  callback: (entries: ObserverEntry[]) => void,
+  options?: { root?: Element | null; rootMargin?: string },
+) => { observe(target: Element): void; disconnect(): void };
 
-/**
- * Mounts the sanitised units as a virtualised preview and returns the
- * full-document HTML plus the teardown.
- *
- * `prepare` transforms a unit's HTML just before it enters the DOM (math
- * hydration — a string-level pass, so it stays per-mount); `mounted` runs
- * after a unit is in the DOM (mermaid hydration needs the live element).
- */
+/** Joins units into chunks. A small note still gets enough chunks to test. */
+function chunk(units: readonly string[]): string[] {
+  const total = units.reduce((sum, unit) => sum + unit.length, 0);
+  const size = Math.min(CHUNK_BYTES, total / 40);
+  const chunks: string[] = [];
+  let current: string[] = [];
+  let length = 0;
+  for (const unit of units) {
+    current.push(unit);
+    length += unit.length;
+    if (length < size) continue;
+    chunks.push(joinBlocks(current));
+    current = [];
+    length = 0;
+  }
+  if (current.length > 0) chunks.push(joinBlocks(current));
+  return chunks;
+}
+
 export function mountVirtualisedBlocks(
   pane: HTMLElement,
-  units: string[],
+  units: readonly string[],
   hooks: {
-    prepare?: (unit: string, index: number) => string;
+    /** Unsafe HTML in, HTML that may enter the page out. */
+    render(unsafe: string): string;
     mounted?: (slot: HTMLElement) => void;
-  } = {},
+  },
 ): BlockVirtualiser {
-  // A fresh render replaces the previous one — the whole-document path's
-  // innerHTML assignment self-clears, and the virtualised path must too,
-  // or consecutive renders would accumulate stale blocks.
-  pane.replaceChildren();
-  // Each placeholder reserves its block's rendered height once measured, so
-  // proportional scroll sync and the scrollbar stay stable while unmounted.
-  const slots: HTMLElement[] = units.map((_, index) => {
+  const chunks = chunk(units);
+  const rendered = new Map<number, string>();
+  const htmlOf = (index: number): string => {
+    let html = rendered.get(index);
+    if (html === undefined) {
+      html = hooks.render(chunks[index] as string);
+      rendered.set(index, html);
+    }
+    return html;
+  };
+
+  const slots = chunks.map((_, index) => {
     const slot = pane.ownerDocument.createElement('div');
     slot.dataset['onemarkBlock'] = String(index);
-    pane.appendChild(slot);
     return slot;
   });
-
-  const mountUnit = (slot: HTMLElement): void => {
-    const index = Number(slot.dataset['onemarkBlock']);
-    const unit = units[index];
-    if (unit === undefined || slot.hasAttribute('data-onemark-mounted')) return;
-    slot.innerHTML = hooks.prepare ? hooks.prepare(unit, index) : unit;
+  const mount = (slot: HTMLElement): void => {
+    if (slot.hasAttribute('data-onemark-mounted')) return;
+    slot.innerHTML = htmlOf(Number(slot.dataset['onemarkBlock']));
     slot.setAttribute('data-onemark-mounted', '');
-    // Reserve the measured height so unmounting below cannot shift scroll.
-    slot.style.minHeight = `${slot.getBoundingClientRect().height}px`;
+    slot.style.minHeight = '';
     hooks.mounted?.(slot);
   };
 
-  const unmountUnit = (slot: HTMLElement): void => {
-    if (!slot.hasAttribute('data-onemark-mounted')) return;
-    slot.innerHTML = '';
-    slot.removeAttribute('data-onemark-mounted');
-  };
+  // The first chunk is on screen at once, and it tells how tall text is here.
+  const first = slots[0];
+  if (first) mount(first);
+  pane.replaceChildren(...slots);
+  const measured = first ? first.getBoundingClientRect().height : 0;
+  const perByte = measured > 0 && chunks[0] ? measured / chunks[0].length : GUESSED_HEIGHT_PER_BYTE;
+  slots.forEach((slot, index) => {
+    if (index > 0) slot.style.minHeight = `${Math.round((chunks[index] as string).length * perByte)}px`;
+  });
 
-  const observerCtor = (globalThis as { IntersectionObserver?: IntersectionObserverCtor })
-    .IntersectionObserver;
-  if (!observerCtor) throw new Error('virtualisation requires IntersectionObserver');
-  const observer = new observerCtor(
+  const Observer = (globalThis as { IntersectionObserver?: IntersectionObserverCtor }).IntersectionObserver;
+  if (!Observer) throw new Error('virtualisation requires IntersectionObserver');
+  const observer = new Observer(
     (entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) mountUnit(entry.target as HTMLElement);
-        else unmountUnit(entry.target as HTMLElement);
+      for (const { target, isIntersecting, boundingClientRect } of entries) {
+        const slot = target as HTMLElement;
+        if (isIntersecting) mount(slot);
+        else if (slot.hasAttribute('data-onemark-mounted')) {
+          // Keep the height, so the text on screen does not move.
+          if (boundingClientRect) slot.style.minHeight = `${boundingClientRect.height}px`;
+          slot.replaceChildren();
+          slot.removeAttribute('data-onemark-mounted');
+        }
       }
     },
-    // Two viewports of lead time: a fast scroll should land on mounted HTML.
-    { rootMargin: '2000px 0px' },
+    // Two screens ahead: a fast scroll lands on content.
+    { root: pane, rootMargin: '2000px 0px' },
   );
-
   for (const slot of slots) observer.observe(slot);
-  // The first viewport's blocks must be live immediately: the observer fires
-  // asynchronously, and the caller's render must not flash empty content.
-  for (const slot of slots.slice(0, firstWindow(units))) mountUnit(slot);
 
   return {
-    fullHtml: units.join(''),
-    destroy() {
-      observer.disconnect();
-    },
+    fullHtml: () => joinBlocks(chunks.map((_, index) => htmlOf(index))),
+    destroy: () => observer.disconnect(),
   };
-}
-
-/**
- * How many leading units to mount eagerly: enough to fill a few viewports,
- * bounded both by bytes (100 KB of HTML) and by fraction (a quarter of the
- * document) so the mounted window stays bounded on any virtualised document —
- * a 13 KB document and a 1 MB one mount the same small first window.
- */
-function firstWindow(units: string[]): number {
-  let bytes = 0;
-  let count = 0;
-  for (const unit of units) {
-    bytes += unit.length;
-    count += 1;
-    if (bytes > 100_000) break;
-  }
-  const byFraction = Math.max(1, Math.ceil(units.length / 4));
-  return Math.max(1, Math.min(count, byFraction));
 }
 
 export function shouldVirtualise(totalBytes: number, threshold: number = VIRTUALISE_THRESHOLD_BYTES): boolean {

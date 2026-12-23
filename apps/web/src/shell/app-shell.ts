@@ -40,6 +40,8 @@ export interface Library {
   saveImage(path: string, bytes: Uint8Array): Promise<void>;
   /** Reports changes that other programs make. */
   watch?(onChange: () => void): Promise<() => void>;
+  /** Tells other windows of the app that a file changed. */
+  announce?(): void;
   /** Set when this window shows one file from outside the library. */
   singleFile?: string;
   /** A warning about this storage, shown above the notes. */
@@ -219,6 +221,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     autosave: {},
     confirm: (message, action) => confirmDialog({ title: message, action }),
     onNewTab: () => void newNote(),
+    onConflict: () => onDiskChange(),
     onRendered: (part) => preview?.enhance(part),
     extensions: noteEditor({
       notes: (text) => index.query({ text, limit: 20 }),
@@ -402,7 +405,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   }
 
   // ── Notes ───────────────────────────────────────────────────────────────
-  async function openNote(path: string, how: { heading?: string; edit?: boolean; keep?: boolean } = {}): Promise<void> {
+  async function openNote(path: string, how: { heading?: string; edit?: boolean; keep?: boolean; cursor?: number } = {}): Promise<void> {
     const before = activeTab();
     const leaving = currentPath();
     await attempt('This note did not open.', async () => {
@@ -413,7 +416,12 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         await workspace.closeTab(before.id);
       }
       if (before?.id !== opened.id || leaving === undefined) passing = how.keep || how.edit ? undefined : opened.id;
-      if (how.edit) setView(settings.editor);
+      if (how.edit) {
+        // Before the editor takes the focus: a fast typist has begun already,
+        // and a later move would split the text.
+        if (how.cursor !== undefined) workspace.placeCursor(opened.id, how.cursor);
+        setView(settings.editor);
+      }
       renderHeader();
       showColumn('note');
       if (how.heading !== undefined) scrollToHeading(pane, how.heading);
@@ -439,13 +447,18 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     }
   }
 
-  async function createNote(folder: string, name: string, content: string): Promise<string | undefined> {
+  async function createNote(
+    folder: string,
+    name: string,
+    content: string,
+    cursor = content.length,
+  ): Promise<string | undefined> {
     let path: string | undefined;
     await attempt('The note was not created.', async () => {
       const free = await freePath(folder, name);
       await tree.createFile(free, content);
       path = free;
-      await openNote(free, { edit: true });
+      await openNote(free, { edit: true, cursor });
       await refresh();
     });
     return path;
@@ -454,9 +467,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   async function newNote(folder = scope.kind === 'folder' ? scope.value : ''): Promise<void> {
     // In a tag, a new note starts with it: else it would not be in the list.
     const tag = scope.kind === 'tag' ? `\n\n#${scope.value}${scope.value.includes(' ') ? '#' : ''}\n` : '';
-    await createNote(folder, 'Untitled.md', `# ${tag}`);
-    const tab = activeTab();
-    if (tab) workspace.placeCursor(tab.id, 2);
+    await createNote(folder, 'Untitled.md', `# ${tag}`, 2);
   }
 
   async function createLinked(target: string): Promise<void> {
@@ -763,26 +774,33 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     renderHeader();
     saveSession();
     const state = tab?.saveState ?? 'idle';
-    if (state === 'saved' && lastSave !== 'saved') void refresh();
+    if (state === 'saved' && lastSave !== 'saved') {
+      library.announce?.();
+      void refresh();
+    }
     lastSave = state;
     clearTimeout(infoTimer);
     infoTimer = setTimeout(() => void renderInfo(), 300);
   });
 
+  let asking = false;
   const onDiskChange = (): void => {
+    void refresh();
+    if (asking) return; // one question at a time
+    asking = true;
     void workspace.syncWithDisk((title) =>
       confirmDialog({
-        title: `${title} changed on disk`,
-        detail: 'You also have changes here that are not saved. Which version do you want?',
+        title: `${title} changed in another place`,
+        detail: 'You also have changes here that are not saved. Keep mine replaces the other version. Cancel loads it and drops your changes.',
         action: 'Keep mine',
       }),
-    );
-    void refresh();
+    ).finally(() => (asking = false));
   };
   const onVisibility = (): void => {
     if (document.visibilityState === 'hidden') void workspace.flushSaves();
-    // Without a watcher, coming back is the moment to look for changes.
-    else if (!library.watch) onDiskChange();
+    // Coming back is the moment to look for changes: phones and browsers
+    // report none for the time in the background.
+    else onDiskChange();
   };
   const onPageHide = (): void => void workspace.flushSaves();
   document.addEventListener('visibilitychange', onVisibility);

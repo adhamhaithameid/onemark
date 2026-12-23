@@ -76,6 +76,8 @@ function readAsUrl(file: Blob): Promise<string> {
   });
 }
 
+const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('onemark') : undefined;
+
 function browserLibrary(
   id: string,
   name: string,
@@ -91,6 +93,15 @@ function browserLibrary(
     storage: new AtomicStorageProvider(tree, new MemoryJournalStore()),
     index: createWebNoteIndex(tree, ask),
     markers,
+    // Two browser tabs share the storage, and the browser reports nothing.
+    announce: () => channel?.postMessage(id),
+    async watch(onChange) {
+      const listen = (event: MessageEvent): void => {
+        if (event.data === id) onChange();
+      };
+      channel?.addEventListener('message', listen);
+      return () => channel?.removeEventListener('message', listen);
+    },
     async image(path) {
       try {
         if (!root) return null;

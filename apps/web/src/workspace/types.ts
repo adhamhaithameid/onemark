@@ -13,6 +13,7 @@ import type { SyntaxHighlighter } from '@onemark/renderer';
 import type { AssetSink } from '../assets.js';
 import type { RevealScope } from '../live-view/liveView.js';
 import type { ThemeChoice } from '../theme.js';
+import type { FileFormat } from './file-format.js';
 
 /**
  * The four views of one document (ADR-0025: views are not modes). Read is the
@@ -69,6 +70,8 @@ export interface WorkspaceOptions {
   onNewTab?(): void;
   /** Asks a question with a named action. Default `window.confirm`. */
   confirm?(message: string, action: string): Promise<boolean>;
+  /** A save found a newer file. The text stays in the tab, unsaved. */
+  onConflict?(): void;
   /** More CodeMirror extensions for every editor. */
   extensions?: Extension;
   /** Tests pass 0 to skip debounce waits. Default 150 ms (task 1.15). */
@@ -132,8 +135,9 @@ export interface Tab {
   /** Display title for ref-less tabs (tree snapshots, onemark-4mr.2). */
   title?: string;
   dirty: boolean;
-  /** The text of the document as the tab last read or wrote it. */
+  /** The file as the tab last read or wrote it, byte for byte. */
   diskText: string;
+  format: FileFormat;
   /** Write status of the tab's text; autosave owns it (onemark-b97). */
   saveState: SaveState;
   view: EditorView;
@@ -141,6 +145,8 @@ export interface Tab {
       `display: flex !important` on `.cm-editor`, so the view's own inline
       style cannot hide it (found in the browser, onemark-4mr.3). */
   host: HTMLElement;
+  /** Shows the text of a file. The tab is clean afterwards. */
+  load(file: string): void;
   unbindScroll: () => void;
   /** Swap point for the Live view extension (ADR-0027), filled on demand. */
   liveComp: Compartment;

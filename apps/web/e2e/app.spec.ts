@@ -2,49 +2,14 @@
  * The built app in a real browser, with real browser storage. Each flow ends
  * with what the user would check: the page, or the file.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect } from '@playwright/test';
 
-/** Reads a file of the library straight from browser storage. */
-const stored = (page: Page, path: string): Promise<string | null> =>
-  page.evaluate(async (target) => {
-    try {
-      const parts = target.split('/');
-      let folder = await navigator.storage.getDirectory();
-      for (const part of parts.slice(0, -1)) folder = await folder.getDirectoryHandle(part);
-      return await (await (await folder.getFileHandle(parts.at(-1)!)).getFile()).text();
-    } catch {
-      return null;
-    }
-  }, path);
-
-/** Puts files into browser storage and reloads. */
-async function seed(page: Page, files: Record<string, string>): Promise<void> {
-  await page.evaluate(async (entries) => {
-    for (const [path, text] of Object.entries(entries)) {
-      const parts = path.split('/');
-      let folder = await navigator.storage.getDirectory();
-      for (const part of parts.slice(0, -1)) folder = await folder.getDirectoryHandle(part, { create: true });
-      const file = await (await folder.getFileHandle(parts.at(-1)!, { create: true })).createWritable();
-      await file.write(text);
-      await file.close();
-    }
-  }, files);
-  await page.reload();
-  await expect(page.locator('.om-row').first()).toBeVisible();
-}
-const open = (page: Page, title: string) => page.locator('.om-row', { hasText: title }).click();
-const paste = (page: Page, text: string) =>
-  page.evaluate((value) => {
-    const data = new DataTransfer();
-    data.setData('text/plain', value);
-    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, text);
-const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+import { mod, open, paste, seed, start, stored, test } from './helpers.js';
 
 test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto('/');
+  await start(page);
   await expect(page.locator('.om-row', { hasText: 'Welcome to OneMark' })).toBeVisible();
   expect(errors).toEqual([]);
 });

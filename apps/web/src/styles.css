@@ -800,6 +800,27 @@
   cursor: pointer;
 }
 
+/* ── Diagrams ──────────────────────────────────────────────────────────── */
+.onemark-mermaid {
+  --pele-bg: transparent;
+  --pele-fg: var(--om-text);
+  --pele-line: var(--om-text-muted);
+  margin-bottom: 16px;
+  overflow-x: auto;
+}
+
+.onemark-mermaid > svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.markdown-body .onemark-mermaid-error {
+  margin-bottom: 4px;
+  color: var(--om-danger-text);
+}
+
 /* ── About this note ───────────────────────────────────────────────────── */
 .om-info {
   display: none;

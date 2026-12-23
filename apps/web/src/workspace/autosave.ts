@@ -15,10 +15,14 @@
 import { AutosaveController } from '@onemark/storage';
 import type { StorageProvider } from '@onemark/storage';
 
+import { toFile } from './file-format.js';
 import type { SaveState, Tab } from './types.js';
 
 /** PRD v2: at most one second of typing is at risk when the app dies. */
 export const AUTOSAVE_INTERVAL_MS = 1000;
+/** The wait after a failed save; it doubles up to a minute. */
+const RETRY_MS = 5_000;
+const RETRY_MAX_MS = 60_000;
 
 export interface TabAutosave {
   /** The text of the tab changed. */
@@ -43,6 +47,8 @@ export interface TabAutosave {
 interface Saver {
   controller: AutosaveController;
   live: boolean;
+  failures: number;
+  retry?: ReturnType<typeof setTimeout>;
 }
 
 export function createTabAutosave(options: {
@@ -50,6 +56,8 @@ export function createTabAutosave(options: {
   intervalMs?: number;
   enabled: boolean;
   tabs(): readonly Tab[];
+  /** A save found a newer file. */
+  onConflict?(): void;
   /** The tab list changed (dirty marker, save state). */
   onChange(): void;
 }): TabAutosave {
@@ -80,15 +88,24 @@ export function createTabAutosave(options: {
     let saver: Saver;
     saver = {
       live: true,
+      failures: 0,
       controller: new AutosaveController({
         write: async (content) => {
           const target = tab.ref;
           if (!target) throw new Error('autosave: the tab has no document');
           const written = edited.get(tab);
+          const file = toFile(content, tab.format);
+          // Another window or program can have saved this note meanwhile. Its
+          // text must not vanish: the user decides (`syncWithDisk`).
+          const disk = await options.storage.read(target).catch(() => undefined);
+          if (disk !== undefined && disk !== tab.diskText && disk !== file) {
+            options.onConflict?.();
+            throw new Error('the file changed on disk');
+          }
           // The path, never the bare name: a name alone would write
           // `docs/README.md` over the README.md at the root.
-          const { ref } = await options.storage.put({ name: target.path, content });
-          tab.diskText = content;
+          const { ref } = await options.storage.put({ name: target.path, content: file });
+          tab.diskText = file;
           // The tab moved on while this write ran (newer text, another
           // document, a destroyed workspace): it stays as it is.
           if (!saver.live || edited.get(tab) !== written) return;
@@ -102,12 +119,24 @@ export function createTabAutosave(options: {
           if (!saver.live) return;
           // A write that landed while newer text waits did not save that text.
           const settled = state === 'saved' && tab.dirty ? 'pending' : state;
+          retry(tab, saver, state === 'failed');
           show(tab, enabled ? settled : 'idle');
         },
       }),
     };
     savers.set(tab, saver);
     return saver;
+  }
+
+  /** A full disk or a lost drive can come back: try again, less and less often. */
+  function retry(tab: Tab, saver: Saver, failed: boolean): void {
+    clearTimeout(saver.retry);
+    saver.failures = failed ? saver.failures + 1 : 0;
+    if (!failed || !enabled) return;
+    const wait = Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (saver.failures - 1));
+    saver.retry = setTimeout(() => {
+      if (saver.live && enabled && !disposed && tab.dirty) saver.controller.schedule(textOf(tab));
+    }, wait);
   }
 
   function touch(tab: Tab): void {
@@ -125,6 +154,7 @@ export function createTabAutosave(options: {
     if (saver) {
       savers.delete(tab);
       saver.live = false;
+      clearTimeout(saver.retry);
       saver.controller.dispose();
     }
     // Silent: the caller reports the tab change that caused this.
@@ -163,6 +193,7 @@ export function createTabAutosave(options: {
     disposed = true;
     for (const saver of savers.values()) {
       saver.live = false;
+      clearTimeout(saver.retry);
       saver.controller.dispose();
     }
     savers.clear();

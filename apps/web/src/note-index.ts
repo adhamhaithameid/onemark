@@ -84,9 +84,10 @@ export function createWebNoteIndex(tree: TreeStorageProvider, ask: Ask): NoteInd
     for (const path of stale) {
       const name = path.split('/').pop() as string;
       const modifiedAt = times.get(path) as number;
-      // A file that vanished meanwhile is dropped by the next refresh.
-      const source = await tree.read({ id: path, name, path, size: 0, modifiedAt }).catch(() => null);
-      if (source !== null) await ask(JSON.stringify({ op: 'upsert', path, source, modifiedAt }));
+      // A file that is not text stays in the list by its name. It says why it
+      // does not open; a note that is only gone from the list looks lost.
+      const source = await tree.read({ id: path, name, path, size: 0, modifiedAt }).catch(() => '');
+      await ask(JSON.stringify({ op: 'upsert', path, source, modifiedAt }));
     }
   });
 }

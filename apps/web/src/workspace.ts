@@ -14,7 +14,6 @@
  * suite drives it under jsdom with the real engine and renderer.
  */
 
-import { Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
 import { applyTheme, type ThemeChoice } from './theme.js';
@@ -24,6 +23,7 @@ import type { DocumentRef, StorageProvider } from '@onemark/storage';
 
 import { createTabstrip, summaryOf } from './workspace/tabstrip.js';
 import { makeEditorHost } from './workspace/editor-host.js';
+import { toFile } from './workspace/file-format.js';
 import { createTabAutosave } from './workspace/autosave.js';
 import { applyView as applyViewToPanes, type ScrollBox } from './workspace/views.js';
 import { createLiveWiring } from './workspace/live.js';
@@ -138,6 +138,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
           : {}),
         tabs: () => tabs,
         onChange: notifyTabsChanged,
+        ...(options.onConflict ? { onConflict: options.onConflict } : {}),
       })
     : undefined;
 
@@ -231,14 +232,9 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
    * clean, and its change starts no autosave quiet period.
    */
   function loadInto(tab: Tab, content: string): void {
-    tab.view.dispatch({
-      changes: { from: 0, to: tab.view.state.doc.length, insert: content },
-      // Loading is not an edit: undo must never return to the empty tab.
-      annotations: Transaction.addToHistory.of(false),
-    });
-    tab.dirty = false;
-    tab.diskText = content;
+    tab.load(content);
     tabAutosave?.forget(tab);
+    if (tab.id === activeId && live.isWanted() && !tab.liveApplied) live.applyToTab(tab);
   }
 
   // ── View state (onemark-76u.2): remembered per document ───────────────────
@@ -412,17 +408,16 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         const disk = await storage.read(ref).catch(() => undefined);
         // A deleted file keeps its tab: the text may exist nowhere else.
         if (disk === undefined || disk === tab.diskText || !tabs.includes(tab)) continue;
-        if (disk === tab.view.state.doc.toString()) {
+        if (disk === toFile(tab.view.state.doc.toString(), tab.format)) {
           tab.diskText = disk;
           continue;
         }
         if (tab.dirty && (await keepMine(ref.name))) {
           tab.diskText = disk; // asked and answered for this version
+          tabAutosave?.touch(tab);
           continue;
         }
-        const caret = Math.min(tab.view.state.selection.main.head, disk.length);
         loadInto(tab, disk);
-        tab.view.dispatch({ selection: { anchor: caret } });
         if (tab.id === activeId) renderActivePreview();
         notifyTabsChanged();
       }
