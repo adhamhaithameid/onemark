@@ -22,9 +22,9 @@
 | Return edits the selected note; ⌘⌫ deletes it | ✅ | |
 | ⌥⌘1 to ⌥⌘0 choose a sidebar entry | ◐ | 1 to 4; in the editor 1 to 3 make a heading |
 | Quick Open | ✅ | ⌘P; Bear uses ⌘O |
-| Select several notes, then pin, delete, export, move | ✗ | |
-| Pin a tag; a pin that counts only inside one tag; a Pinned entry | ◐ | notes can be pinned everywhere only |
-| Tag as workspace: the whole app shows one tag | ✗ | |
+| Select several notes, then pin, delete, export, move | ◐ | all but export |
+| Pin a tag; a pin that counts only inside one tag; a Pinned entry | ◐ | a pin counts everywhere, not inside one tag only |
+| Tag as workspace: the whole app shows one tag | ✅ | the graph still shows all notes |
 | Archive | ✗ | onemark-g7q.6 |
 | Trash inside the app, restore, empty | ◐ | delete goes to the trash of the system on desktop, with Undo |
 

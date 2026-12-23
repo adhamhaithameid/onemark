@@ -27,6 +27,7 @@ import { noteEntry, openPalette, type PaletteEntry } from './palette.js';
 import { openSettingsPanel } from './settings-panel.js';
 import { loadSettings, saveSettings, type KV, type Settings } from './settings.js';
 import { MENU_COMMANDS, acceleratorFor, detectPlatform } from './shortcuts.js';
+import { createTagMarks } from './tag-marks.js';
 import { wireSwipeDrawer, wireTrackpadSwipe, wireTwoFingerSwipe } from './touch.js';
 import { createVisits } from './visits.js';
 
@@ -102,6 +103,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   let pinTurn = 0;
   /** The tab of the last plain click: the next click replaces it. */
   let passing: string | undefined;
+  /** Pinned tags and the workspace. */
+  const tagMarks = createTagMarks(kv, library.id);
   let destroyed = false;
   let stopWatch: (() => void) | undefined;
 
@@ -129,7 +132,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     (value) => setEditor(value),
   );
   editor.el.classList.add('om-editor-switch');
-  const pinButton = iconButton('pin', 'Pin note', () => void togglePin(currentPath()));
+  const pinButton = iconButton('pin', 'Pin note', () => void togglePins([currentPath() ?? ''].filter(Boolean)));
   pinButton.classList.add('om-pin-button');
   const infoButton = iconButton('info', 'About this note', () => change({ info: !settings.info }));
   const moreButton = iconButton('more', 'More actions', () => openMenu(moreButton, noteMenu()));
@@ -159,13 +162,14 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     onFolderMenu: (path, x, y) => openMenu({ x, y }, folderMenu(path)),
     onTagMenu: (tag, x, y) => openMenu({ x, y }, tagMenu(tag)),
     onNewFolder: () => void newFolder(''),
-    onDropNote: (path, folder) => void moveNote(path, folder),
+    onDropNote: (path, folder) => void moveNotes([{ path, folder }]),
     onLeave: () => list.focusRow(),
   });
-  const libraryButton = el('button', 'om-library-button', el('span', '', library.name), icon('down'));
+  const libraryName = el('span', '', library.name);
+  const libraryButton = el('button', 'om-library-button', libraryName, icon('down'));
   libraryButton.type = 'button';
   libraryButton.title = 'Change library';
-  libraryButton.addEventListener('click', () => openMenu(libraryButton, options.libraryMenu()));
+  libraryButton.addEventListener('click', () => openMenu(libraryButton, [...workspaceItems(), ...options.libraryMenu()]));
   const graphButton = el('button', 'om-nav-row', icon('graph'), el('span', 'om-nav-label', 'Graph'));
   graphButton.type = 'button';
   graphButton.addEventListener('click', () => run('graph'));
@@ -177,8 +181,9 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   const list = createNoteList({
     onOpen: (path) => void openNote(path),
     onEdit: (path) => void openNote(path, { edit: true }),
-    onPin: (path) => void togglePin(path),
-    onDelete: (path) => void removeNote(path),
+    onPin: (paths) => void togglePins(paths),
+    onDelete: (paths) => void removeNotes(paths),
+    onMove: (paths) => askMove(paths),
     onLeave: (to) => (to === 'note' ? focusNote() : focusLibrary()),
     onMenu: (note, x, y) => openMenu({ x, y }, listMenu(note)),
     onSearch: () => void renderList(),
@@ -378,7 +383,12 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   }
 
   function queryOf(): NoteQuery {
-    const base: NoteQuery = { text: list.search(), byTitle: settings.sort === 'title' };
+    const workspaceTag = tagMarks.workspace();
+    const base: NoteQuery = {
+      text: list.search(),
+      byTitle: settings.sort === 'title',
+      ...(workspaceTag === undefined ? {} : { workspace: workspaceTag }),
+    };
     switch (scope.kind) {
       case 'today': return { ...base, since: new Date().setHours(0, 0, 0, 0) };
       case 'tasks': return { ...base, openTasks: true };
@@ -393,12 +403,13 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   async function renderList(): Promise<void> {
     if (single) return;
     const turn = ++listTurn;
-    const rows = await index.query(queryOf());
+    const found = await index.query(queryOf());
+    const rows = scope.kind === 'pinned' ? found.filter((row) => pinned.has(row.path)) : found;
     if (turn !== listTurn || destroyed) return;
     const searching = list.search().trim() !== '';
     const ordered = searching ? rows : [...rows.filter((r) => pinned.has(r.path)), ...rows.filter((r) => !pinned.has(r.path))];
     list.render({
-      title: scopeTitle(scope),
+      title: scope.kind === 'all' && tagMarks.workspace() !== undefined ? `#${tagMarks.workspace()}` : scopeTitle(scope),
       rows: ordered,
       pinned,
       current: currentPath(),
@@ -409,7 +420,18 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
           : 'No notes here.',
     });
   }
-  const renderNavigation = (): void => navigation.render({ overview, folders, scope });
+  function renderNavigation(): void {
+    const workspaceTag = tagMarks.workspace();
+    libraryName.textContent = workspaceTag === undefined ? library.name : `#${workspaceTag}`;
+    navigation.render({
+      overview,
+      folders,
+      scope,
+      pinnedNotes: pinned.size,
+      pinnedTags: tagMarks.pinned(),
+      workspace: workspaceTag,
+    });
+  }
 
   async function renderInfo(): Promise<void> {
     const path = currentPath();
@@ -433,7 +455,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     await index.refresh();
     const turn = pinTurn;
     const [nextOverview, entries, pins] = await Promise.all([
-      index.overview(),
+      index.overview(tagMarks.workspace()),
       tree.listTree(),
       markers.listPinned(library.id).catch(() => []),
     ]);
@@ -446,6 +468,11 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       (scope.kind === 'folder' && !folders.includes(scope.value)) ||
       (scope.kind === 'tag' && !overview.tags.some((t) => 'value' in scope && t.tag === scope.value));
     if (gone) scope = { kind: 'all' };
+    // The last note lost the tag: an empty app would look like lost notes.
+    if (tagMarks.workspace() !== undefined && overview.notes === 0) {
+      setWorkspaceTag(undefined);
+      return;
+    }
     renderNavigation();
     renderHeader();
     await renderList();
@@ -524,7 +551,10 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
 
   async function newNote(folder = scope.kind === 'folder' ? scope.value : ''): Promise<void> {
     // In a tag, a new note starts with it: else it would not be in the list.
-    const tag = scope.kind === 'tag' ? `\n\n#${scope.value}${scope.value.includes(' ') ? '#' : ''}\n` : '';
+    const tags = [scope.kind === 'tag' ? scope.value : undefined, tagMarks.workspace()].filter((t) => t !== undefined);
+    // `#work/launch` is in `#work` already.
+    const needed = tags.filter((t, i) => tags.findIndex((other) => other === t || other.startsWith(`${t}/`)) === i);
+    const tag = needed.length > 0 ? `\n\n${needed.map((t) => `#${t}${t.includes(' ') ? '#' : ''}`).join(' ')}\n` : '';
     await createNote(folder, 'Untitled.md', `# ${tag}`, 2);
   }
 
@@ -613,57 +643,96 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     await rename(path, isNotePath(path) && !isNotePath(name) ? `${name}.md` : name);
   }
 
-  async function moveNote(path: string, folder: string): Promise<void> {
-    if (folderOf(path) === folder) return;
-    await attempt('The note did not move.', async () => {
+  const countNotes = (count: number): string => (count === 1 ? '1 note' : `${count} notes`);
+  /** Runs a change for each note, and goes on when one fails. */
+  async function eachNote(paths: string[], failure: string, run: (path: string) => Promise<void>): Promise<void> {
+    const failed: string[] = [];
+    let reason = new Error();
+    for (const path of paths) {
+      try {
+        await run(path);
+      } catch (error) {
+        failed.push(baseName(path));
+        reason = error instanceof Error ? error : new Error(String(error));
+      }
+    }
+    if (failed.length > 0) {
+      await attempt(`${failure} ${failed.slice(0, 3).join(', ')}${failed.length > 3 ? ', …' : ''}.`, () => Promise.reject(reason));
+    }
+  }
+
+  /** Moves notes; each one knows its folder, so Undo can use it too. */
+  async function moveNotes(moves: Array<{ path: string; folder: string }>): Promise<void> {
+    const wanted = moves.filter(({ path, folder }) => folderOf(path) !== folder);
+    const back: Array<{ path: string; folder: string }> = [];
+    let said: string | undefined;
+    await eachNote(wanted.map(({ path }) => path), 'Not moved:', async (path) => {
+      const { folder } = wanted.find((move) => move.path === path) as { folder: string };
       const { next, links } = await relocate(
         path,
         inFolder(folder, baseName(path)),
         () => tree.movePath(path, folder),
         () => markers.movePath(library.id, path, folder),
       );
-      const moved = `Moved to ${folder === '' ? library.name : folder}`;
-      toast(links ? `${moved}. ${links}` : moved, { label: 'Undo', run: () => void moveNote(next, folderOf(path)) });
+      back.push({ path: next, folder: folderOf(path) });
+      said = links ?? said;
     });
+    const [first] = back;
+    if (!first) return;
+    const target = folderOf(first.path) === '' ? library.name : folderOf(first.path);
+    const moved = `${back.length === 1 ? 'Moved' : `Moved ${countNotes(back.length)}`} to ${target}`;
+    toast(said && back.length === 1 ? `${moved}. ${said}` : moved, { label: 'Undo', run: () => void moveNotes(back) });
   }
-  function askMove(path: string): void {
+  function askMove(paths: string[]): void {
     openPalette('Move to folder', async (text) =>
       ['', ...folders]
-        .filter((folder) => folder !== folderOf(path) && folder.toLowerCase().includes(text.toLowerCase()))
-        .map((folder) => ({ label: folder === '' ? library.name : folder, run: () => void moveNote(path, folder) })),
+        .filter((folder) => paths.some((path) => folderOf(path) !== folder) && folder.toLowerCase().includes(text.toLowerCase()))
+        .map((folder) => ({
+          label: folder === '' ? library.name : folder,
+          run: () => void moveNotes(paths.map((path) => ({ path, folder }))),
+        })),
     );
   }
 
-  async function removeNote(path: string): Promise<void> {
-    await attempt('The note was not deleted.', async () => {
-      await workspace.flushSaves();
+  async function removeNotes(paths: string[]): Promise<void> {
+    await workspace.flushSaves();
+    const removed: Array<{ path: string; content: string }> = [];
+    await eachNote(paths, 'Not deleted:', async (path) => {
       const content = await tree.read(refOf(path));
       await tree.deleteToTrash(path);
+      removed.push({ path, content });
       workspace.closePath(path);
       visits.forget(path);
-      if (currentPath() === undefined) showColumn('list');
       await markers.deletePath(library.id, path).catch(() => undefined);
-      await refresh();
-      toast(`Deleted ${baseName(path)}`, {
-        label: 'Undo',
-        run: () =>
-          void attempt('The note did not come back.', async () => {
-            if (folderOf(path) !== '') await tree.createFolder(folderOf(path));
-            await tree.createFile(path, content);
-            await refresh();
-            await openNote(path);
-          }),
-      });
+    });
+    const [first] = removed;
+    if (!first) return;
+    if (currentPath() === undefined) showColumn('list');
+    await refresh();
+    toast(removed.length === 1 ? `Deleted ${baseName(first.path)}` : `Deleted ${countNotes(removed.length)}`, {
+      label: 'Undo',
+      run: () => void restoreNotes(removed),
     });
   }
+  async function restoreNotes(notes: Array<{ path: string; content: string }>): Promise<void> {
+    await eachNote(notes.map(({ path }) => path), 'Not restored:', async (path) => {
+      if (folderOf(path) !== '') await tree.createFolder(folderOf(path));
+      await tree.createFile(path, (notes.find((note) => note.path === path) as { content: string }).content);
+    });
+    await refresh();
+    if (notes.length === 1) await openNote((notes[0] as { path: string }).path);
+  }
 
-  async function togglePin(path: string | undefined): Promise<void> {
-    if (path === undefined) return;
+  /** Pins the notes, or unpins them when all are pinned. */
+  async function togglePins(paths: string[]): Promise<void> {
     await attempt('The pin did not change.', async () => {
-      await (pinned.has(path) ? markers.unpin(library.id, path) : markers.pin(library.id, path));
+      const areAllPinned = paths.every((path) => pinned.has(path));
+      for (const path of paths) await (areAllPinned ? markers.unpin(library.id, path) : markers.pin(library.id, path));
       pinned = new Set((await markers.listPinned(library.id)).map((entry) => entry.path));
       pinTurn++;
+      if (scope.kind === 'pinned' && pinned.size === 0) scope = { kind: 'all' };
       renderHeader();
+      renderNavigation();
       await renderList();
     });
   }
@@ -702,6 +771,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       await workspace.flushSaves();
       await index.refresh();
       const result = await changeTag(storage, index, tag, next);
+      if (result.changed > 0) tagMarks.rename(tag, next);
       if (next !== null && result.changed > 0 && scope.kind === 'tag' && scope.value === tag) {
         scope = { kind: 'tag', value: next };
       }
@@ -729,8 +799,32 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     });
     if (sure) await editTag(tag, null);
   }
-  function tagMenu(tag: string): Array<MenuItem | '-'> {
+  function setWorkspaceTag(tag: string | undefined): void {
+    tagMarks.setWorkspace(tag);
+    list.setSearch('');
+    scope = { kind: 'all' };
+    showColumn('list');
+    void refresh();
+  }
+  /** At the top of the library menu: out of the workspace, or into another. */
+  function workspaceItems(): Array<MenuItem | '-'> {
+    const current = tagMarks.workspace();
+    const others = [...tagMarks.pinned()].filter((tag) => tag !== current);
+    if (current === undefined && others.length === 0) return [];
     return [
+      ...(current === undefined ? [] : [{ label: `Leave #${current}`, icon: 'back' as const, run: () => setWorkspaceTag(undefined) }]),
+      ...others.map((tag) => ({ label: `Only #${tag}`, icon: 'tag' as const, run: () => setWorkspaceTag(tag) })),
+      '-',
+    ];
+  }
+  function tagMenu(tag: string): Array<MenuItem | '-'> {
+    const isPinned = tagMarks.pinned().has(tag);
+    return [
+      // Tags below another one stay with it, so only the first level has pins.
+      ...(tag.includes('/')
+        ? []
+        : [{ label: isPinned ? 'Unpin tag' : 'Pin tag', icon: 'pin' as const, run: () => (tagMarks.togglePin(tag), renderNavigation()) }]),
+      { label: 'Show only this tag', icon: 'search', run: () => setWorkspaceTag(tag) },
       { label: 'New note with this tag', icon: 'compose', run: () => (select({ kind: 'tag', value: tag }), void newNote()) },
       { label: 'Rename tag…', icon: 'tag', run: () => void askRenameTag(tag) },
       '-',
@@ -746,7 +840,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     if (single) return [];
     return [
       { label: 'Rename…', icon: 'compose', run: () => void askRename(path) },
-      { label: 'Move to…', icon: 'folder', run: () => askMove(path) },
+      { label: 'Move to…', icon: 'folder', run: () => askMove([path]) },
       {
         label: 'Duplicate',
         icon: 'note',
@@ -759,13 +853,14 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       },
       { label: 'Copy link to note', icon: 'link', run: () => copy(`[[${baseName(path).replace(/\.md$/i, '')}]]`, 'Link copied') },
       '-',
-      { label: 'Delete', icon: 'trash', danger: true, run: () => void removeNote(path) },
+      { label: 'Delete', icon: 'trash', danger: true, run: () => void removeNotes([path]) },
     ];
   }
   function listMenu(row: NoteRow): Array<MenuItem | '-'> {
     return [
       { label: 'Open in new tab', icon: 'plus', run: () => void openNote(row.path, { keep: true }) },
-      { label: pinned.has(row.path) ? 'Unpin' : 'Pin', icon: 'pin', run: () => void togglePin(row.path) },
+      { label: pinned.has(row.path) ? 'Unpin' : 'Pin', icon: 'pin', run: () => void togglePins([row.path]) },
+      { label: 'Select', icon: 'tasks', run: () => list.pick(row.path) },
       ...fileItems(row.path),
     ];
   }
@@ -822,7 +917,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   // ── Commands ────────────────────────────────────────────────────────────
   const quickOpen = (): void =>
     openPalette('Open a note', async (text) =>
-      (await index.query({ text, limit: 40 })).map((row) => noteEntry(row, (path) => void openNote(path))),
+      (await index.query({ text, limit: 40, ...(tagMarks.workspace() === undefined ? {} : { workspace: tagMarks.workspace() as string }) })).map((row) => noteEntry(row, (path) => void openNote(path))),
     );
   function commandEntries(): PaletteEntry[] {
     const commands = MENU_COMMANDS.filter(({ id }) => id !== 'commands' && (id !== 'open-folder' || canOpenFolder())).map(

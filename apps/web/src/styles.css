@@ -423,6 +423,31 @@
   background: var(--om-danger-text);
 }
 
+/* Several notes. */
+.om-row[aria-pressed='true'] {
+  background: var(--om-selected) !important;
+  box-shadow: inset 3px 0 0 var(--om-primary);
+}
+
+.om-picked-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-1);
+  flex: none;
+  padding: var(--om-space-1) var(--om-space-2) calc(var(--om-space-1) + env(safe-area-inset-bottom)) var(--om-space-4);
+  border-top: 1px solid var(--om-border);
+  background: var(--om-surface-raised);
+}
+
+.om-picked-bar[hidden] {
+  display: none;
+}
+
+.om-picked-count {
+  flex: 1;
+  font-weight: var(--om-weight-semibold);
+}
+
 /* A thin line between rows; the open and the hovered row stand alone. */
 [role='listitem'] + [role='listitem'] .om-row {
   background: linear-gradient(var(--om-border), var(--om-border)) no-repeat center top / calc(100% - 24px) 1px;

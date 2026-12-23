@@ -13,6 +13,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A rename or a move of a note or folder repairs the links to it and from it, in `[[wiki]]` and `[text](url)` form.
 - Tags can be renamed or removed in every note: right-click a tag, or press it long on a phone.
 - Search operators: `tag:`, `#`, `path:`, `file:`, `title:`, `content:`, `task-todo:`, `task-done:`, `"exact words"`, `-not` and `OR`.
+- Several notes at once: pin, move or delete them, with Undo. Pinned tags, a Pinned list, and one tag as the workspace of the app.
 - Table tools: add, delete and align rows and columns, go from cell to cell, copy as CSV.
 - Live draws tables, images, diagrams and formulas until the cursor enters. A click on a table cell goes to its text.
 - Fold headings and nested lists, typewriter mode, dates in the `/` menu, and keys for footnotes, code blocks, lines, tables and tasks.

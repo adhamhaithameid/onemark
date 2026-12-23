@@ -7,7 +7,7 @@ import { el, onContextMenu } from './dom.js';
 import { icon, type IconName } from './icons.js';
 
 export type Scope =
-  | { kind: 'all' | 'today' | 'tasks' | 'untagged' }
+  | { kind: 'all' | 'today' | 'tasks' | 'untagged' | 'pinned' }
   | { kind: 'folder' | 'tag'; value: string };
 
 export const sameScope = (a: Scope, b: Scope): boolean =>
@@ -19,6 +19,7 @@ export function scopeTitle(scope: Scope): string {
     case 'today': return 'Today';
     case 'tasks': return 'To do';
     case 'untagged': return 'Untagged';
+    case 'pinned': return 'Pinned';
     case 'tag': return `#${scope.value}`;
     case 'folder': return scope.value.split('/').pop() as string;
   }
@@ -37,16 +38,32 @@ export interface NavigationHooks {
 
 export const NOTE_DRAG_TYPE = 'text/onemark-note';
 
+export interface NavigationState {
+  overview: NoteOverview;
+  folders: string[];
+  scope: Scope;
+  pinnedNotes: number;
+  pinnedTags: ReadonlySet<string>;
+  /** Only the notes with this tag show. */
+  workspace: string | undefined;
+}
+
 export interface Navigation {
   el: HTMLElement;
-  render(state: { overview: NoteOverview; folders: string[]; scope: Scope }): void;
+  render(state: NavigationState): void;
+}
+
+/** Pinned tags first, each with the tags below it. */
+function byPin(tags: NoteOverview['tags'], pinned: ReadonlySet<string>): NoteOverview['tags'] {
+  const isPinned = ({ tag }: { tag: string }): boolean => pinned.has(tag.split('/')[0] as string);
+  return [...tags.filter(isPinned), ...tags.filter((tag) => !isPinned(tag))];
 }
 
 export function createNavigation(hooks: NavigationHooks): Navigation {
   const root = el('nav', 'om-nav-list');
   root.setAttribute('aria-label', 'Library');
   const open = new Set<string>(['folder', 'tag']);
-  let last: Parameters<Navigation['render']>[0] | undefined;
+  let last: NavigationState | undefined;
 
   function row(scope: Scope, label: string, symbol: IconName, count: number | undefined, depth = 0): HTMLElement {
     const button = el('button', 'om-nav-row', icon(symbol), el('span', 'om-nav-label', label));
@@ -96,7 +113,8 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
       )
       .map(({ value, count }) => {
         const parts = value.split('/');
-        const button = row({ kind, value }, parts.at(-1) as string, kind, count, parts.length - 1);
+        const isPinned = kind === 'tag' && last?.pinnedTags.has(value);
+        const button = row({ kind, value }, parts.at(-1) as string, isPinned ? 'pin' : kind, count, parts.length - 1);
         if (kind === 'folder') {
           dropTarget(button, value);
           onContextMenu(button, (x, y) => hooks.onFolderMenu(value, x, y));
@@ -119,9 +137,9 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
     return section;
   }
 
-  function render(state: Parameters<Navigation['render']>[0]): void {
+  function render(state: NavigationState): void {
     last = state;
-    const { overview, folders, scope } = state;
+    const { overview, folders, scope, workspace } = state;
     // The scope can point below a closed parent: open the way to it.
     if ('value' in scope) {
       const parts = scope.value.split('/');
@@ -130,7 +148,7 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
     const focused = root.contains(document.activeElement)
       ? [...root.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement)
       : -1;
-    const all = row({ kind: 'all' }, 'All notes', 'notes', overview.notes);
+    const all = row({ kind: 'all' }, workspace === undefined ? 'All notes' : `#${workspace}`, 'notes', overview.notes);
     dropTarget(all, '');
     const newFolder = el('button', 'om-nav-add', icon('plus'));
     newFolder.type = 'button';
@@ -144,11 +162,15 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
         all,
         row({ kind: 'today' }, 'Today', 'today', undefined),
         row({ kind: 'tasks' }, 'To do', 'todo', overview.openTasks),
-        row({ kind: 'untagged' }, 'Untagged', 'untagged', overview.untagged),
+        // In a workspace every note has a tag, and its folders are not the point.
+        ...(workspace === undefined ? [row({ kind: 'untagged' }, 'Untagged', 'untagged', overview.untagged)] : []),
+        ...(state.pinnedNotes > 0 ? [row({ kind: 'pinned' }, 'Pinned', 'pin', workspace === undefined ? state.pinnedNotes : undefined)] : []),
       ),
-      group('folder', 'Folders', tree('folder', folders.map((value) => ({ value }))), newFolder),
+      ...(workspace === undefined
+        ? [group('folder', 'Folders', tree('folder', folders.map((value) => ({ value }))), newFolder)]
+        : []),
       ...(overview.tags.length > 0
-        ? [group('tag', 'Tags', tree('tag', overview.tags.map(({ tag, count }) => ({ value: tag, count }))))]
+        ? [group('tag', 'Tags', tree('tag', byPin(overview.tags, state.pinnedTags).map(({ tag, count }) => ({ value: tag, count }))))]
         : []),
     );
     // Rendering replaced the focused row: keep the keyboard where it was.

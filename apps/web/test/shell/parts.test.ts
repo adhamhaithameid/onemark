@@ -9,8 +9,8 @@ afterEach(() => {
   document.body.replaceChildren();
   vi.useRealTimers();
 });
-const key = (target: Element, name: string): void =>
-  void target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+const key = (target: Element, name: string, init: KeyboardEventInit = {}): void =>
+  void target.dispatchEvent(new KeyboardEvent('keydown', { ...init, key: name, bubbles: true, cancelable: true }));
 const focused = (): string => document.activeElement?.textContent ?? '';
 
 describe('the menu', () => {
@@ -87,7 +87,7 @@ describe('the note list', () => {
     path: `n${n}.md`, title: `Note ${n}`, snippet: '', tags: [], modifiedAt: n, tasksDone: 0, tasksTotal: 0, words: 0,
   });
   const make = (count: number) => {
-    const hooks = { onOpen: vi.fn(), onEdit: vi.fn(), onPin: vi.fn(), onDelete: vi.fn(), onLeave: vi.fn(), onMenu: vi.fn(), onSearch: vi.fn(), onNew: vi.fn(), onSort: vi.fn(), onShowNavigation: vi.fn() };
+    const hooks = { onOpen: vi.fn(), onEdit: vi.fn(), onPin: vi.fn(), onDelete: vi.fn(), onMove: vi.fn(), onLeave: vi.fn(), onMenu: vi.fn(), onSearch: vi.fn(), onNew: vi.fn(), onSort: vi.fn(), onShowNavigation: vi.fn() };
     const list = createNoteList(hooks);
     document.body.append(list.el);
     list.render({ title: 'All', rows: Array.from({ length: count }, (_, i) => row(i)), pinned: new Set(['n0.md']), current: 'n1.md', empty: 'None' });
@@ -132,6 +132,94 @@ describe('the note list', () => {
     expect(press({ key: 'ArrowLeft', metaKey: true })).toBe(true); // a shortcut of the app
   });
 
+  describe('several notes', () => {
+    const rowsOf = (list: { el: HTMLElement }): HTMLElement[] => [...list.el.querySelectorAll<HTMLElement>('.om-row')];
+    const click = (row: HTMLElement, init: MouseEventInit & { touch?: boolean } = {}): void => {
+      const event = new MouseEvent('click', { ...init, bubbles: true, cancelable: true });
+      if (init.touch) Object.assign(event, { pointerType: 'touch' });
+      row.dispatchEvent(event);
+    };
+    const picked = (list: { el: HTMLElement }): Array<string | undefined> =>
+      rowsOf(list).filter((row) => row.getAttribute('aria-pressed') === 'true').map((row) => row.dataset['path']);
+    const press = (list: { el: HTMLElement }, label: string): void =>
+      list.el.querySelector<HTMLElement>(`.om-picked-bar [aria-label="${label}"]`)!.click();
+    const bar = (list: { el: HTMLElement }): HTMLElement => list.el.querySelector<HTMLElement>('.om-picked-bar')!;
+
+    it('are chosen with Ctrl and Shift, starting at the open note', () => {
+      const { list, hooks } = make(6); // n1.md is open
+      const rows = rowsOf(list);
+      expect(bar(list).hidden).toBe(true);
+      expect(rows[0]!.hasAttribute('aria-pressed')).toBe(false);
+      click(rows[3]!, { ctrlKey: true });
+      expect(picked(list)).toEqual(['n1.md', 'n3.md']);
+      click(rows[1]!, { ctrlKey: true });
+      expect(picked(list)).toEqual(['n3.md']);
+      click(rows[3]!, { ctrlKey: true });
+      expect(bar(list).hidden).toBe(true); // nothing is left
+      click(rows[4]!, { shiftKey: true });
+      expect(picked(list)).toEqual(['n1.md', 'n2.md', 'n3.md', 'n4.md']);
+      click(rows[0]!, { shiftKey: true });
+      expect(picked(list)).toEqual(['n0.md', 'n1.md']);
+      expect(bar(list).textContent).toBe('2 notes');
+      expect(hooks.onOpen).not.toHaveBeenCalled();
+      click(rows[2]!); // a plain click opens, and ends it
+      expect(hooks.onOpen).toHaveBeenCalledWith('n2.md');
+      expect(picked(list)).toEqual([]);
+    });
+
+    it('are pinned, moved and deleted together', () => {
+      const { list, hooks } = make(4); // n0.md is pinned
+      const rows = rowsOf(list);
+      list.pick('n0.md');
+      expect(bar(list).querySelector('button')!.getAttribute('aria-label')).toBe('Unpin');
+      list.pick('n2.md');
+      expect(bar(list).querySelector('button')!.getAttribute('aria-label')).toBe('Pin');
+      press(list, 'Pin');
+      expect(hooks.onPin).toHaveBeenCalledWith(['n0.md', 'n2.md']);
+      expect(bar(list).hidden).toBe(true);
+      list.pick('n3.md');
+      press(list, 'Move to folder');
+      expect(hooks.onMove).toHaveBeenCalledWith(['n3.md']);
+      rows[1]!.focus();
+      key(rows[1]!, 'a', { ctrlKey: true });
+      expect(picked(list)).toHaveLength(4);
+      key(rows[1]!, 'Delete');
+      expect(hooks.onDelete).toHaveBeenCalledWith(['n0.md', 'n1.md', 'n2.md', 'n3.md']);
+    });
+
+    it('a note outside the selection is deleted alone', () => {
+      const { list, hooks } = make(4);
+      list.pick('n2.md');
+      rowsOf(list)[3]!.focus();
+      key(rowsOf(list)[3]!, 'Delete');
+      expect(hooks.onDelete).toHaveBeenCalledWith(['n3.md']);
+    });
+
+    it('a tap chooses more after the first one, and Escape or the button ends it', () => {
+      const { list, hooks } = make(3);
+      list.pick('n0.md');
+      click(rowsOf(list)[2]!, { touch: true });
+      expect(picked(list)).toEqual(['n0.md', 'n2.md']);
+      expect(hooks.onOpen).not.toHaveBeenCalled();
+      key(list.el, 'Escape');
+      expect(picked(list)).toEqual([]);
+      list.pick('n0.md');
+      press(list, 'Stop selecting');
+      expect(bar(list).hidden).toBe(true);
+      click(rowsOf(list)[2]!, { touch: true });
+      expect(hooks.onOpen).toHaveBeenCalledWith('n2.md');
+    });
+
+    it('forgets a chosen note that leaves the list', () => {
+      const { list } = make(3);
+      list.pick('n0.md');
+      list.pick('n2.md');
+      list.render({ title: 'All', rows: [row(0), row(1)], pinned: new Set(), current: undefined, empty: '' });
+      expect(picked(list)).toEqual(['n0.md']);
+      expect(bar(list).textContent).toBe('1 note');
+    });
+  });
+
   describe('a finger on a row', () => {
     const touch = (row: Element, type: string, x: number, y = 0): void => {
       const event = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true });
@@ -158,7 +246,7 @@ describe('the note list', () => {
       const actions = [...second.parentElement!.querySelectorAll<HTMLElement>('.om-row-actions button')];
       expect(actions.map((a) => a.textContent)).toEqual(['Pin', 'Delete']);
       actions[1]!.click();
-      expect(hooks.onDelete).toHaveBeenCalledWith('n1.md');
+      expect(hooks.onDelete).toHaveBeenCalledWith(['n1.md']);
       expect(line(second)).toBeUndefined();
       swipe(first, -100);
       expect(first.parentElement!.querySelector('.om-row-actions button')!.textContent).toBe('Unpin');

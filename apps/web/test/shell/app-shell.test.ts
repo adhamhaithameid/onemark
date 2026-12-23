@@ -82,7 +82,7 @@ const files = async (): Promise<string[]> => (await tree.listTree()).filter((e) 
 const read = async (path: string): Promise<string> => tree.read({ ...(await tree.stat(path)), id: path });
 const rows = (): string[] => [...root.querySelectorAll('.om-row-title')].map((r) => r.textContent ?? '');
 const press = (text: string, scope: ParentNode = document): void => {
-  const button = [...scope.querySelectorAll('button')].find((b) => (b.textContent || b.title) === text);
+  const button = [...scope.querySelectorAll('button')].find((b) => (b.textContent || b.title) === text && !b.closest('[hidden]'));
   if (!button) throw new Error(`no button "${text}"`);
   button.click();
 };
@@ -210,6 +210,92 @@ describe('managing files', () => {
     release();
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(pinned()).toBe('Pinned');
+  });
+
+  const label = (text: string): HTMLElement | undefined =>
+    [...root.querySelectorAll<HTMLElement>('.om-nav-row')].find((r) => r.querySelector('.om-nav-label')?.textContent === text);
+  const chosen = (path: string): void => {
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+    root.querySelector(`.om-row[data-path="${path}"]`)!.dispatchEvent(event);
+  };
+  const barButton = (name: string): void => root.querySelector<HTMLElement>(`.om-picked-bar [aria-label="${name}"]`)!.click();
+
+  it('deletes several notes and brings all of them back', async () => {
+    await start();
+    chosen('Home.md');
+    chosen('docs/Plan.md');
+    barButton('Delete');
+    await vi.waitFor(async () => expect(await files()).toEqual([]));
+    await vi.waitFor(() => expect(document.querySelector('.om-toast')?.textContent).toContain('Deleted 2 notes'));
+    press('Undo');
+    await vi.waitFor(async () => expect((await files()).sort()).toEqual(['Home.md', 'docs/Plan.md']));
+    expect(await read('Home.md')).toContain('[[Plan]]');
+  });
+
+  it('moves several notes, names the one that cannot move, and moves the rest back', async () => {
+    await tree.createFile('Two.md', '# Two\n');
+    await tree.createFile('docs/Two.md', '# Other\n'); // the name is taken there
+    await start();
+    chosen('Home.md');
+    chosen('Two.md');
+    barButton('Move to folder');
+    const target = await vi.waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLElement>('dialog [role="option"], dialog button')].find((r) => r.textContent?.includes('docs'));
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    target.click();
+    await vi.waitFor(async () => expect((await files()).sort()).toEqual(['Two.md', 'docs/Home.md', 'docs/Plan.md', 'docs/Two.md']));
+    await vi.waitFor(() => expect(document.querySelector('.om-toast')?.textContent).toMatch(/Moved to docs|Not moved: Two\.md/));
+    expect(await read('Two.md')).toBe('# Two\n');
+  });
+
+  it('collects the pinned notes', async () => {
+    await start();
+    expect(label('Pinned')).toBeUndefined();
+    menuOf('docs/Plan.md', 'Pin');
+    await vi.waitFor(() => expect(label('Pinned')).toBeTruthy());
+    label('Pinned')!.click();
+    await vi.waitFor(() => expect(rows()).toEqual(['Plan']));
+    menuOf('docs/Plan.md', 'Unpin');
+    await vi.waitFor(() => expect(rows()).toHaveLength(2)); // back to all notes
+    expect(label('Pinned')).toBeUndefined();
+  });
+
+  it('puts a pinned tag first, and keeps it after a rename and a restart', async () => {
+    await tree.createFile('A.md', '#alpha\n');
+    await start();
+    const tags = (): Array<string | null> =>
+      [...root.querySelectorAll('.om-nav-group:last-child .om-nav-label')].map((l) => l.textContent);
+    expect(tags()).toEqual(['alpha', 'work']);
+    menuOf('work', 'Pin tag');
+    expect(tags()).toEqual(['work', 'alpha']);
+    menuOf('work', 'Rename tag…');
+    answer('zeta');
+    await vi.waitFor(() => expect(tags()).toEqual(['zeta', 'alpha']));
+    await shell!.destroy();
+    await start();
+    await vi.waitFor(() => expect(tags()).toEqual(['zeta', 'alpha']));
+  });
+
+  it('shows only one tag, puts it in a new note, and leaves again', async () => {
+    const app = await start();
+    menuOf('work', 'Show only this tag');
+    await vi.waitFor(() => expect(rows()).toEqual(['Plan']));
+    expect(root.querySelector('.om-list-title')?.textContent).toBe('#work');
+    expect(label('Untagged')).toBeUndefined();
+    app.run('new-tab');
+    await vi.waitFor(() => expect(app.workspace.editor().state.doc.toString()).toBe('# \n\n#work\n'));
+    root.querySelector<HTMLElement>('.om-library-button')!.click();
+    press('Leave #work');
+    await vi.waitFor(() => expect(rows()).toContain('Home'));
+    expect(root.querySelector('.om-library-button')?.textContent).toBe('Notes');
+  });
+
+  it('leaves a workspace whose tag is gone', async () => {
+    kv.setItem('onemark.tags.test', JSON.stringify({ workspace: 'gone' }));
+    await start();
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
   });
 
   it('repairs the links of other notes after a rename', async () => {
