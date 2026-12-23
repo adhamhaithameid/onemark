@@ -68,6 +68,10 @@ test('fingers: a swipe on a row, and two fingers go back', async ({ page, browse
   const contrast = await new AxeBuilder({ page }).include('.om-row-actions').withRules(['color-contrast']).analyze();
   expect(contrast.violations).toEqual([]);
   expect(contrast.passes).toHaveLength(1);
+  await row.tap(); // closes it
+  await expect(page.getByRole('button', { name: 'Pin', exact: true })).toBeHidden();
+  // At once: Chromium on Android ignored a tap within a second of the swipe.
+  await drag([[250, middle]], -160, 0);
   await page.getByRole('button', { name: 'Pin', exact: true }).tap();
   await expect(page.locator('.om-row').first()).toHaveAttribute('data-path', 'a.md');
   await expect(row).toHaveAttribute('aria-description', 'Pinned');

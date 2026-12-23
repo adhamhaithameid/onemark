@@ -38,11 +38,13 @@ export interface PreviewRendererParams {
   /** Runs after every render (frontmatter panel re-sync). */
   afterRender?: (source: string) => void;
   /** Runs on each part that mounts: the pane, or one virtualised block. */
-  onMounted?: (root: HTMLElement) => void;
+  onMounted?: (root: HTMLElement) => void | Promise<void>;
 }
 
 export interface PreviewRenderer {
   render(source: string): Promise<void>;
+  /** A part of a note outside the pane, with the same safety and the same look. */
+  drawBlock(source: string): Promise<HTMLElement>;
   /** The whole document's HTML even when the pane virtualises a window. */
   previewHtml(): string;
   destroy(): void;
@@ -70,6 +72,8 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
   let virtualiser: BlockVirtualiser | undefined;
   // The newest render wins: a slow old one must not cover a newer note.
   let turn = 0;
+
+  const currentTheme = (): 'light' | 'dark' => (document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light');
 
   /** Sanitise, then typeset math: nothing else may enter the page. */
   const makeSafe = (unsafe: string): string => hydrateMathInHtml(sanitiseHtml(unsafe));
@@ -110,7 +114,7 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
           applyPictureTheme(slot, theme);
           void hydrateMermaid(slot);
           hydrateDirection(slot);
-          params.onMounted?.(slot);
+          void params.onMounted?.(slot);
         },
       });
       return;
@@ -149,7 +153,7 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
   return {
     async render(source: string): Promise<void> {
       const current = ++turn;
-      const theme = document.documentElement.dataset['theme'] === 'dark' ? 'dark' : 'light';
+      const theme = currentTheme();
       // A big note shows its start at once; the rest follows.
       const start = params.renderHtml && source.length > threshold ? leadingPart(source) : undefined;
       if (start !== undefined) {
@@ -166,9 +170,20 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
         await hydrateMermaid(previewPane);
         if (current !== turn) return;
         hydrateDirection(previewPane);
-        params.onMounted?.(previewPane);
+        void params.onMounted?.(previewPane);
       }
       params.afterRender?.(source);
+    },
+
+    async drawBlock(source: string): Promise<HTMLElement> {
+      const theme = currentTheme();
+      const box = document.createElement('div');
+      box.innerHTML = joinBlocks((await blocksOf(source, theme)).map(blockOrText));
+      applyPictureTheme(box, theme);
+      await hydrateMermaid(box);
+      hydrateDirection(box);
+      await params.onMounted?.(box);
+      return box;
     },
 
     previewHtml(): string {

@@ -191,6 +191,71 @@ test('a section folds in Live and Source, and typewriter mode keeps the line in 
   expect(Math.abs(line.y + line.height / 2 - (pane.y + pane.height / 2))).toBeLessThan(60);
 });
 
+test('Live draws tables, images, diagrams and formulas, and a click opens their text', async ({ page }) => {
+  const note = '# Blocks\n\ntext\n\n| Name | Count |\n| :-- | --: |\n| **Pens** | 12 |\n\n![Dot](assets/dot.png)\n\n```mermaid\ngraph TD\n  A --> B\n```\n\n$$\nx^2\n$$\n\n| <img src=x onerror="window.hacked=1"> |\n|-|\n\nend\n';
+  await seed(page, { 'Blocks.md': note });
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 40;
+    canvas.getContext('2d')!.fillRect(0, 0, 40, 40);
+    const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!)));
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('assets', { create: true });
+    const file = await (await folder.getFileHandle('dot.png', { create: true })).createWritable();
+    await file.write(blob);
+    await file.close();
+  });
+  await open(page, 'Blocks');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  const live = page.locator('.cm-content');
+  await expect(live.locator('.om-drawn-table td strong')).toHaveText('Pens');
+  await expect(live.locator('.om-drawn-diagram svg')).toBeVisible();
+  await expect(live.locator('.om-drawn-math math')).toBeVisible();
+  // The file of the library, not a broken image.
+  await expect.poll(() => live.locator('.om-drawn-image img').evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(40);
+  expect(await page.evaluate(() => 'hacked' in window)).toBe(false);
+
+  await live.locator('.om-drawn-table td', { hasText: '12' }).click();
+  await expect(live.locator('.om-drawn-table')).toHaveCount(1); // the other one
+  await page.keyboard.type('3');
+  await expect.poll(() => stored(page, 'Blocks.md')).toBe(note.replace('| 12 |', '| 123 |'));
+  // Down out of the table: it is drawn again, with the new number.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+  await expect(live.locator('.om-drawn-table td', { hasText: '123' })).toBeVisible();
+  // And up into it again, with the keyboard alone.
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp');
+  await expect(live.locator('.om-drawn-table')).toHaveCount(1);
+});
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`a diagram is readable in the ${colorScheme} theme, in Read and in Live`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await seed(page, { 'D.md': '# D\n\n```mermaid\ngraph LR\n  A -->|yes| B\n  subgraph Group\n    B --> C{ask}\n  end\n```\n' });
+    await page.locator('.om-row[data-path="D.md"]').click();
+    for (const view of ['Read', 'Edit']) {
+      await page.getByRole('button', { name: view, exact: true }).click();
+      const svg = page.locator(view === 'Read' ? '.onemark-preview-pane svg.pele' : '.om-drawn svg.pele');
+      await expect(svg).toBeVisible();
+      // The text of each box against the box: WCAG asks for 4.5.
+      const ratios = await svg.evaluate((node) => {
+        const light = (colour: string): number => {
+          const channels = colour.match(/[\d.]+/g)!.slice(0, 3).map((value) => {
+            const c = Number(value) / 255;
+            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!;
+        };
+        return [...node.querySelectorAll('.pele-node')].map((box) => {
+          const back = light(getComputedStyle(box.querySelector('rect, polygon, path')!).fill);
+          const text = light(getComputedStyle(box.querySelector('text')!).fill);
+          return (Math.max(back, text) + 0.05) / (Math.min(back, text) + 0.05);
+        });
+      });
+      expect(ratios).toHaveLength(3);
+      for (const ratio of ratios) expect(ratio).toBeGreaterThan(4.5);
+    }
+  });
+}
+
 test('a phone shows one column at a time and never scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.om-note')).toBeHidden();
