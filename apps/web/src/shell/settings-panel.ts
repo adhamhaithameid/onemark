@@ -19,11 +19,14 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
     return el('div', 'om-settings-row', el('span', '', label), control.el);
   }
 
-  const spellcheck = el('input');
-  spellcheck.type = 'checkbox';
-  spellcheck.setAttribute('role', 'switch');
-  spellcheck.checked = current.spellcheck;
-  spellcheck.addEventListener('change', () => onChange({ spellcheck: spellcheck.checked }));
+  function toggle(key: 'spellcheck' | 'typewriter', label: string): HTMLElement {
+    const box = el('input');
+    box.type = 'checkbox';
+    box.setAttribute('role', 'switch');
+    box.checked = current[key];
+    box.addEventListener('change', () => onChange({ [key]: box.checked }));
+    return el('label', 'om-settings-row', el('span', '', label), box);
+  }
 
   const done = el('button', 'om-button om-button--primary', 'Done');
   done.type = 'submit';
@@ -54,7 +57,8 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
       { value: 'element', label: 'The word' },
       { value: 'block', label: 'The line' },
     ]),
-    el('label', 'om-settings-row', el('span', '', 'Check spelling'), spellcheck),
+    toggle('spellcheck', 'Check spelling'),
+    toggle('typewriter', 'Typewriter mode'),
     el('div', 'om-dialog-actions', done),
   );
   form.method = 'dialog';

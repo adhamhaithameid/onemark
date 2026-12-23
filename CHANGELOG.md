@@ -13,6 +13,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A rename or a move of a note or folder repairs the links to it and from it, in `[[wiki]]` and `[text](url)` form.
 - Tags can be renamed or removed in every note: right-click a tag, or press it long on a phone.
 - Search operators: `tag:`, `#`, `path:`, `file:`, `title:`, `content:`, `task-todo:`, `task-done:`, `"exact words"`, `-not` and `OR`.
+- Fold headings and nested lists, typewriter mode, dates in the `/` menu, and keys for footnotes, code blocks, lines, tables and tasks.
 - Navigation in the way of Bear: Back and Forward, one, two or three columns, a swipe on a row for Pin and Delete, two fingers for the last note, and keys for the lists.
 - Graph view: every note and link as a picture, for the library or around one note. Mouse, touch and keyboard.
 - `<picture>` with a light and a dark version. The app never changes the pixels of an image.

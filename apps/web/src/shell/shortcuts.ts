@@ -18,6 +18,7 @@ export const MENU_COMMANDS: readonly ShortcutCommand[] = [
   { id: 'quick-open', label: 'Quick Open…' },
   { id: 'save', label: 'Save' },
   { id: 'toggle-edit', label: 'Switch Read and Edit' },
+  { id: 'typewriter', label: 'Typewriter Mode' },
   { id: 'toggle-sidebar', label: 'Toggle Sidebar' },
   { id: 'columns-1', label: 'Show Note Only' },
   { id: 'columns-2', label: 'Show List and Note' },
@@ -61,6 +62,7 @@ const BINDINGS: Readonly<Record<string, Binding>> = {
   save: { key: 's', mod: true },
   'toggle-theme': { key: 'd', mod: true, shift: true },
   'toggle-edit': { key: 'e', mod: true, shift: true },
+  typewriter: { key: 't', mod: true, second: true, code: 'KeyT' },
   'toggle-sidebar': { key: '\\', mod: true },
   // Bear's keys: ^1 to ^3 for the columns, and its iPad keys for the history,
   // because ⌘[ indents in the editor.

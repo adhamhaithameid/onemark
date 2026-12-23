@@ -29,6 +29,8 @@ type Choices = { [K in keyof typeof CHOICES]: (typeof CHOICES)[K][number] };
 
 export interface Settings extends Choices {
   spellcheck: boolean;
+  /** Keep the line of the cursor in the middle while the user writes. */
+  typewriter: boolean;
   /** The panel with contents and links. */
   info: boolean;
 }
@@ -41,6 +43,7 @@ export const DEFAULT_SETTINGS: Settings = {
   liveStyle: 'element',
   sort: 'modified',
   spellcheck: true,
+  typewriter: false,
   columns: '3',
   info: false,
 };

@@ -9,7 +9,7 @@
  */
 
 import { markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
-import { Language, LanguageSupport } from '@codemirror/language';
+import { Language, LanguageSupport, foldNodeProp } from '@codemirror/language';
 import { Prec } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
 import type { MarkdownExtension, MarkdownParser } from '@lezer/markdown';
@@ -26,8 +26,25 @@ type ExtensionsModule = typeof import('../live-view/extensions.js');
  * of the time of a key in a note of 100 KB. The Markdown parser alone still
  * marks HTML as HTML. The keys that continue and delete list markers stay.
  */
+/**
+ * What folds inside the text: an item with a list below it, and a code block.
+ * By default each paragraph of two lines folds too. `writing-aids.ts` adds
+ * the headings.
+ */
+const folds: MarkdownExtension = {
+  props: [
+    foldNodeProp.add({
+      'Paragraph Blockquote Table HTMLBlock BulletList OrderedList': () => null,
+      ListItem: (item, state) =>
+        item.getChild('BulletList') || item.getChild('OrderedList')
+          ? { from: state.doc.lineAt(item.from).to, to: item.to }
+          : null,
+    }),
+  ],
+};
+
 function gfm(extension: MarkdownExtension = []): LanguageSupport {
-  const parser = (markdownLanguage.parser as MarkdownParser).configure(extension);
+  const parser = (markdownLanguage.parser as MarkdownParser).configure([extension, folds]);
   return new LanguageSupport(
     new Language(markdownLanguage.data, parser, [], 'markdown'),
     Prec.high(keymap.of([...markdownKeymap])),

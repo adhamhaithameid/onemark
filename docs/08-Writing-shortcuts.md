@@ -27,6 +27,17 @@ command keeps the text selected afterwards, so typing replaces it.
 | Bullet list | `Mod-Shift-8` | bullets | `- ` on every selected line |
 | Task item | `Mod-Shift-X` | task glyph | Plain line → `- [ ] …`; bare list item gains the box; task item → plain text |
 
+| Heading 4/5/6 | `Mod-Alt-4` / `5` / `6` | | As above |
+| Strikethrough | `Mod-Shift-U` | strike glyph | `~~text~~` |
+| Code block | `Mod-Alt-C` | | Fences around the selected lines |
+| Line | `Mod-Alt-S` | | `---` below this line |
+| Table | `Mod-Alt-T` | table glyph | Three columns |
+| Footnote | `Mod-Alt-N` | | The next number, and its text at the end of the note |
+| Tick a task | `Mod-.` | | `[ ]` and `[x]`; another line becomes a task |
+| Move the line | `Mod-Alt-Up` / `Mod-Alt-Down` | | Also `Alt-Up` / `Alt-Down` |
+| Fold | `Mod-'` | arrow in the margin | The section or the nested list of the cursor |
+| Stop editing | `Mod-Enter` | | Back to Read |
+
 ## The app
 
 | Action | Shortcut |
@@ -36,6 +47,7 @@ command keeps the text selected afterwards, so typing replaces it.
 | Command palette | `Mod-Shift-P` |
 | Search notes | `Mod-Shift-F` |
 | Switch Read and Edit | `Mod-Shift-E` |
+| Typewriter mode | `Ctrl-Cmd-T` on macOS, `Ctrl-Alt-T` elsewhere |
 | Hide or show the library | `Mod-\\` |
 | Settings | `Mod-,` |
 | Follow a link or tag in the editor | `Mod-click` |
@@ -46,7 +58,7 @@ command keeps the text selected afterwards, so typing replaces it.
 |---|---|
 | `[[` | Suggests notes to link to |
 | `#` and a letter | Suggests tags |
-| `/` on an empty line | Inserts a block |
+| `/` on an empty line | Inserts a block, a date or the time |
 | A URL pasted over selected text | Makes the text a link |
 
 

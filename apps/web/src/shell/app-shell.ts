@@ -11,6 +11,7 @@ import type { AtomicStorageProvider, LibraryStore, TreeStorageProvider } from '@
 
 import { changeTag, describeEdits, repairLinks, type EditResult } from '../library-edits.js';
 import { noteEditor } from '../note-editor.js';
+import { foldAll, unfoldAll, writingAids } from '../writing-aids.js';
 import { isNotePath, type NoteIndex, type NoteOverview, type NoteQuery, type NoteRow } from '../note-index.js';
 import { createNotePreview, resolveRelative, scrollToHeading, toggleTask, type NotePreview } from '../note-preview.js';
 import { createWorkspace, type DocumentView, type SaveState, type SessionTab, type Workspace } from '../workspace.js';
@@ -235,12 +236,12 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     onNewTab: () => void newNote(),
     onConflict: () => onDiskChange(),
     onRendered: (part) => preview?.enhance(part),
-    extensions: noteEditor({
+    extensions: [writingAids({ typewriter: () => settings.typewriter, done: () => setEditing(false) }), noteEditor({
       notes: (text) => index.query({ text, limit: 20 }),
       tags: async () => overview.tags.map((t) => t.tag),
       follow: (target, heading) => void follow(target, heading),
       openTag: (tag) => openTag(tag),
-    }),
+    })],
     assets: {
       // `name` is `assets/<file>`, next to the note as GitHub expects.
       async put(name, data) {
@@ -303,6 +304,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   function applySettings(): void {
     root.dataset['font'] = settings.font;
     root.dataset['width'] = settings.width;
+    root.dataset['typewriter'] = String(settings.typewriter);
     root.dataset['columns'] = settings.columns;
     root.dataset['info'] = String(settings.info);
     setLabel(columnsButton, settings.columns === '1' ? 'Show the library' : 'Hide the library');
@@ -785,6 +787,12 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         },
       })),
       '-',
+      ...(workspace.view() === 'read'
+        ? []
+        : [
+            { label: 'Fold all', icon: 'down' as const, run: () => void foldAll(workspace.editor()) },
+            { label: 'Unfold all', icon: 'chevron' as const, run: () => void unfoldAll(workspace.editor()) },
+          ]),
       { label: 'Copy Markdown', icon: 'code', run: () => copy(workspace.editor().state.doc.toString(), 'Markdown copied') },
       { label: 'Export as HTML', icon: 'note', run: () => void exportHtml(path) },
       { label: 'Print or save as PDF', icon: 'note', run: () => printNote() },
@@ -848,6 +856,10 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         );
         return true;
       case 'toggle-edit': if (currentPath() !== undefined) setEditing(workspace.view() === 'read'); return true;
+      case 'typewriter':
+        change({ typewriter: !settings.typewriter });
+        toast(`Typewriter mode is ${settings.typewriter ? 'on' : 'off'}`);
+        return true;
       case 'toggle-sidebar': change({ columns: settings.columns === '1' ? '3' : '1' }); return true;
       case 'search':
         if (settings.columns === '1') change({ columns: '3' });
