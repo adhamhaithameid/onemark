@@ -8,6 +8,7 @@
  */
 import type { NoteGraph } from '../note-index.js';
 import { el, iconButton, segmented } from './dom.js';
+import { dotRadius, graphColours, paintGraph, toScreen, type Camera, type Point } from './graph-paint.js';
 import { showDialog } from './overlays.js';
 
 export interface GraphHooks {
@@ -15,14 +16,6 @@ export interface GraphHooks {
   onOpen(path: string): void;
   /** A dot of a note that is only named by a link. */
   onCreate(name: string): void;
-}
-
-type Point = readonly [number, number];
-/** Screen = place × scale + offset. */
-export interface Camera {
-  x: number;
-  y: number;
-  scale: number;
 }
 
 const MIN_SCALE = 0.05;
@@ -159,12 +152,8 @@ export function openGraph(whole: NoteGraph, hooks: GraphHooks): void {
 
   const context = canvas.getContext('2d');
   const size = (): [number, number] => [canvas.clientWidth, canvas.clientHeight];
-  const screen = (i: number): Point => {
-    const place = graph.places[i] as Point;
-    return [place[0] * camera.scale + camera.x, place[1] * camera.scale + camera.y];
-  };
-  const radius = (i: number): number =>
-    Math.min(18, (3 + 1.4 * Math.sqrt(degrees[i] ?? 0)) * Math.min(1.6, Math.max(0.5, Math.sqrt(camera.scale))));
+  const screen = (i: number): Point => toScreen(graph.places[i] as Point, camera);
+  const radius = (i: number): number => dotRadius(degrees[i] ?? 0, camera.scale);
 
   function show(value: 'all' | 'near'): void {
     extent.set(value);
@@ -208,87 +197,7 @@ export function openGraph(whole: NoteGraph, hooks: GraphHooks): void {
       canvas.height = Math.round(height * ratio);
     }
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.clearRect(0, 0, width, height);
-    const style = getComputedStyle(canvas);
-    const colour = (name: string): string => style.getPropertyValue(name);
-    const [text, muted, line, accent, back] = ['--om-text', '--om-text-muted', '--om-border-strong', '--om-primary', '--om-bg'].map(
-      colour,
-    ) as [string, string, string, string, string];
-    const found = (i: number): boolean => {
-      const title = graph.nodes[i]!.title.toLowerCase();
-      return words.every((word) => title.includes(word) || graph.nodes[i]!.tags.some((tag) => `#${tag}`.startsWith(word)));
-    };
-    // The note under the pointer and its neighbours stay bright.
-    const bright = graph.nodes.map(
-      (_, i) => found(i) && (active === undefined || i === active || neighbours[active]!.has(i)),
-    );
-    const isHere = (i: number): boolean => graph.nodes[i]!.path !== null && graph.nodes[i]!.path === hooks.current;
-
-    const lines = (wanted: boolean, stroke: string, alpha: number): void => {
-      context.beginPath();
-      for (const [a, b] of graph.links) {
-        const touches = active !== undefined && (a === active || b === active);
-        if (touches !== wanted) continue;
-        const [ax, ay] = screen(a);
-        const [bx, by] = screen(b);
-        context.moveTo(ax, ay);
-        context.lineTo(bx, by);
-      }
-      context.strokeStyle = stroke;
-      context.globalAlpha = alpha;
-      context.stroke();
-    };
-    context.lineWidth = 1;
-    lines(false, line, active === undefined && words.length === 0 ? 0.7 : 0.25);
-    lines(true, accent, 0.9);
-
-    graph.nodes.forEach((node, i) => {
-      const [x, y] = screen(i);
-      if (x < -20 || y < -20 || x > width + 20 || y > height + 20) return;
-      context.globalAlpha = bright[i] ? 1 : 0.18;
-      context.beginPath();
-      context.arc(x, y, radius(i), 0, 2 * Math.PI);
-      context.fillStyle = node.path === null ? back : i === active || isHere(i) ? accent : muted;
-      context.fill();
-      if (node.path === null) {
-        context.strokeStyle = muted;
-        context.stroke();
-      }
-    });
-
-    // Names where there is room: first the notes with the most links.
-    context.font = `12px ${style.fontFamily}`;
-    context.textAlign = 'center';
-    context.textBaseline = 'top';
-    context.fillStyle = text;
-    const taken: Array<[number, number, number, number]> = [];
-    // A name must not cover a dot. In a crowd that would hide every name.
-    if (graph.nodes.length <= 1500) {
-      graph.nodes.forEach((_, i) => {
-        const [x, y] = screen(i);
-        const r = radius(i);
-        if (bright[i]) taken.push([x - r, y - r, x + r, y + r]);
-      });
-    }
-    const order = graph.nodes
-      .map((_, i) => i)
-      .filter((i) => bright[i])
-      .sort((a, b) => Number(b === active) - Number(a === active) || Number(isHere(b)) - Number(isHere(a)) || degrees[b]! - degrees[a]!);
-    for (const i of order.slice(0, 400)) {
-      const [x, y] = screen(i);
-      if (x < 0 || y < 0 || x > width || y > height) continue;
-      const title = graph.nodes[i]!.title;
-      const name = title.length > 32 ? `${title.slice(0, 31)}…` : title;
-      const half = context.measureText(name).width / 2 + 4;
-      const top = y + radius(i) + 3;
-      const box: [number, number, number, number] = [x - half, top, x + half, top + 15];
-      // The note under the pointer and the open note always have a name.
-      if (i !== active && !isHere(i) && taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
-      taken.push(box);
-      context.globalAlpha = 1;
-      context.fillText(name, x, top);
-    }
-    context.globalAlpha = 1;
+    paintGraph(context, { graph, degrees, neighbours, camera, active, words, width, height, current: hooks.current }, graphColours(canvas));
   }
 
   // ── Pointer ───────────────────────────────────────────────────────────
