@@ -18,10 +18,9 @@ jobs:
     name: Web bundle for the shells
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with: { version: 10.28.2 }
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22, cache: pnpm }
       - run: rustup target add wasm32-unknown-unknown
       - uses: taiki-e/install-action@v2
@@ -29,7 +28,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: ./scripts/build-wasm.sh
       - run: pnpm --filter @onemark/web build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: web-dist, path: apps/web/dist }
 
   desktop:
@@ -44,7 +43,11 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with: { name: web-dist, path: apps/web/dist }
       - name: Tauri system libraries
@@ -54,11 +57,11 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
         with: { workspaces: src-tauri }
       - run: cargo test --manifest-path src-tauri/Cargo.toml
-      - run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }}
-      - uses: actions/upload-artifact@v4
+      - run: pnpm tauri build --bundles ${{ matrix.bundles }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: OneMark-${{ matrix.name }}
           path: src-tauri/target/release/bundle/
@@ -68,22 +71,30 @@ jobs:
     name: iOS (simulator)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with: { name: web-dist, path: apps/web/dist }
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
         with: { workspaces: src-tauri }
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-      - run: npx --yes @tauri-apps/cli@2 ios init --ci
+      - run: pnpm tauri ios init --ci
       - run: cp -f src-tauri/icons/ios/* src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/
-      - run: npx --yes @tauri-apps/cli@2 ios build --debug --target aarch64-sim --ci
+      - run: pnpm tauri ios build --debug --target aarch64-sim --ci
 
   android:
     needs: web
     name: Android
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with: { name: web-dist, path: apps/web/dist }
       - uses: actions/setup-java@v4
@@ -92,13 +103,13 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" > /dev/null
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
         with: { workspaces: src-tauri }
       - run: rustup target add aarch64-linux-android
-      - run: npx --yes @tauri-apps/cli@2 android init --ci
+      - run: pnpm tauri android init --ci
       - run: cp -rf src-tauri/icons/android/* src-tauri/gen/android/app/src/main/res/
-      - run: npx --yes @tauri-apps/cli@2 android build --debug --apk --target aarch64 --ci
-      - uses: actions/upload-artifact@v4
+      - run: pnpm tauri android build --debug --apk --target aarch64 --ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: OneMark-Android
           path: src-tauri/gen/android/app/build/outputs/apk/
