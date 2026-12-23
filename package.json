@@ -22,14 +22,23 @@
     "bench": "pnpm --filter @onemark/bench bench",
     "build:wasm": "./scripts/build-wasm.sh",
     "determinism": "cargo run -q -p onemark-engine --example dump_corpus -- fidelity/corpus /tmp/native-dump && pnpm exec tsx scripts/corpus-determinism.mjs /tmp/native-dump fidelity/corpus",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "lint": "eslint .",
+    "lint:unused": "knip",
+    "crap": "node scripts/ci/crap.mjs packages/engine packages/storage packages/renderer apps/web"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "^10.2.0",
+    "@stryker-mutator/vitest-runner": "^10.2.0",
     "@tauri-apps/cli": "^2.13.1",
     "dependency-cruiser": "^18.9.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-sonarjs": "^4.2.3",
+    "knip": "^6.57.0",
     "tsx": "^4.23.13",
     "type-coverage": "^2.31.3",
     "typescript": "^5.7.3",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^3.0.5"
   }
 }

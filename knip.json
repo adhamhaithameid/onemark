@@ -1,0 +1,49 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/**/*.{mjs,ts}"
+      ],
+      "ignoreDependencies": [
+        "playwright"
+      ]
+    },
+    "apps/web": {
+      "entry": [
+        "src/main.ts",
+        "src/parse.worker.ts",
+        "service-worker/service-worker.ts",
+        "e2e/*.spec.ts",
+        "spikes/**/*.{ts,mjs}"
+      ]
+    },
+    "packages/*": {
+      "entry": [
+        "src/index.ts",
+        "test/**/*.ts"
+      ]
+    },
+    "fidelity": {
+      "entry": [
+        "src/**/*.{ts,mjs}"
+      ]
+    },
+    "packages/sync": {
+      "entry": [
+        "src/index.*",
+        "src/types.ts"
+      ]
+    }
+  },
+  "ignoreWorkspaces": [
+    "apps/marketing",
+    "apps/analytics-worker",
+    "apps/hub",
+    "bench"
+  ],
+  "ignoreExportsUsedInFile": true,
+  "ignoreDependencies": [
+    "type-coverage"
+  ]
+}

@@ -9,9 +9,9 @@ set -u
 out=build/ci
 mkdir -p "$out"
 
-# Gates that must pass. Warning gates (mutation, rust-local) are absent here.
-failing_gates="unit typecheck type-coverage coverage diff-coverage boundaries bundle e2e"
-warning_gates="rust mutation"
+# Gates that must pass. The warning gate (rust-local) is absent here.
+failing_gates="unit typecheck lint unused type-coverage coverage diff-coverage crap boundaries bundle e2e"
+warning_gates="rust"
 
 failed=0
 for gate in $failing_gates; do

@@ -1,0 +1,49 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "vitest",
+  "vitest": {
+    "configFile": "apps/web/vitest.config.ts",
+    "dir": "apps/web"
+  },
+  "plugins": [
+    "@stryker-mutator/vitest-runner"
+  ],
+  "mutate": [
+    "apps/web/src/workspace/file-format.ts",
+    "apps/web/src/note-preview.ts",
+    "apps/web/src/note-index.ts",
+    "apps/web/src/tauri-folder-tree-adapter.ts",
+    "apps/web/src/shell/settings.ts",
+    "apps/web/src/workspace/autosave.ts",
+    "apps/web/src/block-virtualiser.ts"
+  ],
+  "coverageAnalysis": "perTest",
+  "ignoreStatic": true,
+  "reporters": [
+    "clear-text",
+    "html"
+  ],
+  "clearTextReporter": {
+    "logTests": false
+  },
+  "htmlReporter": {
+    "fileName": "build/ci/mutation.html"
+  },
+  "thresholds": {
+    "high": 90,
+    "low": 80,
+    "break": 75
+  },
+  "tempDirName": ".stryker-tmp",
+  "timeoutMS": 30000,
+  "ignorePatterns": [
+    "**/target",
+    "**/dist",
+    "src-tauri/gen",
+    "graphify-out",
+    "floorplan",
+    "apps/marketing",
+    ".beads",
+    ".claude"
+  ]
+}
