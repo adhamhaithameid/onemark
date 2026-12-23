@@ -1,189 +1,267 @@
 /**
- * GFM table editing (onemark-76u.6). Insert a table and edit its structure
- * — add or delete rows and columns, walk the cells with Tab — without hand-
- * aligning pipes: every command rewrites the whole table block, padding each
- * column to its widest cell (minimum three dashes in the separator).
- *
- * Scope notes: escaped pipes (`\|`) inside cells are not supported by the
- * parser (a known limit; the cell then splits at the pipe). The separator
- * row is structure, not content: deleting it is refused, and Tab skips it.
+ * GFM tables in the editor: add, delete and align rows and columns, and go
+ * from cell to cell. Each change writes the whole table again with even
+ * columns, so nobody has to count spaces. Alignment (`:-:`) and escaped signs
+ * (`\|`) stay as they are.
  */
-
+import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
-import { EditorSelection } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorView, type Command } from '@codemirror/view';
 
-interface TableBlock {
-  /** First line of the table block. */
-  fromLine: number;
-  /** Last line of the table block (inclusive). */
-  toLine: number;
-  /** Cell contents per row, separator row included as dashes. */
+export type Align = 'none' | 'left' | 'center' | 'right';
+
+interface Cell {
+  text: string;
+  /** The end of the text, from the start of the line. */
+  end: number;
+}
+
+interface Table {
+  /** Number of the first line. */
+  first: number;
+  /** Number of the last line. */
+  last: number;
+  /** Spaces before the table. */
+  indent: string;
+  /** The header, then the body. The line with the dashes is `aligns`. */
   rows: string[][];
+  aligns: Align[];
 }
 
-const isTableLine = (text: string): boolean => /^\s*\|/.test(text) && text.includes('|', text.indexOf('|') + 1);
-
-function findTable(state: EditorState, pos: number): TableBlock | null {
-  const first = state.doc.lineAt(pos);
-  if (!isTableLine(first.text)) return null;
-  let fromLine = first.number;
-  let toLine = first.number;
-  for (let n = first.number - 1; n >= 1 && isTableLine(state.doc.line(n).text); n--) fromLine = n;
-  for (let n = first.number + 1; n <= state.doc.lines && isTableLine(state.doc.line(n).text); n++) toLine = n;
-  const rows: string[][] = [];
-  for (let n = fromLine; n <= toLine; n++) {
-    const cells = state.doc.line(n).text.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
-    rows.push(cells);
-  }
-  return { fromLine, toLine, rows };
+/** Which cell the cursor is in. On the dashes, it is in the header. */
+interface Place {
+  row: number;
+  column: number;
 }
 
-function renderTable(rows: string[][]): { text: string } {
-  const cols = Math.max(...rows.map((r) => r.length));
-  const widths = Array.from({ length: cols }, (_, c) =>
-    Math.max(3, ...rows.map((r) => (r[c] ?? '').length)),
-  );
-  const lines = rows.map((row, i) => {
-    const cells = Array.from({ length: cols }, (_, c) => (row[c] ?? '').padEnd(widths[c]!));
-    const text = `| ${cells.join(' | ')} |`;
-    if (i === 1) {
-      // The separator under the header.
-      return `| ${widths.map((w) => '-'.repeat(w)).join(' | ')} |`;
-    }
-    return text;
-  });
-  return { text: lines.join('\n') };
-}
-
-/** Replace the table block with the rendered rows; keep the cursor row/cell. */
-function writeTable(view: EditorView, table: TableBlock, rows: string[][], cursorLine: number, cursorCol: number): void {
-  const { text } = renderTable(rows);
-  const from = view.state.doc.line(table.fromLine).from;
-  const to = view.state.doc.line(table.toLine).to;
-  view.dispatch({
-    changes: { from, to, insert: text },
-    // Park the cursor at the end of the same cell in the new text.
-    selection: EditorSelection.cursor(
-      from + text.split('\n').slice(0, cursorLine).reduce((n, l) => n + l.length + 1, 0) +
-        (rows[cursorLine]?.slice(0, cursorCol + 1).reduce((n, c) => n + c.length + 3, 1) ?? 0),
-    ),
-  });
-}
-
-/** Column index of the cursor inside the table (by proximity on the line). */
-function cursorColumn(state: EditorState, table: TableBlock, pos: number): number {
-  const line = state.doc.lineAt(pos);
-  const idx = line.number - table.fromLine;
-  const row = table.rows[idx] ?? [];
-  const offset = pos - line.from;
-  let acc = 1; // after the leading '| '
-  for (let c = 0; c < row.length; c++) {
-    acc += (table.rows[idx]?.[c] ?? '').length + 3;
-    if (offset <= acc) return c;
-  }
-  return Math.max(0, row.length - 1);
-}
-
-/** Insert a rows × cols table at the cursor with A/B/C… headers. */
-export function insertTable(view: EditorView, rows: number, cols: number): boolean {
-  const header = Array.from({ length: cols }, (_, c) => String.fromCharCode(65 + (c % 26)));
-  const body = Array.from({ length: Math.max(1, rows - 1) }, () => Array.from({ length: cols }, () => ''));
-  const { text } = renderTable([header, Array.from({ length: cols }, () => '---'), ...body]);
-  const pos = view.state.selection.main.head;
-  const atLineStart = pos === 0 || view.state.sliceDoc(pos - 1, pos) === '\n';
-  view.dispatch({ changes: { from: pos, to: pos, insert: atLineStart ? text : `\n${text}` } });
-  // Park the cursor in the first body cell (same convention as tableCellTab).
-  const startLine = view.state.doc.sliceString(0, pos).split('\n').length;
-  const bodyLine = view.state.doc.line(startLine + 2);
-  view.dispatch({ selection: EditorSelection.cursor(bodyLine.to - 2) });
-  return true;
-}
-
-/** Insert an empty row after the cursor row. */
-export function addTableRow(view: EditorView): boolean {
-  const table = findTable(view.state, view.state.selection.main.head);
-  if (!table) return false;
-  const line = view.state.doc.lineAt(view.state.selection.main.head).number - table.fromLine;
-  const rows = table.rows.map((r) => [...r]);
-  rows.splice(line + 1, 0, rows[line]!.map(() => ''));
-  writeTable(view, table, rows, line + 1, 0);
-  return true;
-}
-
-/** Append an empty column; the cursor moves to its header cell. */
-export function addTableColumn(view: EditorView): boolean {
-  const table = findTable(view.state, view.state.selection.main.head);
-  if (!table) return false;
-  const rows = table.rows.map((r) => [...r, '']);
-  writeTable(view, table, rows, 0, rows[0]!.length - 1);
-  return true;
-}
-
-/** Delete the cursor's row. The header and separator rows are protected. */
-export function deleteTableRow(view: EditorView): boolean {
-  const table = findTable(view.state, view.state.selection.main.head);
-  if (!table) return false;
-  const line = view.state.doc.lineAt(view.state.selection.main.head).number - table.fromLine;
-  if (line <= 1) return false; // header (0) and separator (1) always survive
-  const rows = table.rows.map((r) => [...r]);
-  rows.splice(line, 1);
-  writeTable(view, table, rows, Math.min(line, rows.length - 1), 0);
-  return true;
-}
-
-/** Delete the cursor's column. A single-column table keeps that column. */
-export function deleteTableColumn(view: EditorView): boolean {
-  const table = findTable(view.state, view.state.selection.main.head);
-  if (!table) return false;
-  if (table.rows[0]!.length <= 1) return false;
-  const col = cursorColumn(view.state, table, view.state.selection.main.head);
-  const rows = table.rows.map((r) => r.filter((_, c) => c !== col));
-  writeTable(view, table, rows, 0, Math.max(0, col - 1));
-  return true;
-}
-
-/** True when the cursor sits on a line of a table block. */
-export function inTableCell(state: EditorState): boolean {
-  return findTable(state, state.selection.main.head) !== null;
-}
-
-/** Cell positions on a rendered table line, in document offsets. */
-function cellRanges(state: EditorState, lineNumber: number): { from: number; to: number }[] {
-  const line = state.doc.line(lineNumber);
-  const text = line.text;
-  const ranges: { from: number; to: number }[] = [];
-  let start = text.indexOf('|') + 1;
-  for (let i = start; i <= text.length; i++) {
-    if (i === text.length || text[i] === '|') {
-      if (i > start) ranges.push({ from: line.from + start, to: line.from + i });
+/** The cells of one line. `\|` is text. */
+export function cellsOf(line: string): Cell[] {
+  const cells: Cell[] = [];
+  const add = (from: number, to: number): void => {
+    const raw = line.slice(from, to);
+    const text = raw.trim();
+    // An empty cell: the place after its first space.
+    const end = text === '' ? Math.min(to, from + 1) : from + raw.trimEnd().length;
+    cells.push({ text, end });
+  };
+  let start = /^\s*\|/.exec(line)?.[0].length ?? 0;
+  for (let i = start; i < line.length; i++) {
+    if (line[i] === '\\') i++;
+    else if (line[i] === '|') {
+      add(start, i);
       start = i + 1;
     }
   }
-  return ranges;
+  if (line.slice(start).trim() !== '') add(start, line.length);
+  return cells;
 }
 
-/**
- * Move the cursor to the end of the next cell (Tab). The separator row is
- * skipped. Returns false when the cursor is already past the last cell, so
- * other Tab bindings (list indent) take over.
- */
-export function tableCellTab(view: EditorView): boolean {
-  const table = findTable(view.state, view.state.selection.main.head);
-  if (!table) return false;
-  const pos = view.state.selection.main.head;
-  const stops: number[] = [];
-  for (let n = table.fromLine; n <= table.toLine; n++) {
-    if (n === table.fromLine + 1) continue; // separator is structure
-    const line = view.state.doc.line(n);
-    const cells = cellRanges(view.state, n);
-    const last = cells.at(-1);
-    stops.push(last ? Math.min(last.to, line.to - (line.text.endsWith(' |') ? 2 : 0)) : line.to);
+const DASHES = /^:?-+:?$/;
+const alignOf = (dashes: string): Align => {
+  const [left, right] = [dashes.startsWith(':'), dashes.endsWith(':')];
+  return left && right ? 'center' : right ? 'right' : left ? 'left' : 'none';
+};
+
+/** The first and the last line of the table at a position. */
+function tableLines(state: EditorState, position: number): { first: number; last: number } | undefined {
+  for (const side of [1, -1] as const) {
+    for (let node = syntaxTree(state).resolveInner(position, side); node.parent; node = node.parent) {
+      if (node.name === 'Table') return { first: state.doc.lineAt(node.from).number, last: state.doc.lineAt(node.to).number };
+    }
   }
-  const lastStop = stops.at(-1)!;
-  if (pos >= lastStop) return false;
-  const next = stops.find((s) => s > pos);
-  if (next === undefined) return false;
-  view.dispatch({ selection: EditorSelection.cursor(next) });
+  // The parser is behind, or there is none.
+  const isRow = (number: number): boolean =>
+    number >= 1 && number <= state.doc.lines && /^\s*\|.*\|/.test(state.doc.line(number).text);
+  let first = state.doc.lineAt(position).number;
+  if (!isRow(first)) return undefined;
+  let last = first;
+  while (isRow(first - 1)) first--;
+  while (isRow(last + 1)) last++;
+  return { first, last };
+}
+
+function findTable(state: EditorState, position = state.selection.main.head): (Table & Place) | undefined {
+  const lines = tableLines(state, position);
+  if (!lines || lines.last === lines.first) return undefined;
+  const text = (number: number): string => state.doc.line(number).text;
+  // In a quote or a list, the start of a line belongs to that.
+  const indent = /^\s*/.exec(text(lines.first))![0];
+  if (/^(?:>|[-*+]\s|\d+[.)]\s)/.test(text(lines.first).slice(indent.length))) return undefined;
+  const dashes = cellsOf(text(lines.first + 1)).map((cell) => cell.text);
+  if (dashes.length === 0 || !dashes.every((cell) => DASHES.test(cell))) return undefined;
+
+  const numbers = Array.from({ length: lines.last - lines.first + 1 }, (_, i) => lines.first + i);
+  const rows = numbers.filter((number) => number !== lines.first + 1).map((number) => cellsOf(text(number)).map((cell) => cell.text));
+  const width = Math.max(dashes.length, ...rows.map((row) => row.length));
+  const line = state.doc.lineAt(position);
+  const passed = cellsOf(line.text.slice(0, position - line.from)).length;
+  // After a sign the cursor is in the next cell, also when that is empty.
+  const isAfterSign = /(?:^|[^\\])\|\s*$/.test(line.text.slice(0, position - line.from));
+  const column = Math.min(width - 1, Math.max(0, isAfterSign ? passed : passed - 1));
+  return {
+    ...lines,
+    indent,
+    rows: rows.map((row) => Array.from({ length: width }, (_, i) => row[i] ?? '')),
+    aligns: Array.from({ length: width }, (_, i) => alignOf(dashes[i] ?? '-')),
+    row: Math.max(0, line.number - lines.first - 1),
+    column,
+  };
+}
+
+/** The table as text, with even columns. */
+function writeRows({ rows, aligns, indent }: Pick<Table, 'rows' | 'aligns' | 'indent'>): string[] {
+  const length = (text: string): number => [...text].length;
+  const widths = aligns.map((_, column) => Math.max(3, ...rows.map((row) => length(row[column] ?? ''))));
+  const line = (cells: string[]): string => `${indent}| ${cells.join(' | ')} |`;
+  const pad = (text: string, column: number): string => {
+    const space = widths[column]! - length(text);
+    const before = aligns[column] === 'right' ? space : aligns[column] === 'center' ? Math.floor(space / 2) : 0;
+    return ' '.repeat(before) + text + ' '.repeat(space - before);
+  };
+  const dashes = aligns.map((align, column) => {
+    const [left, right] = [align === 'left' || align === 'center', align === 'right' || align === 'center'];
+    return `${left ? ':' : ''}${'-'.repeat(widths[column]! - Number(left) - Number(right))}${right ? ':' : ''}`;
+  });
+  const [header = [], ...body] = rows.map((row) => row.map(pad));
+  return [line(header), line(dashes), ...body.map(line)];
+}
+
+/** Writes the changed table and puts the cursor at the end of a cell. */
+function replaceTable(view: EditorView, table: Table, place: Place): void {
+  const from = view.state.doc.line(table.first).from;
+  const lines = writeRows(table);
+  const index = place.row === 0 ? 0 : place.row + 1;
+  const before = lines.slice(0, index).reduce((sum, line) => sum + line.length + 1, 0);
+  const cell = cellsOf(lines[index] ?? '')[place.column];
+  view.dispatch({
+    changes: { from, to: view.state.doc.line(table.last).to, insert: lines.join('\n') },
+    selection: { anchor: from + before + (cell?.end ?? 0) },
+    scrollIntoView: true,
+    userEvent: 'input',
+  });
+}
+
+/** A command that does nothing outside a table, so its key keeps its meaning. */
+const inTable =
+  (run: (view: EditorView, table: Table & Place) => boolean): Command =>
+  (view) => {
+    const table = view.state.readOnly ? undefined : findTable(view.state);
+    return table ? run(view, table) : false;
+  };
+
+const without = <T>(items: readonly T[], index: number): T[] => items.filter((_, i) => i !== index);
+const withNew = <T>(items: readonly T[], index: number, item: T): T[] => [...items.slice(0, index), item, ...items.slice(index)];
+
+/** Puts a table with this many rows and columns at the cursor. */
+export function insertTable(view: EditorView, rows: number, columns: number): boolean {
+  const name = (column: number): string => String.fromCharCode(65 + (column % 26));
+  const cells = Array.from({ length: rows }, (_, row) =>
+    Array.from({ length: columns }, (__, column) => (row === 0 ? name(column) : '')),
+  );
+  const lines = writeRows({ rows: cells, aligns: cells[0]!.map(() => 'none'), indent: '' });
+  const { head } = view.state.selection.main;
+  const line = view.state.doc.lineAt(head);
+  // A table needs an empty line before it, or it is part of the paragraph.
+  const isInText = line.text.slice(0, head - line.from).trim() !== '';
+  const isAfterText = line.number > 1 && view.state.doc.line(line.number - 1).text.trim() !== '';
+  const before = isInText ? '\n\n' : isAfterText ? '\n' : '';
+  const start = head + before.length;
+  view.dispatch({
+    changes: { from: head, insert: before + lines.join('\n') },
+    // The first cell of the body.
+    selection: { anchor: start + lines[0]!.length + lines[1]!.length + 2 + (cellsOf(lines[2] ?? '')[0]?.end ?? 0) },
+    userEvent: 'input',
+  });
   return true;
+}
+
+export const addTableRow = inTable((view, table) => {
+  const row = table.row + 1;
+  replaceTable(view, { ...table, rows: withNew(table.rows, row, table.aligns.map(() => '')) }, { row, column: 0 });
+  return true;
+});
+
+/** To the right of the cursor. */
+export const addTableColumn = inTable((view, table) => {
+  const column = table.column + 1;
+  const rows = table.rows.map((row) => withNew(row, column, ''));
+  replaceTable(view, { ...table, rows, aligns: withNew(table.aligns, column, 'none') }, { row: table.row, column });
+  return true;
+});
+
+/** The header stays: without it there is no table. */
+export const deleteTableRow = inTable((view, table) => {
+  if (table.row === 0) return true;
+  const rows = without(table.rows, table.row);
+  replaceTable(view, { ...table, rows }, { row: Math.min(table.row, rows.length - 1), column: table.column });
+  return true;
+});
+
+export const deleteTableColumn = inTable((view, table) => {
+  if (table.aligns.length === 1) return true;
+  const rows = table.rows.map((row) => without(row, table.column));
+  const column = Math.min(table.column, table.aligns.length - 2);
+  replaceTable(view, { ...table, rows, aligns: without(table.aligns, table.column) }, { row: table.row, column });
+  return true;
+});
+
+/** Aligns the column of the cursor; the same alignment again removes it. */
+export const alignTableColumn = (align: Align): Command =>
+  inTable((view, table) => {
+    const next = table.aligns[table.column] === align ? 'none' : align;
+    replaceTable(view, { ...table, aligns: table.aligns.map((old, i) => (i === table.column ? next : old)) }, table);
+    return true;
+  });
+
+/** Moves the cursor to the end of a cell, without a change of the text. */
+function goTo(view: EditorView, table: Table, { row, column }: Place): boolean {
+  const line = view.state.doc.line(table.first + (row === 0 ? 0 : row + 1));
+  const cell = cellsOf(line.text)[column];
+  // A short row has no such cell yet.
+  if (!cell) replaceTable(view, table, { row, column });
+  else view.dispatch({ selection: { anchor: line.from + cell.end }, scrollIntoView: true, userEvent: 'select' });
+  return true;
+}
+
+/** Tab. After the last cell it adds a row. */
+export const nextTableCell = inTable((view, table) => {
+  const { row, column } = table;
+  if (column < table.aligns.length - 1) return goTo(view, table, { row, column: column + 1 });
+  if (row < table.rows.length - 1) return goTo(view, table, { row: row + 1, column: 0 });
+  return addTableRow(view);
+});
+
+/** Shift-Tab. Before the first cell the key keeps its meaning. */
+export const previousTableCell = inTable((view, table) => {
+  const { row, column } = table;
+  if (column > 0) return goTo(view, table, { row, column: column - 1 });
+  return row > 0 && goTo(view, table, { row: row - 1, column: table.aligns.length - 1 });
+});
+
+/** Enter goes one row down. In an empty last row it ends the table, as in a list. */
+export const tableRowBelow = inTable((view, table) => {
+  const { row, column, rows } = table;
+  if (row < rows.length - 1) return goTo(view, table, { row: row + 1, column });
+  if (row > 0 && rows[row]!.every((cell) => cell === '')) {
+    const line = view.state.doc.line(table.last);
+    view.dispatch({ changes: { from: line.from, to: line.to }, selection: { anchor: line.from }, userEvent: 'input' });
+    return true;
+  }
+  replaceTable(view, { ...table, rows: [...rows, table.aligns.map(() => '')] }, { row: row + 1, column });
+  return true;
+});
+
+/** Where the table of the cursor starts, or undefined. */
+export function tableStart(state: EditorState): number | undefined {
+  const table = findTable(state);
+  return table && state.doc.line(table.first).from;
+}
+
+/** The table of the cursor for a spreadsheet. */
+export function tableAsCsv(state: EditorState): string | undefined {
+  const quote = (cell: string): string => {
+    const text = cell.replace(/\\\|/g, '|');
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  return findTable(state)?.rows.map((row) => row.map(quote).join(',')).join('\n');
 }

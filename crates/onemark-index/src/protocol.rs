@@ -23,7 +23,10 @@ enum Request {
     Query {
         query: Query,
     },
-    Overview,
+    Overview {
+        #[serde(default)]
+        workspace: Option<String>,
+    },
     Resolve {
         target: String,
         from: String,
@@ -64,7 +67,7 @@ pub fn handle(index: &mut NoteIndex, request: &str) -> Result<String, String> {
             Value::Null
         }
         Request::Query { query } => json!(index.query(&query)),
-        Request::Overview => json!(index.overview()),
+        Request::Overview { workspace } => json!(index.overview(workspace.as_deref())),
         Request::Resolve { target, from } => json!(index.resolve(&target, &from)),
         Request::Backlinks { path } => json!(index.backlinks(&path)),
         Request::Relink { from, to } => json!(index.relink(&from, &to)),
@@ -93,7 +96,8 @@ mod tests {
         ask(r##"{"op":"upsert","path":"a.md","source":"# A\n\n#x","modifiedAt":5}"##);
         let rows = ask(r#"{"op":"query","query":{"text":"a","byTitle":true}}"#);
         assert!(rows.contains(r#""modifiedAt":5"#), "{rows}");
-        assert!(ask(r#"{"op":"overview"}"#).contains(r#""openTasks":0"#));
+        assert!(ask(r#"{"op":"overview"}"#).contains(r#""notes":1"#));
+        assert!(ask(r#"{"op":"overview","workspace":"y"}"#).contains(r#""notes":0"#));
         assert_eq!(
             ask(r#"{"op":"resolve","target":"A","from":""}"#),
             r#""a.md""#

@@ -38,6 +38,20 @@ command keeps the text selected afterwards, so typing replaces it.
 | Fold | `Mod-'` | arrow in the margin | The section or the nested list of the cursor |
 | Stop editing | `Mod-Enter` | | Back to Read |
 
+## In a table
+
+The buttons for rows, columns, alignment and Copy as CSV show in the toolbar while the cursor is in a table. Each change writes the table with even columns.
+
+| Action | macOS | Elsewhere |
+|---|---|---|
+| Next cell, and a new row after the last one | `Tab` | `Tab` |
+| Previous cell | `Shift-Tab` | `Shift-Tab` |
+| Row below; in an empty last row, end the table | `Enter` | `Enter` |
+| Add a row below | `Ctrl-Cmd-Down` | `Alt-Shift-Down` |
+| Add a column to the right | `Ctrl-Cmd-Right` | `Alt-Shift-Right` |
+| Delete the row | `Ctrl-Cmd-Backspace` | `Alt-Shift-Backspace` |
+| Delete the column | `Ctrl-Shift-Cmd-Backspace` | `Alt-Shift-Delete` |
+
 ## The app
 
 | Action | Shortcut |

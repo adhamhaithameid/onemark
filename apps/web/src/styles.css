@@ -423,6 +423,31 @@
   background: var(--om-danger-text);
 }
 
+/* Several notes. */
+.om-row[aria-pressed='true'] {
+  background: var(--om-selected) !important;
+  box-shadow: inset 3px 0 0 var(--om-primary);
+}
+
+.om-picked-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-1);
+  flex: none;
+  padding: var(--om-space-1) var(--om-space-2) calc(var(--om-space-1) + env(safe-area-inset-bottom)) var(--om-space-4);
+  border-top: 1px solid var(--om-border);
+  background: var(--om-surface-raised);
+}
+
+.om-picked-bar[hidden] {
+  display: none;
+}
+
+.om-picked-count {
+  flex: 1;
+  font-weight: var(--om-weight-semibold);
+}
+
 /* A thin line between rows; the open and the hovered row stand alone. */
 [role='listitem'] + [role='listitem'] .om-row {
   background: linear-gradient(var(--om-border), var(--om-border)) no-repeat center top / calc(100% - 24px) 1px;
@@ -804,6 +829,32 @@
 .om-drawn > pre:only-child {
   background: none;
   white-space: pre-wrap;
+}
+
+/* The width of the editor counts, not the one of the window. */
+.om-editor-host {
+  container-type: inline-size;
+}
+
+/* The buttons of a table, in the toolbar while the cursor is in one. */
+.om-table-buttons {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  margin-left: var(--om-space-2);
+  padding-left: var(--om-space-2);
+  border-left: 1px solid var(--om-border);
+}
+
+/* First when the toolbar is too short for all: Split, tablets and phones. */
+@container (max-width: 820px) {
+  .om-table-buttons {
+    order: -1;
+    margin: 0 var(--om-space-2) 0 0;
+    padding: 0 var(--om-space-2) 0 0;
+    border-left: 0;
+    border-right: 1px solid var(--om-border);
+  }
 }
 
 /* ── Folding ───────────────────────────────────────────────────────────── */

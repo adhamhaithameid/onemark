@@ -1,8 +1,9 @@
 /** The second column: the notes of the chosen scope, with search and sort. */
 import type { NoteRow } from '../note-index.js';
-import { el, iconButton, onContextMenu } from './dom.js';
+import { el, iconButton, onContextMenu, setLabel } from './dom.js';
 import { icon } from './icons.js';
 import { NOTE_DRAG_TYPE } from './navigation.js';
+import { detectPlatform } from './shortcuts.js';
 import { wireRowSwipe } from './touch.js';
 
 /** Rows added per step while the reader scrolls. */
@@ -11,8 +12,9 @@ const PAGE = 60;
 export interface NoteListHooks {
   onOpen(path: string): void;
   onEdit(path: string): void;
-  onPin(path: string): void;
-  onDelete(path: string): void;
+  onPin(paths: string[]): void;
+  onDelete(paths: string[]): void;
+  onMove(paths: string[]): void;
   /** An arrow key leaves the list for the library or the note. */
   onLeave(to: 'library' | 'note'): void;
   onMenu(note: NoteRow, x: number, y: number): void;
@@ -41,6 +43,8 @@ export interface NoteList {
   focusSearch(): void;
   search(): string;
   setSearch(text: string): void;
+  /** Starts to choose several notes, with this one. */
+  pick(path: string): void;
 }
 
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', numberingSystem: 'latn' });
@@ -55,6 +59,9 @@ export function noteDate(modifiedAt: number, now = Date.now()): string {
   if (modifiedAt >= midnight - 6 * 86_400_000) return weekday.format(modifiedAt);
   return date.format(modifiedAt);
 }
+
+/** A tap has no Cmd or Shift, so after the first note each tap chooses one. */
+const isTouch = (e: MouseEvent): boolean => (e as PointerEvent).pointerType === 'touch';
 
 export function createNoteList(hooks: NoteListHooks): NoteList {
   const title = el('h1', 'om-list-title');
@@ -73,6 +80,74 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
   const status = el('p', 'om-visually-hidden');
   status.setAttribute('role', 'status');
   const scroller = el('div', 'om-list-scroll', list, empty);
+
+  // ── Several notes ─────────────────────────────────────────────────────
+  let picked = new Set<string>();
+  /** Where a range with Shift starts. */
+  let anchor: string | undefined;
+  const pickedCount = el('span', 'om-picked-count');
+  pickedCount.setAttribute('role', 'status');
+  const withPicked = (run: (paths: string[]) => void) => (): void => {
+    const paths = pickedPaths();
+    setPicked([]);
+    run(paths);
+  };
+  const pinPicked = iconButton('pin', 'Pin', withPicked((paths) => hooks.onPin(paths)));
+  const pickedBar = el(
+    'div',
+    'om-picked-bar',
+    pickedCount,
+    pinPicked,
+    iconButton('folder', 'Move to folder', withPicked((paths) => hooks.onMove(paths))),
+    iconButton('trash', 'Delete', withPicked((paths) => hooks.onDelete(paths))),
+    iconButton('close', 'Stop selecting', () => setPicked([])),
+  );
+  pickedBar.setAttribute('role', 'toolbar');
+  pickedBar.setAttribute('aria-label', 'Selected notes');
+  pickedBar.hidden = true;
+
+  /** In the order of the list. */
+  const pickedPaths = (): string[] => (state?.rows ?? []).map((row) => row.path).filter((path) => picked.has(path));
+  function setPicked(paths: Iterable<string>): void {
+    picked = new Set(paths);
+    if (picked.size === 0) anchor = undefined;
+    pickedBar.hidden = picked.size === 0;
+    pickedCount.textContent = picked.size === 1 ? '1 note' : `${picked.size} notes`;
+    const areAllPinned = [...picked].every((path) => state?.pinned.has(path));
+    setLabel(pinPicked, areAllPinned ? 'Unpin' : 'Pin');
+    list.querySelectorAll<HTMLElement>('.om-row').forEach(markPicked);
+  }
+  function markPicked(row: HTMLElement): void {
+    // Without a selection a row is a plain button, not a switch.
+    if (picked.size === 0) row.removeAttribute('aria-pressed');
+    else row.setAttribute('aria-pressed', String(picked.has(row.dataset['path'] as string)));
+  }
+  function togglePicked(path: string): void {
+    const next = new Set(picked);
+    // The open note is where a first Cmd-click starts, as in Finder.
+    if (picked.size === 0 && state?.current !== undefined && state.current !== path) next.add(state.current);
+    if (!next.delete(path)) next.add(path);
+    anchor = path;
+    setPicked(next);
+  }
+  function pickRange(path: string): void {
+    const paths = (state?.rows ?? []).map((row) => row.path);
+    const from = Math.max(0, paths.indexOf(anchor ?? state?.current ?? path));
+    const to = paths.indexOf(path);
+    anchor ??= paths[from];
+    setPicked(paths.slice(Math.min(from, to), Math.max(from, to) + 1));
+  }
+  /** Mac users make a right-click with Ctrl, so only Cmd counts there. */
+  const isMac = detectPlatform() === 'mac';
+  function onRowClick(e: MouseEvent, path: string): void {
+    if (e.shiftKey) pickRange(path);
+    else if (isMac ? e.metaKey : e.ctrlKey) togglePicked(path);
+    else if (picked.size > 0 && isTouch(e)) togglePicked(path);
+    else {
+      setPicked([]);
+      hooks.onOpen(path);
+    }
+  }
   const root = el(
     'section',
     'om-list',
@@ -86,6 +161,7 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
     ),
     el('label', 'om-search', icon('search'), input),
     scroller,
+    pickedBar,
     status,
   );
   root.setAttribute('aria-label', 'Notes');
@@ -122,14 +198,15 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
       // Dropped in the editor, a note becomes a link to it.
       e.dataTransfer?.setData('text/plain', `[[${note.title}]]`);
     });
-    button.addEventListener('click', () => hooks.onOpen(note.path));
+    markPicked(button);
+    button.addEventListener('click', (e) => onRowClick(e, note.path));
     onContextMenu(button, (x, y) => hooks.onMenu(note, x, y));
-    const action = (name: 'pin' | 'trash', label: string, run: (path: string) => void): HTMLButtonElement => {
+    const action = (name: 'pin' | 'trash', label: string, run: (paths: string[]) => void): HTMLButtonElement => {
       const node = el('button', name === 'trash' ? 'om-danger' : '', icon(name), el('span', '', label));
       node.type = 'button';
       node.addEventListener('click', () => {
         swipe.close();
-        run(note.path);
+        run([note.path]);
       });
       return node;
     };
@@ -170,7 +247,12 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
   function onRowKey(e: KeyboardEvent, row: HTMLElement): boolean {
     const path = row.dataset['path'] as string;
     const isDelete = e.key === 'Delete' || (e.key === 'Backspace' && (e.metaKey || e.ctrlKey));
-    if (isDelete) hooks.onDelete(path);
+    if (isDelete) {
+      // A note outside the selection is deleted alone.
+      const paths = picked.has(path) ? pickedPaths() : [path];
+      setPicked([]);
+      hooks.onDelete(paths);
+    } else if (e.key.toLowerCase() === 'a' && (isMac ? e.metaKey : e.ctrlKey)) setPicked((state?.rows ?? []).map((row) => row.path));
     else if (e.metaKey || e.ctrlKey || e.altKey) return false;
     else if (e.key === 'Enter') hooks.onEdit(path);
     else if (e.key === 'ArrowLeft') hooks.onLeave('library');
@@ -190,7 +272,8 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
     } else if (e.key === 'Enter' && e.target === input) {
       const first = state?.rows[0];
       if (first) hooks.onOpen(first.path);
-    } else if (e.key === 'Escape' && input.value !== '') {
+    } else if (e.key === 'Escape' && picked.size > 0) setPicked([]);
+    else if (e.key === 'Escape' && input.value !== '') {
       input.value = '';
       hooks.onSearch('');
     } else return;
@@ -221,6 +304,8 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
         return;
       }
       content = nextContent;
+      const paths = new Set(next.rows.map((row) => row.path));
+      if ([...picked].some((path) => !paths.has(path))) picked = new Set([...picked].filter((path) => paths.has(path)));
       const before = state;
       const focused = (document.activeElement as HTMLElement | null)?.dataset['path'];
       const hadFocus = list.contains(document.activeElement);
@@ -234,10 +319,12 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
       scroller.scrollTop = scrollTop;
       empty.hidden = next.rows.length > 0;
       empty.textContent = next.empty;
+      setPicked(picked);
       if (input.value.trim() !== '') status.textContent = `${next.rows.length} notes found`;
       if (hadFocus && focused) list.querySelector<HTMLElement>(`[data-path="${CSS.escape(focused)}"]`)?.focus();
     },
     setCurrent,
+    pick: (path) => setPicked([...picked, path]),
     focusRow() {
       const row = list.querySelector<HTMLElement>('[aria-current]') ?? list.querySelector<HTMLElement>('.om-row');
       (row ?? input).focus();

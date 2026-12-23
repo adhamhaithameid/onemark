@@ -22,9 +22,9 @@
 | Return edits the selected note; ⌘⌫ deletes it | ✅ | |
 | ⌥⌘1 to ⌥⌘0 choose a sidebar entry | ◐ | 1 to 4; in the editor 1 to 3 make a heading |
 | Quick Open | ✅ | ⌘P; Bear uses ⌘O |
-| Select several notes, then pin, delete, export, move | ✗ | |
-| Pin a tag; a pin that counts only inside one tag; a Pinned entry | ◐ | notes can be pinned everywhere only |
-| Tag as workspace: the whole app shows one tag | ✗ | |
+| Select several notes, then pin, delete, export, move | ◐ | all but export |
+| Pin a tag; a pin that counts only inside one tag; a Pinned entry | ◐ | a pin counts everywhere, not inside one tag only |
+| Tag as workspace: the whole app shows one tag | ✅ | the graph still shows all notes |
 | Archive | ✗ | onemark-g7q.6 |
 | Trash inside the app, restore, empty | ◐ | delete goes to the trash of the system on desktop, with Undo |
 
@@ -43,7 +43,7 @@
 | ⌘↩ ends editing | ✅ | |
 | Insert date and time (⇧⌘7 to ⇧⌘0) | ◐ | `/` menu only: GitHub uses ⇧⌘7 and ⇧⌘8 for lists |
 | Typewriter mode | ✅ | |
-| Tables drawn while editing; add and delete rows and columns; copy as CSV or HTML | ◐ | drawn; the tools for rows and columns are onemark-g7q.11.6 |
+| Tables drawn while editing; add and delete rows and columns; copy as CSV or HTML | ◐ | all but copy as HTML |
 | Images drawn while editing, with sizes | ◐ | drawn when the paragraph holds only images; no sizes |
 | Diagrams and formulas drawn while editing | ✅ | Pele, with Mermaid for what it cannot draw; a formula inside a sentence stays text |
 | Find in note, next and previous, replace | ✅ | |

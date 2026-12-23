@@ -60,6 +60,7 @@ test('links, tags and search find notes', async ({ page }) => {
   await page.locator('.om-nav-row', { hasText: 'topic' }).first().click();
   await expect(page.locator('.om-row')).toHaveCount(1);
   await page.locator('.om-nav-row', { hasText: 'All notes' }).click();
+  await expect(page.locator('.om-row')).toHaveCount(3);
   await page.getByLabel('Search notes').fill('zebra');
   await expect(page.locator('.om-row')).toHaveCount(1);
   await expect(page.locator('.om-row')).toContainText('Beta');
@@ -255,6 +256,66 @@ for (const colorScheme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test('a table is written with the keyboard and changed with its bar', async ({ page }) => {
+  await seed(page, { 'T.md': '# T\n\nintro\n' });
+  await page.locator('.om-row[data-path="T.md"]').click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('.cm-line', { hasText: 'intro' }).click();
+  await page.keyboard.press('End');
+  await page.locator('.onemark-formatting-bar').getByRole('button', { name: 'Table', exact: true }).click();
+  const bar = page.getByRole('group', { name: 'Table' });
+  await expect(bar).toBeVisible();
+  // Every button is on the screen, in a small and in a big window.
+  for (const width of [1000, 1600]) {
+    await page.setViewportSize({ width, height: 720 });
+    const last = (await bar.getByRole('button').last().boundingBox())!;
+    expect(last.x + last.width).toBeLessThanOrEqual(width);
+  }
+  await page.keyboard.type('Pens');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('12');
+  await bar.getByRole('button', { name: 'Align column right' }).click();
+  await page.keyboard.press('Tab');
+  await bar.getByRole('button', { name: 'Delete column' }).click();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('3');
+  await expect.poll(() => stored(page, 'T.md')).toBe('# T\n\nintro\n\n| A    |   B |\n| ---- | --: |\n| Pens |  12 |\n|      | 3    |\n');
+  // An empty row ends the table, and then the table is drawn.
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('after');
+  await expect(bar).toBeHidden();
+  await expect(page.locator('.om-drawn-table td', { hasText: '12' })).toBeVisible();
+});
+
+test('several notes are chosen and deleted, and one tag fills the app', async ({ page }) => {
+  await seed(page, { 'a.md': '# Alpha\n\n#work', 'b.md': '# Beta\n\n#work/x', 'c.md': '# Gamma\n\n#home' });
+  const row = (path: string) => page.locator(`.om-row[data-path="${path}"]`);
+  await row('a.md').click({ modifiers: [mod] });
+  await row('c.md').click({ modifiers: [mod] });
+  const bar = page.getByRole('toolbar', { name: 'Selected notes' });
+  await expect(bar).toContainText('2 notes');
+  await expect(row('a.md')).toHaveAttribute('aria-pressed', 'true');
+  await bar.getByRole('button', { name: 'Delete' }).click();
+  await expect(row('a.md')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(row('a.md')).toBeVisible();
+  await expect(row('c.md')).toBeVisible();
+
+  await page.locator('.om-nav-row', { hasText: 'work' }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Show only this tag' }).click();
+  await expect(page.locator('.om-row')).toHaveCount(2);
+  await expect(page.locator('.om-list-title')).toHaveText('#work');
+  await page.getByLabel('Search notes').fill('gamma');
+  await expect(page.locator('.om-row')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('.om-row')).toHaveCount(2);
+  await page.locator('.om-library-button').click();
+  await page.getByRole('menuitem', { name: 'Leave #work' }).click();
+  await expect(page.locator('.om-row')).toHaveCount(4);
+});
 
 test('a phone shows one column at a time and never scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

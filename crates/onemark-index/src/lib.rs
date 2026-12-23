@@ -62,6 +62,8 @@ pub struct Query {
     pub text: String,
     /// This tag or a tag nested in it.
     pub tag: Option<String>,
+    /// A second tag that every note must have: the workspace.
+    pub workspace: Option<String>,
     /// Notes in this folder or below it.
     pub folder: Option<String>,
     /// Notes that have open tasks.
@@ -191,9 +193,15 @@ impl NoteIndex {
             .collect()
     }
 
-    pub fn overview(&self) -> Overview {
+    /// The numbers of the library, or of the notes with the tag `workspace`.
+    pub fn overview(&self, workspace: Option<&str>) -> Overview {
+        let notes: Vec<&Note> = self
+            .notes
+            .values()
+            .filter(|note| workspace.is_none_or(|tag| has_tag(note, tag)))
+            .collect();
         let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-        for note in self.notes.values() {
+        for note in &notes {
             // A note with `a/b` and `a/c` counts once for `a`.
             let mut own: BTreeSet<&str> = BTreeSet::new();
             for tag in &note.facts.tags {
@@ -205,13 +213,9 @@ impl NoteIndex {
             }
         }
         Overview {
-            notes: self.notes.len(),
-            untagged: self
-                .notes
-                .values()
-                .filter(|n| n.facts.tags.is_empty())
-                .count(),
-            open_tasks: self.notes.values().filter(|n| has_open_tasks(n)).count(),
+            notes: notes.len(),
+            untagged: notes.iter().filter(|n| n.facts.tags.is_empty()).count(),
+            open_tasks: notes.iter().filter(|n| has_open_tasks(n)).count(),
             tags: counts
                 .into_iter()
                 .map(|(tag, count)| TagCount {
@@ -350,17 +354,18 @@ impl NoteIndex {
 }
 
 fn matches(query: &Query, path: &str, note: &Note) -> bool {
-    query
-        .tag
-        .as_ref()
-        .is_none_or(|tag| note.facts.tags.iter().any(|t| is_nested(t, tag)))
-        && query
-            .folder
-            .as_ref()
-            .is_none_or(|folder| is_nested(path, folder))
+    let wanted = [&query.tag, &query.workspace];
+    let folder = query.folder.as_ref();
+    wanted.into_iter().flatten().all(|tag| has_tag(note, tag))
+        && folder.is_none_or(|folder| is_nested(path, folder))
         && (!query.open_tasks || has_open_tasks(note))
         && (!query.untagged || note.facts.tags.is_empty())
         && query.since.is_none_or(|time| note.modified_at >= time)
+}
+
+/// The note has this tag or one below it.
+fn has_tag(note: &Note, tag: &str) -> bool {
+    note.facts.tags.iter().any(|own| is_nested(own, tag))
 }
 
 fn has_open_tasks(note: &Note) -> bool {
@@ -473,6 +478,30 @@ mod tests {
     }
 
     #[test]
+    fn a_workspace_shows_only_its_notes_and_their_tags() {
+        let mut index = library();
+        index.upsert("both.md", "#work/launch #home\n", 5);
+        index.upsert("workshop.md", "#workshop\n- [ ] saw\n", 6);
+        let query = |tag: Option<&str>| Query {
+            tag: tag.map(str::to_string),
+            workspace: Some("work".into()),
+            ..Query::default()
+        };
+        assert_eq!(
+            paths(&index, query(None)),
+            ["docs/Plan.md", "docs/Beta.md", "both.md"]
+        );
+        assert_eq!(paths(&index, query(Some("home"))), ["both.md"]);
+        let overview = index.overview(Some("work"));
+        let tags: Vec<_> = overview.tags.iter().map(|t| t.tag.as_str()).collect();
+        assert_eq!(tags, ["home", "work", "work/launch"]);
+        assert_eq!(
+            (overview.notes, overview.untagged, overview.open_tasks),
+            (3, 0, 1)
+        );
+    }
+
+    #[test]
     fn search_needs_every_word_and_ranks_titles_first() {
         let mut index = library();
         index.upsert("new.md", "the launch PLAN lives elsewhere\n", 99);
@@ -491,7 +520,7 @@ mod tests {
     fn counts_a_parent_tag_once_per_note() {
         let mut index = library();
         index.upsert("two.md", "#work/a #work/b\n", 1);
-        let overview = index.overview();
+        let overview = index.overview(None);
         let count = |tag: &str| overview.tags.iter().find(|t| t.tag == tag).map(|t| t.count);
         assert_eq!(count("work"), Some(3));
         assert_eq!(count("work/launch"), Some(1));
@@ -672,7 +701,7 @@ mod tests {
             ("new.md".to_string(), 1),
         ];
         assert_eq!(index.sync(&listing), ["docs/Plan.md", "new.md"]);
-        assert_eq!(index.overview().notes, 2, "Beta is gone");
+        assert_eq!(index.overview(None).notes, 2, "Beta is gone");
     }
 
     #[test]

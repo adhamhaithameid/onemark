@@ -6,24 +6,36 @@
  * exact document text.
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorSelection } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
+import { EditorView, runScopeHandlers, type Command } from '@codemirror/view';
 
 import {
   addTableColumn,
   addTableRow,
+  alignTableColumn,
+  cellsOf,
   deleteTableColumn,
   deleteTableRow,
   insertTable,
-  inTableCell,
-  tableCellTab,
+  nextTableCell,
+  previousTableCell,
+  tableAsCsv,
+  tableRowBelow,
+  tableStart,
 } from '../src/table.js';
+import { tableTools } from '../src/table-tools.js';
+import { createLiveWiring } from '../src/workspace/live.js';
+
+/** An editor that stays open measures itself later, and jsdom has no layout. */
+const views: EditorView[] = [];
+afterEach(() => views.splice(0).forEach((view) => view.destroy()));
 
 function makeView(doc: string, anchor: number): EditorView {
   const parent = document.createElement('div');
   document.body.append(parent);
   const view = new EditorView({ parent, doc });
+  views.push(view);
   view.dispatch({ selection: EditorSelection.cursor(anchor) });
   return view;
 }
@@ -50,8 +62,8 @@ describe('table structure commands (onemark-76u.6)', () => {
     expect(view.state.doc.toString()).toBe(TABLE + '\n|      |       |');
   });
 
-  it('addTableColumn appends an aligned column at the end', () => {
-    const view = makeView(TABLE, 3);
+  it('addTableColumn puts an aligned column to the right', () => {
+    const view = makeView(TABLE, 10); // the Value column
     expect(addTableColumn(view)).toBe(true);
     expect(view.state.doc.toString()).toBe(
       ['| Name | Value |     |', '| ---- | ----- | --- |', '| a    | 1     |     |', '| b    | 22    |     |'].join('\n'),
@@ -60,10 +72,11 @@ describe('table structure commands (onemark-76u.6)', () => {
 
   it('deleteTableRow refuses the header and separator, and removes a body row', () => {
     const header = makeView(TABLE, 3);
-    expect(deleteTableRow(header)).toBe(false);
+    deleteTableRow(header);
     expect(header.state.doc.toString()).toBe(TABLE);
     const separator = makeView(TABLE, 20);
-    expect(deleteTableRow(separator)).toBe(false);
+    deleteTableRow(separator);
+    expect(separator.state.doc.toString()).toBe(TABLE);
     const body = makeView(TABLE, 40);
     expect(deleteTableRow(body)).toBe(true);
     expect(body.state.doc.toString()).toBe(['| Name | Value |', '| ---- | ----- |', '| b    | 22    |'].join('\n'));
@@ -84,32 +97,144 @@ describe('table structure commands (onemark-76u.6)', () => {
     expect(view.state.doc.toString()).toBe('plain text\n');
   });
 
-  it('inTableCell is true on table lines and false outside', () => {
-    expect(inTableCell(makeView(TABLE, 3).state)).toBe(true);
-    expect(inTableCell(makeView(TABLE, 20).state)).toBe(true);
-    expect(inTableCell(makeView('text', 1).state)).toBe(false);
+  it('knows where the table starts', () => {
+    expect(tableStart(makeView(TABLE, 40).state)).toBe(0);
+    expect(tableStart(makeView('text', 1).state)).toBeUndefined();
+    expect(tableStart(makeView('| no dashes |\n| below |', 1).state)).toBeUndefined();
+  });
+});
+
+/** Runs a command; `^` is the cursor. */
+function after(marked: string, run: Command, language = false): string {
+  const at = marked.indexOf('^');
+  const doc = marked.replace('^', '');
+  const parent = document.body.appendChild(document.createElement('div'));
+  const view = new EditorView({ parent, doc, extensions: language ? [createLiveWiring('element').markdownFactory()] : [] });
+  view.dispatch({ selection: { anchor: at } });
+  const isDone = run(view);
+  const { head } = view.state.selection.main;
+  const text = view.state.doc.toString();
+  view.destroy();
+  return isDone ? `${text.slice(0, head)}^${text.slice(head)}` : 'no';
+}
+
+describe('a table keeps what it has', () => {
+  it('alignment, escaped signs, spaces before it, and wide letters', () => {
+    const from = '  | a | b\\|c^ | d |\n  |:-|:-:|--:|\n  | 1 | 2 | é |';
+    expect(after(from, addTableRow)).toBe(
+      '  | a   | b\\|c |   d |\n  | :-- | :--: | --: |\n  | ^    |      |     |\n  | 1   |  2   |   é |',
+    );
+    expect(after(from, addTableColumn)).toBe(
+      '  | a   | b\\|c | ^    |   d |\n  | :-- | :--: | --- | --: |\n  | 1   |  2   |     |   é |',
+    );
+    expect(after(from, deleteTableColumn)).toBe('  | a   |   d^ |\n  | :-- | --: |\n  | 1   |   é |');
   });
 
-  it('tableCellTab walks cell to cell and leaves the table after the last cell', () => {
-    const view = makeView(TABLE, 3); // header cell 1
-    expect(tableCellTab(view)).toBe(true);
-    // Header cell 2 spans positions 8..14 of line 1.
-    expect(view.state.selection.main.from).toBeGreaterThanOrEqual(8);
-    expect(view.state.selection.main.from).toBeLessThanOrEqual(14);
-    // Two columns × four rows (separator excluded) = 8 cells; 7 tabs reach the last.
-    for (let i = 0; i < 6; i++) tableCellTab(view);
-    const lastLine = view.state.doc.line(4);
-    expect(view.state.selection.main.from).toBe(lastLine.to - 2); // before ' |'
-    // One more Tab falls through to other bindings.
-    expect(tableCellTab(view)).toBe(false);
-    expect(view.state.selection.main.from).toBe(lastLine.to - 2);
+  it('without outer signs, with short rows and with too many cells', () => {
+    const from = 'a | b\n-|-\n1^\n1 | 2 | 3';
+    expect(after(from, addTableRow, true)).toBe(
+      '| a   | b   |     |\n| --- | --- | --- |\n| 1   |     |     |\n| ^    |     |     |\n| 1   | 2   | 3   |',
+    );
   });
 
-  it('tableCellTab from the separator jumps to the first body cell', () => {
-    const view = makeView(TABLE, 20); // the --- separator line
-    expect(tableCellTab(view)).toBe(true);
-    const line3 = view.state.doc.line(3); // '| a    | 1     |'
-    expect(view.state.selection.main.from).toBeGreaterThanOrEqual(line3.from);
-    expect(view.state.selection.main.from).toBeLessThanOrEqual(line3.to - 2);
+  it('is left alone in a quote, and in a single line', () => {
+    expect(after('> | a^ |\n> | - |\n> | b |', addTableRow, true)).toBe('no');
+    expect(after('| a^ |', addTableRow)).toBe('no');
+  });
+});
+
+describe('alignment', () => {
+  it('sets the column, changes it and removes it', () => {
+    const start = '| a^ | b |\n| - | - |\n| 1 | 2 |';
+    const right = after(start, alignTableColumn('right'));
+    expect(right).toBe('|   a^ | b   |\n| --: | --- |\n|   1 | 2   |');
+    expect(after(right, alignTableColumn('center'))).toBe('|  a^  | b   |\n| :-: | --- |\n|  1  | 2   |');
+    expect(after(right, alignTableColumn('right'))).toBe('| a^   | b   |\n| --- | --- |\n| 1   | 2   |');
+  });
+});
+
+describe('from cell to cell', () => {
+  const T = '| a | b |\n| - | - |\n| c |   |';
+  const at = (index: number): string => `${T.slice(0, index)}^${T.slice(index)}`;
+  it('Tab goes on, over the dashes, and adds a row at the end', () => {
+    expect(after(at(3), nextTableCell)).toBe(at(7));
+    expect(after(at(7), nextTableCell)).toBe(at(23));
+    expect(after(at(12), nextTableCell)).toBe(at(7)); // on the dashes
+    expect(after(at(23), nextTableCell)).toBe(at(26)); // an empty cell
+    expect(after(at(27), nextTableCell)).toBe('| a   | b   |\n| --- | --- |\n| c   |     |\n| ^    |     |');
+    expect(after('te^xt', nextTableCell)).toBe('no');
+  });
+  it('Shift-Tab goes back, and leaves before the first cell', () => {
+    expect(after(at(27), previousTableCell)).toBe(at(23));
+    expect(after(at(23), previousTableCell)).toBe(at(7));
+    expect(after(at(3), previousTableCell)).toBe('no');
+  });
+  it('Enter goes down, adds a row, and ends the table in an empty row', () => {
+    expect(after(at(3), tableRowBelow)).toBe(at(23));
+    const longer = after(at(23), tableRowBelow);
+    expect(longer).toBe('| a   | b   |\n| --- | --- |\n| c   |     |\n| ^    |     |');
+    expect(after(longer, tableRowBelow)).toBe('| a   | b   |\n| --- | --- |\n| c   |     |\n^');
+  });
+});
+
+describe('insert', () => {
+  const insert: Command = (view) => insertTable(view, 2, 1);
+  it('keeps the empty line that a table needs before it', () => {
+    const table = '| A   |\n| --- |\n| ^    |';
+    expect(after('^', insert)).toBe(table);
+    expect(after('text^', insert)).toBe(`text\n\n${table}`);
+    expect(after('text\n^', insert)).toBe(`text\n\n${table}`);
+    expect(after('text\n\n^', insert)).toBe(`text\n\n${table}`);
+  });
+});
+
+it('copies for a spreadsheet', () => {
+  const view = makeView('| a | b\\|c |\n|-|-|\n| x, y | "q" |', 3);
+  expect(tableAsCsv(view.state)).toBe('a,b|c\n"x, y","""q"""');
+  expect(tableAsCsv(makeView('text', 1).state)).toBeUndefined();
+});
+
+it('reads the cells of a line', () => {
+  expect(cellsOf('| a | b\\|c |').map((cell) => cell.text)).toEqual(['a', 'b\\|c']);
+  expect(cellsOf('a|b').map((cell) => cell.text)).toEqual(['a', 'b']);
+});
+
+describe('the bar and the keys', () => {
+  const copy = vi.fn();
+  const open = (doc: string, anchor: number): EditorView => {
+    const parent = document.body.appendChild(document.createElement('div'));
+    parent.append(Object.assign(document.createElement('div'), { className: 'onemark-formatting-bar' }));
+    return new EditorView({ parent, doc, selection: { anchor }, extensions: [tableTools({ copy })] });
+  };
+  const bar = (view: EditorView): HTMLElement | null => view.dom.parentElement!.querySelector('.om-table-buttons');
+
+  it('shows in a table only, and stays while the user writes', () => {
+    const view = open(`text\n\n${TABLE}`, 1);
+    expect(bar(view)).toBeNull();
+    view.dispatch({ selection: { anchor: 10 } });
+    const shown = bar(view)!;
+    expect([...shown.querySelectorAll('button')].every((button) => button.getAttribute('aria-label'))).toBe(true);
+    view.dispatch({ changes: { from: 10, insert: 'x' } });
+    expect(bar(view)).toBe(shown);
+    view.dispatch({ selection: { anchor: 0 } });
+    expect(bar(view)).toBeNull();
+    view.destroy();
+  });
+
+  it('runs its commands', async () => {
+    const view = open(TABLE, 40);
+    await Promise.resolve(); // the toolbar comes after the editor
+    const press = (label: string): void => bar(view)!.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click();
+    press('Delete row');
+    expect(view.state.doc.lines).toBe(3);
+    press('Copy table as CSV');
+    expect(copy).toHaveBeenCalledWith('Name,Value\nb,22', 'Table copied as CSV');
+    const key = (name: string, init: KeyboardEventInit = {}): boolean =>
+      runScopeHandlers(view, new KeyboardEvent('keydown', { key: name, ...init }), 'editor');
+    expect(key('ArrowDown', { altKey: true, shiftKey: true })).toBe(true);
+    expect(view.state.doc.lines).toBe(4);
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'text' } });
+    expect(key('Tab')).toBe(false); // the focus can leave
+    view.destroy();
   });
 });
