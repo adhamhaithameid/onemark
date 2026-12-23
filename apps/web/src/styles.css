@@ -712,7 +712,7 @@
 
 .om-editor-host .cm-scroller {
   font-family: var(--om-font-mono);
-  font-size: 14px;
+  font-size: calc(var(--om-note-size, 16px) * 0.875);
   line-height: 1.6;
 }
 
@@ -784,7 +784,7 @@
   }
 
   .cm-scroller {
-    font: 16px / 1.5 var(--om-font-ui);
+    font: var(--om-note-size, 16px) / var(--om-note-line, 1.5) var(--om-font-ui);
   }
 
   .cm-content {
@@ -855,6 +855,33 @@
     border-left: 0;
     border-right: 1px solid var(--om-border);
   }
+}
+
+/* ── Size of the text, the same in Read and Live ──────────────────────── */
+.om-app[data-lines='tight'] {
+  --om-note-line: 1.35;
+}
+
+.om-app[data-lines='loose'] {
+  --om-note-line: 1.8;
+}
+
+.om-app .onemark-preview-pane.markdown-body,
+.om-app .om-drawn.markdown-body {
+  font-size: var(--om-note-size, 16px);
+  line-height: var(--om-note-line, 1.5);
+}
+
+.om-size-control {
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-2);
+}
+
+.om-size {
+  min-width: 2ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── Folding ───────────────────────────────────────────────────────────── */

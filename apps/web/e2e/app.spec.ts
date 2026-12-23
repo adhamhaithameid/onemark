@@ -317,6 +317,27 @@ test('several notes are chosen and deleted, and one tag fills the app', async ({
   await expect(page.locator('.om-row')).toHaveCount(4);
 });
 
+test('text size and line height change Read and Live alike', async ({ page }) => {
+  await open(page, 'Welcome');
+  const size = (selector: string) =>
+    page.locator(selector).first().evaluate((node) => {
+      const style = getComputedStyle(node);
+      return [style.fontSize, String(Math.round((parseFloat(style.lineHeight) / parseFloat(style.fontSize)) * 100) / 100)];
+    });
+  await page.keyboard.press(`${mod}+,`);
+  await page.getByRole('button', { name: 'Bigger text' }).click();
+  await page.getByRole('button', { name: 'Bigger text' }).click();
+  await page.getByRole('button', { name: 'Loose', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  expect(await size('.markdown-body p')).toEqual(['18px', '1.8']);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.locator('.om-drawn-table')).toBeVisible();
+  expect(await size('.cm-line:has-text("Your notes are")')).toEqual(['18px', '1.8']);
+  await page.reload();
+  await open(page, 'Welcome');
+  expect(await size('.markdown-body p')).toEqual(['18px', '1.8']);
+});
+
 test('a phone shows one column at a time and never scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.om-note')).toBeHidden();

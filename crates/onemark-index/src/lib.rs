@@ -351,6 +351,41 @@ impl NoteIndex {
         rows.sort_by_key(|row| std::cmp::Reverse(row.modified_at));
         rows
     }
+
+    /// The notes that name the title of `path` as words but do not link to it,
+    /// newest first.
+    pub fn mentions(&self, path: &str) -> Vec<NoteRow> {
+        let Some(note) = self.notes.get(path) else {
+            return Vec::new();
+        };
+        let title = display_title(path, note).to_lowercase();
+        // A title of one or two signs is in almost every text.
+        if title.chars().count() < 3 {
+            return Vec::new();
+        }
+        let linked: BTreeSet<String> = self.backlinks(path).into_iter().map(|r| r.path).collect();
+        let mut rows: Vec<NoteRow> = self
+            .notes
+            .iter()
+            .filter(|(from, _)| from.as_str() != path && !linked.contains(*from))
+            .filter(|(_, note)| has_words(&note.text, &title))
+            .map(|(from, note)| row(from, note))
+            .collect();
+        rows.sort_by_key(|row| std::cmp::Reverse(row.modified_at));
+        rows
+    }
+}
+
+/// `words` stands in `text` and is not a part of longer words.
+fn has_words(text: &str, words: &str) -> bool {
+    text.match_indices(words).any(|(start, _)| {
+        let before = text[..start].chars().next_back();
+        let after = text[start + words.len()..].chars().next();
+        ![before, after]
+            .into_iter()
+            .flatten()
+            .any(char::is_alphanumeric)
+    })
 }
 
 fn matches(query: &Query, path: &str, note: &Note) -> bool {
@@ -690,6 +725,27 @@ mod tests {
         let took = start.elapsed();
         println!("graph, backlinks and relink: {took:?}");
         assert!(took.as_secs() < 5, "{took:?}");
+    }
+
+    #[test]
+    fn finds_mentions_without_a_link() {
+        let mut index = library();
+        index.upsert("a.md", "The launch plan, again.\n", 50);
+        index.upsert("b.md", "(LAUNCH PLAN)\n", 60);
+        index.upsert("c.md", "launch plans and relaunch plan\n", 70);
+        index.upsert("d.md", "[[Plan]] is the launch plan\n", 80);
+        let mentions = |path: &str| -> Vec<String> {
+            index.mentions(path).into_iter().map(|r| r.path).collect()
+        };
+        assert_eq!(mentions("docs/Plan.md"), ["b.md", "a.md"]);
+        assert!(mentions("gone.md").is_empty());
+
+        // A short title says nothing; three signs are enough.
+        index.upsert("ab.md", "x\n", 1);
+        index.upsert("abc.md", "x\n", 1);
+        index.upsert("t.md", "ab abc\n", 1);
+        assert!(index.mentions("ab.md").is_empty());
+        assert_eq!(index.mentions("abc.md")[0].path, "t.md");
     }
 
     #[test]

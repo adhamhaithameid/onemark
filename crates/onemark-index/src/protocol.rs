@@ -34,6 +34,10 @@ enum Request {
     Backlinks {
         path: String,
     },
+    /// Notes that name this one without a link.
+    Mentions {
+        path: String,
+    },
     /// The links to change when `from` moves to `to`. Ask before the move.
     Relink {
         from: String,
@@ -70,6 +74,7 @@ pub fn handle(index: &mut NoteIndex, request: &str) -> Result<String, String> {
         Request::Overview { workspace } => json!(index.overview(workspace.as_deref())),
         Request::Resolve { target, from } => json!(index.resolve(&target, &from)),
         Request::Backlinks { path } => json!(index.backlinks(&path)),
+        Request::Mentions { path } => json!(index.mentions(&path)),
         Request::Relink { from, to } => json!(index.relink(&from, &to)),
         Request::RewriteLinks { source, changes } => json!(rewrite_links(&source, &changes)),
         Request::RewriteTag { source, from, to } => {
@@ -103,6 +108,7 @@ mod tests {
             r#""a.md""#
         );
         assert_eq!(ask(r#"{"op":"backlinks","path":"a.md"}"#), "[]");
+        assert_eq!(ask(r#"{"op":"mentions","path":"a.md"}"#), "[]");
     }
 
     #[test]

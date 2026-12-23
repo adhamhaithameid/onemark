@@ -298,6 +298,57 @@ describe('managing files', () => {
     await vi.waitFor(() => expect(rows()).toHaveLength(2));
   });
 
+  it('protects a note from every way to change it, also after a rename and a restart', async () => {
+    const app = await start();
+    const said = (): string => document.querySelector('.om-toast')?.textContent ?? '';
+    const isEditing = (): boolean => app.workspace.view() !== 'read';
+    await app.openNote('docs/Plan.md');
+    app.run('toggle-edit');
+    expect(isEditing()).toBe(true);
+    app.run('read-only');
+    expect(isEditing()).toBe(false);
+    app.run('toggle-edit');
+    press('Edit');
+    expect(isEditing()).toBe(false);
+    expect(said()).toContain('protected');
+    const box = await vi.waitFor(() => {
+      const found = pane().querySelector<HTMLInputElement>('input[type="checkbox"]');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    box.click();
+    expect(box.checked).toBe(false);
+    expect(await read('docs/Plan.md')).toContain('- [ ] ship');
+    // Return in the list edits a note, but not this one.
+    root.querySelector('[data-path="docs/Plan.md"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(isEditing()).toBe(false);
+
+    menuOf('docs/Plan.md', 'Rename…');
+    answer('Map');
+    await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe('docs/Map.md'));
+    await app.destroy();
+    const again = await start();
+    await again.openNote('docs/Map.md');
+    again.run('toggle-edit');
+    expect(again.workspace.view()).toBe('read');
+    press('Allow changes');
+    again.run('toggle-edit');
+    expect(again.workspace.view()).not.toBe('read');
+  });
+
+  it('shows notes that name this one, its paragraphs and when it changed', async () => {
+    await tree.createFile('Talk.md', 'We follow the plan today.\n\nSecond.\n');
+    const app = await start();
+    await app.openNote('docs/Plan.md');
+    app.run('info');
+    const panel = (): string => root.querySelector('.om-info')?.textContent ?? '';
+    await vi.waitFor(() => expect(panel()).toContain('Named inTalk'));
+    expect(panel()).toMatch(/Linked fromHome/);
+    expect(panel()).toMatch(/Paragraphs\d/);
+    expect(panel()).toContain('Changed');
+  });
+
   it('repairs the links of other notes after a rename', async () => {
     await tree.createFile('docs/Beta.md', '[p](Plan.md) and [[Home]]\n');
     await start();

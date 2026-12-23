@@ -66,6 +66,8 @@ export interface NoteIndex {
   /** The note that a link in `from` means, or null. */
   resolve(target: string, from: string): Promise<string | null>;
   backlinks(path: string): Promise<NoteRow[]>;
+  /** Notes that name this one without a link to it. */
+  mentions(path: string): Promise<NoteRow[]>;
   /** What to repair when a note or folder moves. Ask before the move. */
   relink(from: string, to: string): Promise<Relink[]>;
   /** The new text, or null when no safe edit exists. */
@@ -99,6 +101,7 @@ function client(ask: Ask, refresh: () => Promise<void>): NoteIndex {
     overview: (workspace) => send({ op: 'overview', ...(workspace === undefined ? {} : { workspace }) }),
     resolve: (target, from) => send({ op: 'resolve', target, from }),
     backlinks: (path) => send({ op: 'backlinks', path }),
+    mentions: (path) => send({ op: 'mentions', path }),
     relink: (from, to) => send({ op: 'relink', from, to }),
     rewriteLinks: (source, changes) => send({ op: 'rewriteLinks', source, changes }),
     rewriteTag: (source, from, to) => send({ op: 'rewriteTag', source, from, to }),

@@ -1,12 +1,12 @@
 /** The settings dialog. A change applies at once. */
 import { el, segmented } from './dom.js';
 import { showDialog } from './overlays.js';
-import type { Settings } from './settings.js';
+import { nextTextSize, type Settings } from './settings.js';
 
 export function openSettingsPanel(current: Settings, onChange: (change: Partial<Settings>) => void): void {
   if (document.querySelector('.om-settings')) return;
 
-  function choice<K extends 'theme' | 'font' | 'width' | 'editor' | 'liveStyle'>(
+  function choice<K extends 'theme' | 'font' | 'lineHeight' | 'width' | 'editor' | 'liveStyle'>(
     key: K,
     label: string,
     options: ReadonlyArray<{ value: Settings[K] & string; label: string }>,
@@ -28,6 +28,24 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
     return el('label', 'om-settings-row', el('span', '', label), box);
   }
 
+  function sizes(): HTMLElement {
+    let size = current.textSize;
+    const shown = el('output', 'om-size', size);
+    const button = (text: string, label: string, step: 1 | -1): HTMLButtonElement => {
+      const node = el('button', 'om-button', text);
+      node.type = 'button';
+      node.setAttribute('aria-label', label);
+      node.addEventListener('click', () => {
+        size = nextTextSize(size, step);
+        shown.textContent = size;
+        onChange({ textSize: size });
+      });
+      return node;
+    };
+    const control = el('div', 'om-size-control', button('−', 'Smaller text', -1), shown, button('+', 'Bigger text', 1));
+    return el('div', 'om-settings-row', el('span', '', 'Text size'), control);
+  }
+
   const done = el('button', 'om-button om-button--primary', 'Done');
   done.type = 'submit';
   const form = el(
@@ -43,6 +61,12 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
       { value: 'system', label: 'Sans' },
       { value: 'serif', label: 'Serif' },
       { value: 'mono', label: 'Mono' },
+    ]),
+    sizes(),
+    choice('lineHeight', 'Line height', [
+      { value: 'tight', label: 'Tight' },
+      { value: 'normal', label: 'Normal' },
+      { value: 'loose', label: 'Loose' },
     ]),
     choice('width', 'Text width', [
       { value: 'comfortable', label: 'Comfortable' },

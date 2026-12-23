@@ -57,12 +57,12 @@
 | Bear | State | Note |
 |---|---|---|
 | Contents, statistics, linked mentions | ✅ | one panel |
-| Paragraphs and last edit in the statistics | ✗ | |
-| Unlinked mentions | ✗ | |
-| Contents, statistics and backlinks each by shortcut | ✗ | |
-| Zoom ⌘+ ⌘- ⌘0 | ◐ | browser only; not in the desktop app |
-| Font, size, line height, width, paragraph spacing | ◐ | font and width |
-| Read-only for one note | ✗ | |
+| Paragraphs and last edit in the statistics | ✅ | |
+| Unlinked mentions | ✅ | shown as "Named in"; also counts words inside code |
+| Contents, statistics and backlinks each by shortcut | ◐ | one key for the one panel |
+| Zoom ⌘+ ⌘- ⌘0 | ✅ | size of the text in the app; the browser zooms the page |
+| Font, size, line height, width, paragraph spacing | ◐ | no paragraph spacing, and three fonts instead of any font |
+| Read-only for one note | ✅ | a rename of a tag or of a linked note still changes its text |
 | A note in its own window | ◐ | only for a file opened from the system |
 | Themes | ◐ | light and dark |
 | Export Markdown, HTML, PDF | ✅ | |

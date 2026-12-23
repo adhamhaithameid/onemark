@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MENU_COMMANDS,
   acceleratorFor,
+  commandFor,
   matchesShortcut,
   type Platform,
 } from '../../src/shell/shortcuts.js';
@@ -71,6 +72,14 @@ describe('shortcut registry (onemark-4mr.5)', () => {
     const altGr = { key: '#', code: 'Digit3', shiftKey: false, metaKey: false, ctrlKey: true, altKey: true };
     expect(MENU_COMMANDS.filter(({ id }) => matchesShortcut(altGr, id, 'other'))).toEqual([]);
     expect(matchesShortcut({ ...altGr, key: '3' }, 'go-tasks', 'other')).toBe(true);
+  });
+
+  it('leaves the zoom to a browser, and takes it in the app', () => {
+    const press = (key: string) => ({ key, shiftKey: false, metaKey: true, ctrlKey: false });
+    expect(['=', '-', '0'].map((key) => commandFor(press(key), 'mac', false))).toEqual(['text-bigger', 'text-smaller', 'text-normal']);
+    expect(['=', '-', '0'].map((key) => commandFor(press(key), 'mac', true))).toEqual([undefined, undefined, undefined]);
+    expect(commandFor(press('s'), 'mac', true)).toBe('save');
+    expect(commandFor(press('j'), 'mac', false)).toBeUndefined();
   });
 
   it('rejects unknown command ids', () => {
