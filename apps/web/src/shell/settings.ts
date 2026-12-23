@@ -21,14 +21,14 @@ const CHOICES = {
   /** Live editor: show markers for the element (Obsidian) or the line (Typora). */
   liveStyle: ['element', 'block'],
   sort: ['modified', 'title'],
+  /** Wide windows: the note; with the list; with the library too. */
+  columns: ['3', '2', '1'],
 } as const;
 
 type Choices = { [K in keyof typeof CHOICES]: (typeof CHOICES)[K][number] };
 
 export interface Settings extends Choices {
   spellcheck: boolean;
-  /** The folders and tags column on wide windows. */
-  sidebar: boolean;
   /** The panel with contents and links. */
   info: boolean;
 }
@@ -41,7 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   liveStyle: 'element',
   sort: 'modified',
   spellcheck: true,
-  sidebar: true,
+  columns: '3',
   info: false,
 };
 
@@ -55,6 +55,8 @@ export function loadSettings(kv: KV): Settings {
   } catch {
     // broken value: use the defaults
   }
+  // Before the three layouts there was one switch for the library.
+  if (stored['sidebar'] === false) stored['columns'] ??= '1';
   const valid = Object.entries(DEFAULT_SETTINGS).map(([key, fallback]) => {
     const value = stored[key];
     const choices: readonly unknown[] | undefined = CHOICES[key as keyof typeof CHOICES];

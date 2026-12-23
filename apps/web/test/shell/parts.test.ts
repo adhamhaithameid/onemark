@@ -87,7 +87,7 @@ describe('the note list', () => {
     path: `n${n}.md`, title: `Note ${n}`, snippet: '', tags: [], modifiedAt: n, tasksDone: 0, tasksTotal: 0, words: 0,
   });
   const make = (count: number) => {
-    const hooks = { onOpen: vi.fn(), onMenu: vi.fn(), onSearch: vi.fn(), onNew: vi.fn(), onSort: vi.fn(), onShowNavigation: vi.fn() };
+    const hooks = { onOpen: vi.fn(), onEdit: vi.fn(), onPin: vi.fn(), onDelete: vi.fn(), onLeave: vi.fn(), onMenu: vi.fn(), onSearch: vi.fn(), onNew: vi.fn(), onSort: vi.fn(), onShowNavigation: vi.fn() };
     const list = createNoteList(hooks);
     document.body.append(list.el);
     list.render({ title: 'All', rows: Array.from({ length: count }, (_, i) => row(i)), pinned: new Set(['n0.md']), current: 'n1.md', empty: 'None' });
@@ -110,6 +110,90 @@ describe('the note list', () => {
     key(list.el, 'Escape');
     expect(input.value).toBe('');
     expect(hooks.onSearch).toHaveBeenCalledWith('');
+  });
+
+  it('edits, deletes and leaves with the keys of a selected note', () => {
+    const { list, hooks } = make(3);
+    list.focusRow();
+    const row = document.activeElement!;
+    expect(row.getAttribute('data-path')).toBe('n1.md'); // the open note
+    const press = (init: KeyboardEventInit): boolean =>
+      row.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
+    expect(press({ key: 'Enter' })).toBe(false); // handled: the click must not open it again
+    expect(hooks.onEdit).toHaveBeenCalledWith('n1.md');
+    press({ key: 'ArrowLeft' });
+    press({ key: 'ArrowRight' });
+    expect(hooks.onLeave.mock.calls).toEqual([['library'], ['note']]);
+    press({ key: 'Backspace' }); // alone it deletes nothing
+    expect(hooks.onDelete).not.toHaveBeenCalled();
+    press({ key: 'Backspace', metaKey: true });
+    press({ key: 'Delete' });
+    expect(hooks.onDelete).toHaveBeenCalledTimes(2);
+    expect(press({ key: 'ArrowLeft', metaKey: true })).toBe(true); // a shortcut of the app
+  });
+
+  describe('a finger on a row', () => {
+    const touch = (row: Element, type: string, x: number, y = 0): void => {
+      const event = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true, cancelable: true });
+      Object.assign(event, { pointerId: 1, pointerType: 'touch' });
+      row.dispatchEvent(event);
+    };
+    const swipe = (row: Element, to: number, y = 0): void => {
+      touch(row, 'pointerdown', 200);
+      touch(row, 'pointermove', 200 + to / 2, y / 2);
+      touch(row, 'pointermove', 200 + to, y);
+      touch(row, 'pointerup', 200 + to, y);
+      (row as HTMLElement).click(); // the browser sends one after the finger lifts
+    };
+    const line = (row: Element): string | undefined => (row.parentElement as HTMLElement).dataset['swipe'];
+
+    it('uncovers Pin and Delete, one row at a time, and does not open the note', () => {
+      const { list, hooks } = make(3);
+      const [first, second] = [...list.el.querySelectorAll('.om-row')] as [Element, Element];
+      expect(list.el.querySelector('.om-row-actions')).toBeNull();
+      swipe(first, -100);
+      expect(line(first)).toBe('open');
+      swipe(second, -100);
+      expect([line(first), line(second)]).toEqual([undefined, 'open']);
+      const actions = [...second.parentElement!.querySelectorAll<HTMLElement>('.om-row-actions button')];
+      expect(actions.map((a) => a.textContent)).toEqual(['Pin', 'Delete']);
+      actions[1]!.click();
+      expect(hooks.onDelete).toHaveBeenCalledWith('n1.md');
+      expect(line(second)).toBeUndefined();
+      swipe(first, -100);
+      expect(first.parentElement!.querySelector('.om-row-actions button')!.textContent).toBe('Unpin');
+      expect(hooks.onOpen).not.toHaveBeenCalled();
+    });
+
+    it('closes with a tap or a swipe back; the next tap opens the note', () => {
+      const { list, hooks } = make(1);
+      const row = list.el.querySelector<HTMLElement>('.om-row')!;
+      swipe(row, -100);
+      row.click();
+      expect(line(row)).toBeUndefined();
+      swipe(row, -100);
+      swipe(row, 100);
+      expect(line(row)).toBeUndefined();
+      expect(hooks.onOpen).not.toHaveBeenCalled();
+      row.click();
+      expect(hooks.onOpen).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores a short swipe, a scroll, a mouse and a cancelled touch', () => {
+      const { list } = make(1);
+      const row = list.el.querySelector('.om-row')!;
+      swipe(row, -40);
+      expect(line(row)).toBeUndefined();
+      swipe(row, -90, 200);
+      expect(line(row)).toBeUndefined();
+      row.dispatchEvent(Object.assign(new MouseEvent('pointerdown', { clientX: 200 }), { pointerType: 'mouse' }));
+      touch(row, 'pointermove', 50);
+      expect(line(row)).toBeUndefined();
+      touch(row, 'pointerdown', 200);
+      touch(row, 'pointermove', 60);
+      touch(row, 'pointercancel', 60);
+      expect(line(row)).toBeUndefined();
+    });
   });
 
   it('draws a page of a long list, and marks the open and the pinned note', () => {

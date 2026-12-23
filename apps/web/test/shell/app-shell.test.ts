@@ -322,9 +322,9 @@ describe('commands', () => {
     expect(root.dataset['view']).toBe('live');
     expect(app.run('bold')).toBe(true);
     app.run('toggle-sidebar');
-    expect(root.dataset['sidebar']).toBe('false');
+    expect(root.dataset['columns']).toBe('1');
     app.run('search'); // needs the list, so it shows it
-    expect(root.dataset['sidebar']).toBe('true');
+    expect(root.dataset['columns']).toBe('3');
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Search notes');
     app.run('toggle-theme');
     expect(document.documentElement.dataset['theme']).toBe('light');
@@ -336,6 +336,59 @@ describe('commands', () => {
       document.querySelector('dialog')!.close();
     }
     expect(app.run('unknown')).toBe(false);
+  });
+
+  it('goes back and forward through the visited notes', async () => {
+    await tree.createFile('Third.md', '# Third\n');
+    const app = await start();
+    const at = (path: string) => vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe(path));
+    for (const path of ['Home.md', 'docs/Plan.md', 'Third.md']) await app.openNote(path);
+    app.run('back');
+    await at('docs/Plan.md');
+    app.run('back');
+    await at('Home.md');
+    app.run('back'); // the end
+    app.run('forward');
+    await at('docs/Plan.md');
+    app.run('forward');
+    await at('Third.md');
+  });
+
+  it('shows one, two or three columns, and moves the focus between them', async () => {
+    const app = await start();
+    await app.openNote('Home.md');
+    for (const count of ['1', '2', '3']) {
+      app.run(`columns-${count}`);
+      expect(root.dataset['columns']).toBe(count);
+    }
+    const key = (name: string): void => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+    };
+    root.querySelector<HTMLElement>('.om-row')!.focus();
+    key('ArrowLeft');
+    expect(document.activeElement?.textContent).toContain('All notes');
+    key('ArrowRight');
+    expect(document.activeElement?.classList).toContain('om-row');
+    key('ArrowRight');
+    expect(document.activeElement).toBe(pane());
+    app.run('go-tasks');
+    await vi.waitFor(() => expect(rows()).toEqual(['Plan']));
+    app.run('go-untagged');
+    await vi.waitFor(() => expect(rows()).toEqual(['Home']));
+  });
+
+  it('opens and closes a tag with the arrow keys', async () => {
+    await start();
+    const tag = (): HTMLElement =>
+      [...root.querySelectorAll<HTMLElement>('.om-nav-row')].find((r) => r.querySelector('.om-nav-label')?.textContent === 'work')!;
+    const labels = (): Array<string | null> => [...root.querySelectorAll('.om-nav-label')].map((l) => l.textContent);
+    const key = (name: string): void => {
+      tag().dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+    };
+    key('ArrowRight');
+    expect(labels()).toContain('launch');
+    key('ArrowLeft');
+    expect(labels()).not.toContain('launch');
   });
 
   it('the palette finds a note and opens it', async () => {
