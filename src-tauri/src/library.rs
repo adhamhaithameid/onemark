@@ -213,10 +213,10 @@ pub fn library_index_folder(library: State<'_, Library>, root: String) -> Result
     let mut index = library.index.lock().map_err(|e| e.to_string())?;
     let times: std::collections::BTreeMap<_, _> = listing.iter().cloned().collect();
     for path in index.sync(&listing) {
-        // A file that is not UTF-8, or that vanished meanwhile, is skipped.
-        if let Ok(source) = std::fs::read_to_string(Path::new(&root).join(&path)) {
-            index.upsert(&path, &source, times[&path]);
-        }
+        // A file that is not UTF-8 stays in the list by its name, and says why
+        // it does not open. Gone from the list, it would look lost.
+        let source = std::fs::read_to_string(Path::new(&root).join(&path)).unwrap_or_default();
+        index.upsert(&path, &source, times[&path]);
     }
     Ok(())
 }

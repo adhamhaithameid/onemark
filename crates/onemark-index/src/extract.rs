@@ -25,10 +25,14 @@ pub struct Extract {
 }
 
 pub fn extract(source: &str) -> Extract {
+    // Windows editors write a byte order mark; it would hide the first `#`.
+    let source = source.strip_prefix('\u{feff}').unwrap_or(source);
     let mut options = Options::default();
     options.extension.table = true;
     options.extension.strikethrough = true;
     options.extension.tasklist = true;
+    // Without it, `[!TIP]` is text and shows in the list.
+    options.extension.alerts = true;
     options.extension.front_matter_delimiter = Some("---".to_string());
 
     let arena = Arena::new();
@@ -244,6 +248,13 @@ mod tests {
         assert_eq!(note.title, "Trip to Aswan");
         assert_eq!(note.snippet, "Pack the lens. Leave early.");
         assert_eq!(note.words, 8);
+    }
+
+    #[test]
+    fn reads_windows_files() {
+        let note = extract("\u{feff}# Win\r\n\r\nline #tag\r\n");
+        assert_eq!(note.title, "Win");
+        assert_eq!(note.tags, ["tag"]);
     }
 
     #[test]
