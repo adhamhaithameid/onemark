@@ -40,13 +40,16 @@ test('a note in a folder saves to its own file', async ({ page }) => {
 
 test('code has colours and math shows once', async ({ page }) => {
   await paste(page, '# Paste\n\n```rust\nfn main() { let x = 1; }\n```\n\nEuler $e^{i\\pi}$ end\n');
+  await expect(page.locator('.cm-content')).toBeVisible(); // a pasted note opens in the editor
   await page.getByRole('button', { name: 'Read', exact: true }).click();
   const body = page.locator('.markdown-body');
   const colours = () =>
     body.locator('pre span').evaluateAll((all) => new Set(all.map((s) => getComputedStyle(s).color)).size);
   await expect.poll(colours).toBeGreaterThan(2);
   await expect(body.locator('math')).toHaveCount(1);
-  expect((await body.locator('p').last().innerText()).match(/π/g)).toHaveLength(1);
+  // On screen the letter is the italic one of mathematics, or the plain one.
+  await expect(body.locator('math')).toBeVisible();
+  expect((await body.locator('p').last().innerText()).match(/π|𝜋/gu)).toHaveLength(1);
 });
 
 test('links, tags and search find notes', async ({ page }) => {
@@ -99,6 +102,7 @@ test('a phone shows one column at a time and never scrolls sideways', async ({ p
 
 test('a script in a note never runs', async ({ page }) => {
   await paste(page, '# X\n\n<img src=x onerror="window.hacked=1"><script>window.hacked=1</script>\n\n[[<img src=x onerror=window.hacked=1>]]\n');
+  await expect(page.locator('.cm-content')).toBeVisible();
   await page.getByRole('button', { name: 'Read', exact: true }).click();
   await expect(page.locator('.markdown-body h1')).toHaveText('X');
   await page.waitForTimeout(300);
