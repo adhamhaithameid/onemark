@@ -16,6 +16,12 @@ export interface WasmExports {
   engine_version(): string;
   parse_to_json(source: string, optionsJson: string): string;
   render_to_html(source: string, optionsJson: string): string;
+  NoteLibrary: new () => NoteLibraryWasm;
+}
+
+/** The note index (`crates/onemark-index`): one JSON request, one JSON answer. */
+export interface NoteLibraryWasm {
+  handle(request: string): string;
 }
 
 export class WasmMarkdownEngine implements MarkdownEngine {

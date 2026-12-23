@@ -45,6 +45,24 @@ pub fn render_to_html(source: &str, options_json: &str) -> Result<String, JsErro
     Ok(onemark_engine::render_to_html(source, &options))
 }
 
+/// The note library index. One instance lives for the life of the worker.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct NoteLibrary(onemark_index::NoteIndex);
+
+#[wasm_bindgen]
+impl NoteLibrary {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// One JSON request, one JSON answer (see `onemark_index::handle`).
+    pub fn handle(&mut self, request: &str) -> Result<String, JsError> {
+        onemark_index::handle(&mut self.0, request).map_err(|e| JsError::new(&e))
+    }
+}
+
 fn decode_options(options_json: &str) -> Result<ParseOptions, JsError> {
     let value: serde_json::Value = serde_json::from_str(options_json)
         .map_err(|e| JsError::new(&format!("options are not valid JSON: {e}")))?;

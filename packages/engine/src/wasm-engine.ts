@@ -4,10 +4,16 @@
 
 import { createRequire } from 'node:module';
 
-import { WasmMarkdownEngine, type WasmExports } from './wasm-core.js';
+import { WasmMarkdownEngine, type NoteLibraryWasm, type WasmExports } from './wasm-core.js';
 
 export async function loadNodeEngine(): Promise<WasmMarkdownEngine> {
-  const require = createRequire(import.meta.url);
-  const exports = require('../wasm/nodejs/onemark_wasm.js') as WasmExports;
-  return new WasmMarkdownEngine(exports);
+  return new WasmMarkdownEngine(loadWasm());
+}
+
+export function loadNodeNoteLibrary(): NoteLibraryWasm {
+  return new (loadWasm().NoteLibrary)();
+}
+
+function loadWasm(): WasmExports {
+  return createRequire(import.meta.url)('../wasm/nodejs/onemark_wasm.js') as WasmExports;
 }

@@ -312,10 +312,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "onemark-index"
+version = "0.1.0"
+dependencies = [
+ "comrak",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "onemark-wasm"
 version = "0.1.0"
 dependencies = [
  "onemark-engine",
+ "onemark-index",
  "serde_json",
  "wasm-bindgen",
 ]
