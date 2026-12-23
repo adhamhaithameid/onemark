@@ -171,6 +171,10 @@ mod tests {
     fn finds(search: &str) -> bool {
         let source =
             "# Launch plan\n\nShip on Friday with Mona.\n\n#work/launch #big idea#\n\n- [ ] book\n";
+        finds_in(source, search)
+    }
+
+    fn finds_in(source: &str, search: &str) -> bool {
         let facts = extract(source);
         Search::parse(search).matches(&Subject {
             title: "launch plan",
@@ -185,6 +189,7 @@ mod tests {
         for (yes, no) in [
             ("friday mona", "friday zebra"),
             ("\"on friday\"", "\"friday on\""),
+            ("\"on friday\" ship", "\"on friday\" zebra"),
             ("-zebra", "-friday"),
             ("title:plan", "title:friday"),
             ("path:q3", "path:q4"),
@@ -216,8 +221,23 @@ mod tests {
 
     #[test]
     fn a_lone_sign_is_text() {
-        assert!(finds("#"));
-        assert!(finds("-"), "the task line has a dash");
+        for sign in ["#", "-"] {
+            assert!(finds(sign), "{sign}");
+            assert!(!finds_in("plain words\n", sign), "{sign}");
+        }
+    }
+
+    #[test]
+    fn finds_open_and_done_tasks() {
+        for (source, todo, done) in [
+            ("- [ ] a\n", true, false),
+            ("- [x] a\n", false, true),
+            ("- [x] a\n- [ ] b\n", true, true),
+            ("text\n", false, false),
+        ] {
+            assert_eq!(finds_in(source, "task-todo:"), todo, "{source}");
+            assert_eq!(finds_in(source, "task-done:"), done, "{source}");
+        }
     }
 
     #[test]

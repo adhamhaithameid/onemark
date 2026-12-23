@@ -594,6 +594,20 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_with_a_similar_name_stays() {
+        let mut index = NoteIndex::new();
+        index.upsert("doc/a.md", "x\n", 1);
+        index.upsert("docs/b.md", "x\n", 1);
+        index.upsert("t.md", "[a](doc/a.md) [b](docs/b.md)\n", 1);
+        let relinks = index.relink("doc", "new");
+        assert_eq!(relinks.len(), 1);
+        assert_eq!(
+            relinks[0].changes,
+            [LinkChange::url("doc/a.md", "new/a.md".into())]
+        );
+    }
+
+    #[test]
     fn two_notes_with_one_name_get_the_full_path() {
         let mut index = library();
         index.upsert("a/Same.md", "x\n", 1);

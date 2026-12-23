@@ -100,9 +100,9 @@ pub fn rewrite_tag(source: &str, from: &str, to: Option<&str>) -> Option<String>
             let mut edits = front_matter_edits(text, map, &renamed);
             for prose in map.prose(text.len()) {
                 let start = prose.start;
-                // Code before the text is not a boundary for a tag.
-                let previous = map.blocks_before(start).then_some('\0');
-                let previous = previous.or_else(|| text[..start].chars().next_back());
+                // A tag right after code or a URL is no tag, and its last sign
+                // is not a boundary.
+                let previous = text[..start].chars().next_back();
                 scan_tags(&text[prose], previous, |range, tag| {
                     if let Some(new) = renamed(tag) {
                         let range = range.start + start..range.end + start;
@@ -227,20 +227,11 @@ impl Map {
         let mut prose = Vec::new();
         let mut end = 0;
         for range in skip {
-            if range.start > end {
-                prose.push(end..range.start);
-            }
+            prose.push(end..range.start.max(end));
             end = end.max(range.end);
         }
         prose.push(end..length);
         prose
-    }
-
-    fn blocks_before(&self, start: usize) -> bool {
-        self.closed
-            .iter()
-            .chain(&self.urls)
-            .any(|range| range.end == start && start > 0)
     }
 
     fn is_closed(&self, at: usize) -> bool {
@@ -321,17 +312,16 @@ fn front_matter_edits(
         let content = line.trim();
         let is_item = in_list && content.starts_with("- ");
         let is_key = content.starts_with("tags:");
-        in_list = is_item || (is_key && content == "tags:");
+        in_list = is_item || content == "tags:";
         let skip = if is_item { 2 } else { "tags:".len() };
         if is_item || is_key {
-            let values = start + (line.len() - line.trim_start().len()) + skip;
+            let values = start + line.find(content).unwrap_or(0) + skip;
             let end = start + line.trim_end().len();
             let mut at = values.min(end);
             for item in text[at..end].split_inclusive(',') {
                 let word = item.trim_matches([' ', ',', '[', ']', '"', '\'', '#']);
                 let word_start = at + item.find(word).unwrap_or(0);
                 match renamed(&clean_tag(word)) {
-                    _ if word.is_empty() => {}
                     None => {}
                     Some(Some(new)) => edits.push((word_start..word_start + word.len(), new)),
                     Some(None) if is_item => edits.push((start..start + line.len(), String::new())),
@@ -452,6 +442,15 @@ mod tests {
         assert_eq!(
             rewrite_tag(list, "work", Some("job")).expect("a change"),
             "---\ntags:\n  - job\n  - other\nx:\n  - work\n---\n\n#job\n"
+        );
+    }
+
+    #[test]
+    fn a_tag_right_after_code_is_text_and_after_a_code_block_is_a_tag() {
+        assert_eq!(rewrite_tag("`x`#work\n", "work", Some("job")), None);
+        assert_eq!(
+            rewrite_tag("```\n#work\n```\n#work `x` #work\n", "work", Some("job")).unwrap(),
+            "```\n#work\n```\n#job `x` #job\n"
         );
     }
 

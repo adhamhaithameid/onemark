@@ -86,15 +86,13 @@ pub fn join(folder: &str, relative: &str) -> Option<String> {
 
 /// The link from a note in `folder` to `path`: `../docs/Plan.md`.
 pub fn relative(folder: &str, path: &str) -> String {
-    let from: Vec<&str> = folder.split('/').filter(|s| !s.is_empty()).collect();
-    let to: Vec<&str> = path.split('/').collect();
-    let shared = from
-        .iter()
-        .zip(&to[..to.len() - 1])
+    let parts = |text| str::split(text, '/').filter(|s: &&str| !s.is_empty());
+    let shared = parts(folder)
+        .zip(parts(folder_of(path)))
         .take_while(|(a, b)| a == b)
         .count();
-    let up = std::iter::repeat_n("..", from.len() - shared);
-    up.chain(to[shared..].iter().copied())
+    let up = parts(folder).skip(shared).map(|_| "..");
+    up.chain(parts(path).skip(shared))
         .collect::<Vec<_>>()
         .join("/")
 }
@@ -110,5 +108,6 @@ mod tests {
         assert_eq!(relative("x/y", "x/a.md"), "../a.md");
         assert_eq!(relative("x/y", "z/a.md"), "../../z/a.md");
         assert_eq!(relative("x", "x/x/a.md"), "x/a.md");
+        assert_eq!(relative("a/x/b", "a/y/b/c.md"), "../../y/b/c.md");
     }
 }
