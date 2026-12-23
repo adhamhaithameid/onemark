@@ -105,8 +105,10 @@ function para(text: string): MarkdownNode {
 const domAvailable = typeof DOMParser !== 'undefined';
 /** CI raises the case count (FAST_CHECK_NUM_RUNS) without touching the file. */
 const numRuns = Number(process.env.FAST_CHECK_NUM_RUNS ?? 400);
-/** 30 s covers the default 400 cases per property; the budget scales with the count. */
-// In CI, 1,200 cases took from 23 to 94 s: the machines differ by four times.
+/**
+ * One minute for 400 cases; the limit grows with the count. In CI, 1,200 cases
+ * took from 23 to 94 s: the machines differ by four times.
+ */
 const timeoutMs = 60_000 * Math.max(1, numRuns / 400);
 
 const TURN_EVERY = 50;
