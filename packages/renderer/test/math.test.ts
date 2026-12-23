@@ -33,10 +33,16 @@ describe('math typesetting (task 1.6)', () => {
     expect(html).toContain('e^{i\\pi}');
   });
 
+  it('writes each formula once: no HTML copy that needs a stylesheet', async () => {
+    const html = renderToSafeHtml(await engine.parse('$x^2$\n', GFM_OPTIONS));
+    expect(html.match(/<math/g)).toHaveLength(1);
+    expect(html).not.toContain('katex-html');
+  });
+
   it('hydrates block math in display mode', async () => {
     const ast = await engine.parse('$$\nx^2 + y^2 = z^2\n$$\n', GFM_OPTIONS);
     const html = renderToSafeHtml(ast);
-    expect(html).toMatch(/katex-display/);
+    expect(html).toMatch(/<math[^>]*display="block"/);
   });
 
   it('keeps the placeholder inert when the unsafe path is used', async () => {

@@ -65,7 +65,7 @@ export {
 export type { AutosaveControllerOptions, AutosaveState } from './autosave.js';
 export { AutosaveController } from './autosave.js';
 export type { LibraryEntry, LibraryStore, LibraryStoreOptions } from './library.js';
-export { DEFAULT_RECENT_LIMIT, LibraryStoreBase } from './library.js';
+export { DEFAULT_RECENT_LIMIT, LibraryStoreBase, entryKey } from './library.js';
 export { InMemoryLibraryStore } from './library-memory.js';
 export type { LibraryIdbOptions } from './library-idb.js';
 export { IdbLibraryStore, LIBRARY_DB_NAME, LIBRARY_SCHEMA_VERSION } from './library-idb.js';
