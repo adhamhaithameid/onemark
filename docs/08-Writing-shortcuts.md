@@ -63,6 +63,9 @@ The buttons for rows, columns, alignment and Copy as CSV show in the toolbar whi
 | Switch Read and Edit | `Mod-Shift-E` |
 | Typewriter mode | `Ctrl-Cmd-T` on macOS, `Ctrl-Shift-Y` elsewhere |
 | Hide or show the library | `Mod-\\` |
+| Contents and links | `Mod-Shift-A` |
+| Protect the note from changes | `Mod-Alt-R` |
+| Bigger, smaller, normal text (apps; a browser keeps its own zoom) | `Mod-=`, `Mod--`, `Mod-0` |
 | Settings | `Mod-,` |
 | Follow a link or tag in the editor | `Mod-click` |
 

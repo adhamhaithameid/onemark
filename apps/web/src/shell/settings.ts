@@ -14,6 +14,9 @@ const CHOICES = {
   theme: ['system', 'light', 'dark'],
   /** Font of the text in both views. */
   font: ['system', 'serif', 'mono'],
+  /** Size of the text in the note, in pixels. */
+  textSize: ['13', '14', '15', '16', '17', '18', '20', '22', '26'],
+  lineHeight: ['tight', 'normal', 'loose'],
   /** Width of the text column. */
   width: ['comfortable', 'wide'],
   /** The editor that Edit opens. */
@@ -38,6 +41,8 @@ export interface Settings extends Choices {
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   font: 'system',
+  textSize: '16',
+  lineHeight: 'normal',
   width: 'comfortable',
   editor: 'live',
   liveStyle: 'element',
@@ -47,6 +52,12 @@ export const DEFAULT_SETTINGS: Settings = {
   columns: '3',
   info: false,
 };
+
+/** One size bigger or smaller; the ends stay. */
+export function nextTextSize(size: Settings['textSize'], step: 1 | -1): Settings['textSize'] {
+  const sizes = CHOICES.textSize;
+  return sizes[Math.max(0, Math.min(sizes.length - 1, sizes.indexOf(size) + step))] as Settings['textSize'];
+}
 
 export const SETTINGS_KEY = 'onemark.settings';
 

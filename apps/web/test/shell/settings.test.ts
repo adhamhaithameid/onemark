@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_SETTINGS, SETTINGS_KEY, loadSettings, saveSettings, type KV } from '../../src/shell/settings.js';
+import { DEFAULT_SETTINGS, SETTINGS_KEY, loadSettings, saveSettings, type KV, nextTextSize } from '../../src/shell/settings.js';
 
 function store(initial?: string): KV {
   const map = new Map<string, string>(initial === undefined ? [] : [[SETTINGS_KEY, initial]]);
@@ -28,5 +28,12 @@ describe('settings', () => {
     saveSettings(kv, { theme: 'light' });
     saveSettings(kv, { sort: 'title' });
     expect(loadSettings(kv)).toEqual({ ...DEFAULT_SETTINGS, theme: 'light', sort: 'title' });
+  });
+});
+
+describe('the size of the text', () => {
+  it('goes step by step and stops at the ends', () => {
+    expect([nextTextSize('16', 1), nextTextSize('16', -1)]).toEqual(['17', '15']);
+    expect([nextTextSize('26', 1), nextTextSize('13', -1)]).toEqual(['26', '13']);
   });
 });

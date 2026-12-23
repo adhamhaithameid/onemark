@@ -3,6 +3,7 @@ import { GFM_OPTIONS, walk, type MarkdownEngine, type MarkdownNode } from '@onem
 
 import type { NoteRow } from '../note-index.js';
 import { el } from './dom.js';
+import { noteDate } from './note-list.js';
 
 export interface InfoPanelHooks {
   engine: MarkdownEngine;
@@ -12,7 +13,7 @@ export interface InfoPanelHooks {
 
 export interface InfoPanel {
   el: HTMLElement;
-  render(text: string, backlinks: NoteRow[]): Promise<void>;
+  render(text: string, about: { backlinks: NoteRow[]; mentions: NoteRow[]; modifiedAt: number | undefined }): Promise<void>;
 }
 
 function textOf(node: MarkdownNode): string {
@@ -42,13 +43,15 @@ export function createInfoPanel(hooks: InfoPanelHooks): InfoPanel {
 
   return {
     el: root,
-    async render(text, backlinks) {
+    async render(text, { backlinks, mentions, modifiedAt }) {
       const current = ++turn;
       const headings: Array<{ level: number; text: string; line: number }> = [];
       const tree = await hooks.engine.parse(text, GFM_OPTIONS).catch(() => undefined);
       if (current !== turn) return; // newer text is on its way
+      let paragraphs = 0;
       if (tree) {
         walk(tree, (node) => {
+          if (node.type === 'paragraph') paragraphs++;
           if (node.type !== 'heading') return;
           headings.push({
             level: Number(node.attrs?.['level'] ?? 1),
@@ -73,12 +76,18 @@ export function createInfoPanel(hooks: InfoPanelHooks): InfoPanel {
           backlinks.map((note) => link(note.title, () => hooks.onOpen(note.path))),
           'No other note links here.',
         ),
+        // Nothing to say is nothing to show: most notes have none.
+        ...(mentions.length > 0
+          ? [section('Named in', mentions.map((note) => link(note.title, () => hooks.onOpen(note.path))), '')]
+          : []),
         section(
           'Details',
           [
             fact('Words', number(words)),
             fact('Characters', number([...text].length)),
+            fact('Paragraphs', number(paragraphs)),
             fact('Reading time', `${Math.max(1, Math.round(words / 220))} min`),
+            ...(modifiedAt ? [fact('Changed', noteDate(modifiedAt))] : []),
           ],
           '',
         ),

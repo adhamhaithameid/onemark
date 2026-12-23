@@ -25,7 +25,8 @@ import { createNoteList } from './note-list.js';
 import { attempt, confirmDialog, openMenu, promptDialog, toast, type MenuItem } from './overlays.js';
 import { noteEntry, openPalette, type PaletteEntry } from './palette.js';
 import { openSettingsPanel } from './settings-panel.js';
-import { loadSettings, saveSettings, type KV, type Settings } from './settings.js';
+import { createReadOnlyNotes } from './read-only.js';
+import { loadSettings, nextTextSize, saveSettings, type KV, type Settings } from './settings.js';
 import { MENU_COMMANDS, acceleratorFor, detectPlatform } from './shortcuts.js';
 import { createTagMarks } from './tag-marks.js';
 import { wireSwipeDrawer, wireTrackpadSwipe, wireTwoFingerSwipe } from './touch.js';
@@ -103,6 +104,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   let pinTurn = 0;
   /** The tab of the last plain click: the next click replaces it. */
   let passing: string | undefined;
+  const readOnly = createReadOnlyNotes(kv, library.id);
   /** Pinned tags and the workspace. */
   const tagMarks = createTagMarks(kv, library.id);
   let destroyed = false;
@@ -134,6 +136,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   editor.el.classList.add('om-editor-switch');
   const pinButton = iconButton('pin', 'Pin note', () => void togglePins([currentPath() ?? ''].filter(Boolean)));
   pinButton.classList.add('om-pin-button');
+  const lockButton = iconButton('lock', 'This note is protected from changes', () => toggleReadOnly());
+  lockButton.hidden = true;
   const infoButton = iconButton('info', 'About this note', () => change({ info: !settings.info }));
   const moreButton = iconButton('more', 'More actions', () => openMenu(moreButton, noteMenu()));
   const backButton = iconButton('back', 'Back to notes', () => void leaveNote());
@@ -150,6 +154,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     announcer,
     el('span', 'om-spacer'),
     editor.el,
+    lockButton,
     readEdit.el,
     ...(single ? [] : [pinButton]),
     infoButton,
@@ -271,6 +276,11 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     const boxes = [...pane.querySelectorAll('input[type="checkbox"]')];
     const position = boxes.indexOf(e.target as Element);
     if (position < 0) return;
+    if (!mayEdit()) {
+      const box = e.target as HTMLInputElement;
+      box.checked = !box.checked;
+      return;
+    }
     void toggleTask(engine, workspace.editor().state.doc.toString(), position).then((text) => {
       if (text !== null) workspace.setDocumentText(text);
     });
@@ -289,7 +299,25 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   const currentPath = (): string | undefined => workspace.currentRef()?.path;
 
   // ── Views ───────────────────────────────────────────────────────────────
+  /** False, and it says why, when the note is protected. */
+  function mayEdit(): boolean {
+    if (!readOnly.has(currentPath())) return true;
+    toast('This note is protected from changes.', { label: 'Allow changes', run: () => toggleReadOnly() });
+    return false;
+  }
+  function toggleReadOnly(): void {
+    const path = currentPath();
+    if (path === undefined) return;
+    readOnly.toggle(path);
+    if (readOnly.has(path) && workspace.view() !== 'read') setEditing(false);
+    renderHeader();
+    toast(readOnly.has(path) ? 'This note is protected from changes.' : 'You can change this note again.');
+  }
   function setView(view: DocumentView): void {
+    if (view !== 'read' && !mayEdit()) {
+      renderHeader();
+      return;
+    }
     workspace.setView(view);
     renderHeader();
     if (view !== 'read') workspace.editor().focus();
@@ -312,6 +340,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   function applySettings(): void {
     root.dataset['font'] = settings.font;
     root.dataset['width'] = settings.width;
+    root.dataset['lines'] = settings.lineHeight;
+    root.style.setProperty('--om-note-size', `${settings.textSize}px`);
     root.dataset['typewriter'] = String(settings.typewriter);
     root.dataset['columns'] = settings.columns;
     root.dataset['info'] = String(settings.info);
@@ -361,7 +391,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     const tab = activeTab();
     const path = currentPath();
     const view = workspace.view();
-    const key = JSON.stringify([path, tab?.saveState, tab?.dirty, view, settings.editor, path && pinned.has(path)]);
+    const key = JSON.stringify([path, tab?.saveState, tab?.dirty, view, settings.editor, path && pinned.has(path), readOnly.has(path)]);
     if (key === headerKey) return; // runs on every keystroke
     headerKey = key;
     root.dataset['empty'] = String(path === undefined);
@@ -375,6 +405,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     announcer.textContent = state === 'failed' ? 'This note could not be saved. Your text is still here.' : '';
     readEdit.set(view === 'read' ? 'read' : 'edit');
     editor.set(settings.editor);
+    lockButton.hidden = !readOnly.has(path);
     const isPinned = path !== undefined && pinned.has(path);
     pinButton.setAttribute('aria-pressed', String(isPinned));
     setLabel(pinButton, isPinned ? 'Unpin note' : 'Pin note');
@@ -436,7 +467,13 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   async function renderInfo(): Promise<void> {
     const path = currentPath();
     if (!settings.info || path === undefined) return;
-    await info.render(workspace.editor().state.doc.toString(), await index.backlinks(path));
+    const [backlinks, mentions, entry] = await Promise.all([
+      index.backlinks(path),
+      index.mentions(path),
+      tree.stat(path).catch(() => undefined),
+    ]);
+    if (path !== currentPath()) return;
+    await info.render(workspace.editor().state.doc.toString(), { backlinks, mentions, modifiedAt: entry?.modifiedAt });
   }
 
   function select(next: Scope): void {
@@ -506,6 +543,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         if (how.cursor !== undefined) workspace.placeCursor(opened.id, how.cursor);
         setView(settings.editor);
       }
+      if (readOnly.has(path) && workspace.view() !== 'read') setView('read');
       visits.add(path);
       renderHeader();
       showColumn('note');
@@ -611,6 +649,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     const { path: next } = await move();
     workspace.relocate(path, next);
     visits.move(path, next);
+    readOnly.move(path, next);
     await mark().catch(() => undefined);
     if (scope.kind === 'folder' && scope.value === path) scope = { kind: 'folder', value: next };
     const links = await finishEdits('Links updated', await repairLinks(storage, index, relinks));
@@ -703,6 +742,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       removed.push({ path, content });
       workspace.closePath(path);
       visits.forget(path);
+      readOnly.forget(path);
       await markers.deletePath(library.id, path).catch(() => undefined);
     });
     const [first] = removed;
@@ -893,6 +933,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
             { label: 'Fold all', icon: 'down' as const, run: () => void foldAll(workspace.editor()) },
             { label: 'Unfold all', icon: 'chevron' as const, run: () => void unfoldAll(workspace.editor()) },
           ]),
+      { label: 'Protect from changes', icon: 'lock', checked: readOnly.has(path), run: () => toggleReadOnly() },
       { label: 'Copy Markdown', icon: 'code', run: () => copy(workspace.editor().state.doc.toString(), 'Markdown copied') },
       { label: 'Export as HTML', icon: 'note', run: () => void exportHtml(path) },
       { label: 'Print or save as PDF', icon: 'note', run: () => printNote() },
@@ -928,12 +969,17 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   }
   const canOpenFolder = (): boolean => options.libraryMenu().some((item) => item.label === 'Open folder…');
 
-  /** The commands that move between columns, scopes and visited notes. */
-  function runNavigation(command: string): boolean {
+  /** The commands that change what is on the screen, and never a text. */
+  function runView(command: string): boolean {
     switch (command) {
       case 'columns-1': case 'columns-2': case 'columns-3':
         change({ columns: command.slice(-1) as Settings['columns'] });
         return true;
+      case 'text-bigger': change({ textSize: nextTextSize(settings.textSize, 1) }); return true;
+      case 'text-smaller': change({ textSize: nextTextSize(settings.textSize, -1) }); return true;
+      case 'text-normal': change({ textSize: '16' }); return true;
+      case 'info': change({ info: !settings.info }); return true;
+      case 'read-only': toggleReadOnly(); return true;
       case 'back': void revisit(-1); return true;
       case 'forward': void revisit(1); return true;
       case 'go-all': case 'go-untagged': case 'go-tasks': case 'go-today':
@@ -979,7 +1025,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         if (currentPath() === undefined || workspace.view() === 'read') return false;
         workspace.insertGfm(command);
         return true;
-      default: return runNavigation(command);
+      default: return runView(command);
     }
   }
 

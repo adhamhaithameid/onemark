@@ -5,7 +5,7 @@ import { createSyntaxHighlighter } from '@onemark/renderer';
 
 import { browserHost, shellHost } from './platform.js';
 import { createAppShell, type AppShell, type Library } from './shell/app-shell.js';
-import { MENU_COMMANDS, detectPlatform, matchesShortcut } from './shell/shortcuts.js';
+import { commandFor, detectPlatform } from './shell/shortcuts.js';
 import { applyTheme, onSystemThemeChange } from './theme.js';
 import { startWorkerEngine } from './worker-engine.js';
 
@@ -57,8 +57,8 @@ async function boot(): Promise<void> {
   const platform = detectPlatform();
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.isComposing) return;
-    const command = MENU_COMMANDS.find(({ id }) => matchesShortcut(e, id, platform));
-    if (command && run(command.id)) e.preventDefault();
+    const command = commandFor(e, platform, !IN_TAURI);
+    if (command && run(command)) e.preventDefault();
   });
   await host.listen?.({ command: (id) => void run(id), openNote: (path) => void shell.openNote(path) });
   onSystemThemeChange(() => shell.onSystemTheme());

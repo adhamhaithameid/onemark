@@ -18,6 +18,11 @@ export const MENU_COMMANDS: readonly ShortcutCommand[] = [
   { id: 'quick-open', label: 'Quick Open…' },
   { id: 'save', label: 'Save' },
   { id: 'toggle-edit', label: 'Switch Read and Edit' },
+  { id: 'text-bigger', label: 'Bigger Text' },
+  { id: 'text-smaller', label: 'Smaller Text' },
+  { id: 'text-normal', label: 'Normal Text Size' },
+  { id: 'info', label: 'Contents and Links' },
+  { id: 'read-only', label: 'Protect Note From Changes' },
   { id: 'typewriter', label: 'Typewriter Mode' },
   { id: 'toggle-sidebar', label: 'Toggle Sidebar' },
   { id: 'columns-1', label: 'Show Note Only' },
@@ -64,6 +69,11 @@ const BINDINGS: Readonly<Record<string, Binding>> = {
   save: { key: 's', mod: true },
   'toggle-theme': { key: 'd', mod: true, shift: true },
   'toggle-edit': { key: 'e', mod: true, shift: true },
+  'text-bigger': { key: '=', mod: true },
+  'text-smaller': { key: '-', mod: true },
+  'text-normal': { key: '0', mod: true },
+  info: { key: 'a', mod: true, shift: true },
+  'read-only': { key: 'r', mod: true, alt: true, code: 'KeyR' },
   // Ctrl+Alt+T is a table in the editor, and a terminal on Linux.
   typewriter: { key: 't', mod: true, second: true, code: 'KeyT', elsewhere: { key: 'y', mod: true, shift: true } },
   'toggle-sidebar': { key: '\\', mod: true },
@@ -164,4 +174,10 @@ export function matchesShortcut(event: KeyEventLike, id: string, platform: Platf
     event.shiftKey === wanted.shiftKey &&
     (event.altKey ?? false) === wanted.altKey
   );
+}
+
+/** The command of a key press. A browser keeps its own zoom, for the whole page. */
+export function commandFor(event: KeyEventLike, platform: Platform, isBrowser: boolean): string | undefined {
+  const command = MENU_COMMANDS.find(({ id }) => matchesShortcut(event, id, platform))?.id;
+  return isBrowser && command?.startsWith('text-') ? undefined : command;
 }
