@@ -20,6 +20,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `<picture>` with a light and a dark version. The app never changes the pixels of an image.
 
 ### Fixed
+- Android: a quick tap on Pin or Delete after a swipe works. The browser took the swipe for a scroll and ignored the tap.
 - Diagrams are readable in the dark theme: their text was light on light boxes.
 - A small note with a wide table no longer uses 181 MB.
 - The desktop app lists `.markdown` files too.

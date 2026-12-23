@@ -191,6 +191,21 @@ describe('the note list', () => {
       expect(hooks.onOpen).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps a sideways swipe from the browser, and leaves it a scroll', () => {
+      const { list } = make(1);
+      const row = list.el.querySelector('.om-row')!;
+      const isTaken = (x: number, y: number): boolean => {
+        touch(row, 'pointerdown', 200);
+        touch(row, 'pointermove', x, y);
+        const move = new Event('touchmove', { cancelable: true, bubbles: true });
+        row.dispatchEvent(move);
+        touch(row, 'pointerup', x, y);
+        return move.defaultPrevented;
+      };
+      expect(isTaken(203, 80)).toBe(false);
+      expect(isTaken(140, 5)).toBe(true);
+    });
+
     it('ignores a short swipe, a scroll, a mouse and a cancelled touch', () => {
       const { list } = make(1);
       const row = list.el.querySelector('.om-row')!;

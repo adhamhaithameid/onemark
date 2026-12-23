@@ -65,11 +65,13 @@ test('fingers: a swipe on a row, and two fingers go back', async ({ page, browse
   // axe does not look at icons.
   const colours = await page.locator('.om-row-actions .om-icon').evaluateAll((all) => all.map((node) => getComputedStyle(node).stroke));
   expect(new Set(colours).size).toBe(1);
-  // Without `legacy`, axe opens and closes a second tab here. On Linux in CI,
-  // the tap right after that sometimes never reached the page.
-  const contrast = await new AxeBuilder({ page }).setLegacyMode().include('.om-row-actions').withRules(['color-contrast']).analyze();
+  const contrast = await new AxeBuilder({ page }).include('.om-row-actions').withRules(['color-contrast']).analyze();
   expect(contrast.violations).toEqual([]);
   expect(contrast.passes).toHaveLength(1);
+  await row.tap(); // closes it
+  await expect(page.getByRole('button', { name: 'Pin', exact: true })).toBeHidden();
+  // At once: Chromium on Android ignored a tap within a second of the swipe.
+  await drag([[250, middle]], -160, 0);
   await page.getByRole('button', { name: 'Pin', exact: true }).tap();
   await expect(page.locator('.om-row').first()).toHaveAttribute('data-path', 'a.md');
   await expect(row).toHaveAttribute('aria-description', 'Pinned');

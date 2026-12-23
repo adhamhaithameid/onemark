@@ -210,6 +210,15 @@ export function wireRowSwipe(
     }
     move(reach(e));
   });
+  // Else Chromium on Android takes the swipe for a scroll that still rolls, and
+  // its first tap only stops that: a quick tap on Pin did nothing (onemark-7r7).
+  row.addEventListener(
+    'touchmove',
+    (e) => {
+      if (isSideways && e.cancelable) e.preventDefault();
+    },
+    { passive: false },
+  );
   row.addEventListener('pointerup', (e) => {
     if (start && isSideways) settle(reach(e) < -ROW_ACTIONS_WIDTH / 2);
     start = undefined;
