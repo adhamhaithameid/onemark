@@ -42,9 +42,10 @@ const ALLOWED_TAGS = [
   'a', 'em', 'strong', 'del', 'ins', 'sub', 'sup', 'b', 'i', 'u', 's', 'mark', 'small',
   'abbr', 'q', 'cite', 'time',
   // media — remote images are the sole permitted network use (PRD §5.3).
-  // `audio`, `video`, `source` and `track` are deliberately absent: each fetches
-  // a remote URL, and none is an image.
-  'img', 'figure', 'figcaption',
+  // `audio`, `video` and `track` are deliberately absent: each fetches a remote
+  // URL, and none is an image. `source` stays only inside `picture`, where it
+  // is one: READMEs use it for a light and a dark version (onemark-6gy).
+  'img', 'picture', 'source', 'figure', 'figcaption',
   // disclosure, which GitHub supports and READMEs use constantly
   'details', 'summary',
   // task list checkboxes; constrained to disabled checkboxes by a hook below
@@ -62,7 +63,12 @@ const ALLOWED_ATTR = [
   // the value space is policed by the hook below, so a hostile document cannot
   // ride the name through with an arbitrary value.
   'rel',
+  // `source` only; the hook below removes them from every other tag.
+  'srcset', 'media', 'sizes',
 ];
+
+/** What a `source` may carry. `src` is for audio and video, so it is absent. */
+const SOURCE_ONLY_ATTR = ['srcset', 'media', 'sizes'];
 
 /**
  * The only `rel` tokens the sanitiser lets an anchor keep (onemark-5bw.6).
@@ -85,11 +91,11 @@ const FORBID_TAGS = [
   'form', 'button', 'textarea', 'select', 'option',
   'base', 'meta', 'link', 'noscript', 'template',
   'svg', 'math', 'title', 'xmp', 'plaintext',
-  'audio', 'video', 'source', 'track', 'marquee', 'portal',
+  'audio', 'video', 'track', 'marquee', 'portal',
 ];
 
 const FORBID_ATTR = [
-  'srcdoc', 'formaction', 'action', 'style', 'background', 'ping', 'srcset',
+  'srcdoc', 'formaction', 'action', 'style', 'background', 'ping',
   'download', 'target', 'tabindex', 'loading', 'is', 'name',
 ];
 
@@ -131,6 +137,25 @@ export function createSanitizer(window: DomWindow): Sanitizer {
     const element = node as unknown as Element;
     const type = (element.getAttribute?.('type') ?? '').toLowerCase();
     if (type !== 'checkbox') element.parentNode?.removeChild(element);
+  });
+
+  purify.addHook('uponSanitizeElement', (node, data) => {
+    const parent = node.parentNode;
+    if (data.tagName === 'source' && parent?.nodeName.toLowerCase() !== 'picture') parent?.removeChild(node);
+  });
+
+  // Every image of a `srcset` must pass the policy of `img src`.
+  purify.addHook('afterSanitizeAttributes', (node) => {
+    const element = node as unknown as Element;
+    if (typeof element.getAttribute !== 'function') return;
+    if (element.tagName.toLowerCase() !== 'source') {
+      for (const name of SOURCE_ONLY_ATTR) element.removeAttribute(name);
+      return;
+    }
+    element.removeAttribute('src');
+    // A URL ends at a space. A size such as `2x` reads as a relative URL.
+    const parts = (element.getAttribute('srcset') ?? '').split(/\s+/).map((part) => part.replace(/^,+/, ''));
+    if (!parts.every((part) => isSafeUrl(part, 'image'))) element.removeAttribute('srcset');
   });
 
   /**

@@ -46,8 +46,8 @@ interface Case { name: string; safe: string; unsafe: string }
 function inspectInPage(html: string): string[] {
   const FORBIDDEN_ELEMENTS = ['script', 'iframe', 'object', 'embed', 'form', 'base', 'meta',
     'link', 'style', 'noscript', 'template', 'frame', 'frameset',
-    'audio', 'video', 'source', 'track', 'marquee', 'portal'];
-  const FORBIDDEN_ATTRS = ['srcdoc', 'ping', 'srcset', 'download', 'target',
+    'audio', 'video', 'track', 'marquee', 'portal'];
+  const FORBIDDEN_ATTRS = ['srcdoc', 'ping', 'download', 'target',
     'formaction', 'action', 'style'];
   const DANGEROUS = /^\s*(javascript|vbscript|data|file|blob):/i;
 
@@ -57,6 +57,11 @@ function inspectInPage(html: string): string[] {
   const problems: string[] = [];
   for (const el of Array.from(stage.querySelectorAll('*'))) {
     const tag = el.tagName.toLowerCase();
+    if (tag === 'source' && !el.matches('picture > source')) problems.push('source outside picture');
+    const srcset = el.getAttribute('srcset');
+    if (srcset !== null && (tag !== 'source' || srcset.split(/[\s,]+/).some((part) => DANGEROUS.test(part)))) {
+      problems.push('srcset ' + srcset.slice(0, 40) + ' on <' + tag + '>');
+    }
     if (FORBIDDEN_ELEMENTS.indexOf(tag) !== -1) problems.push('element <' + tag + '>');
     for (const a of Array.from(el.attributes)) {
       const n = a.name.toLowerCase();

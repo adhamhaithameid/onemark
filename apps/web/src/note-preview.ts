@@ -37,6 +37,18 @@ export function resolveRelative(from: string, link: string): string | null {
   return parts.join('/');
 }
 
+/**
+ * Makes `<picture>` follow the theme of the app, which can differ from the
+ * theme of the system. The images themselves never change.
+ */
+export function applyPictureTheme(root: ParentNode, theme: 'light' | 'dark'): void {
+  for (const source of root.querySelectorAll<HTMLSourceElement>('picture > source[media]')) {
+    source.media = source.media.replace(/\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)/gi, (_, wanted: string) =>
+      wanted.toLowerCase() === theme ? '(min-width: 0px)' : '(max-width: 0px)',
+    );
+  }
+}
+
 /** The part of a URL that can be a path in the library. */
 function libraryPath(url: string): string | null {
   if (url === '' || url.startsWith('#') || url.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(url)) return null;
@@ -108,6 +120,17 @@ export function createNotePreview(pane: HTMLElement, hooks: NotePreviewHooks): N
       const path = link === null ? null : resolveRelative(from, link);
       const url = path === null ? null : await hooks.image(path);
       if (url !== null) image.src = url;
+    }
+    for (const source of root.querySelectorAll<HTMLSourceElement>('picture > source[srcset]')) {
+      const images = await Promise.all(
+        source.srcset.split(/,\s+/).map(async (candidate) => {
+          const [link = '', ...size] = candidate.trim().split(/\s+/);
+          const relative = libraryPath(link);
+          const path = relative === null ? null : resolveRelative(from, relative);
+          return [(path === null ? null : await hooks.image(path)) ?? link, ...size].join(' ');
+        }),
+      );
+      source.srcset = images.join(', ');
     }
   }
 

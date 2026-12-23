@@ -2,7 +2,7 @@
 import { loadNodeEngine } from '@onemark/engine/node';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createNotePreview, resolveRelative, scrollToHeading, toggleTask, type NotePreviewHooks } from '../src/note-preview.js';
+import { applyPictureTheme, createNotePreview, resolveRelative, scrollToHeading, toggleTask, type NotePreviewHooks } from '../src/note-preview.js';
 
 let pane: HTMLElement;
 let hooks: { [K in keyof NotePreviewHooks]: ReturnType<typeof vi.fn> };
@@ -189,5 +189,25 @@ describe('tasks', () => {
     expect(pane.querySelector('li')!.className).toBe('task-list-item');
     expect(pane.querySelector('ul')!.className).toBe('contains-task-list');
     expect(pane.querySelector('input')!.disabled).toBe(false);
+  });
+});
+
+describe('pictures with a light and a dark version', () => {
+  const html =
+    '<picture><source media="(prefers-color-scheme: dark)" srcset="assets/a%20b.png 1x, https://x.dev/d.png 2x">' +
+    '<source media="(prefers-color-scheme:light) and (min-width: 600px)" srcset="l.png"><img src="l.png"></picture>';
+
+  it.each([
+    ['dark', '(min-width: 0px)', '(max-width: 0px) and (min-width: 600px)'],
+    ['light', '(max-width: 0px)', '(min-width: 0px) and (min-width: 600px)'],
+  ] as const)('follows the %s theme of the app', (theme, first, second) => {
+    pane.innerHTML = html;
+    applyPictureTheme(pane, theme);
+    expect([...pane.querySelectorAll('source')].map((source) => source.media)).toEqual([first, second]);
+  });
+
+  it('loads the versions that are files of the library', async () => {
+    await show(html);
+    expect(pane.querySelector('source')!.srcset).toBe('data:image/png;base64,AA 1x, https://x.dev/d.png 2x');
   });
 });

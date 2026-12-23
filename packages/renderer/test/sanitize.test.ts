@@ -36,11 +36,11 @@ const FORBIDDEN_ELEMENTS = [
   // remote fetches that are not images. PRD §5.3 makes remote *images* the sole
   // permitted network use, so any of these surviving is an egress channel the
   // document was never granted.
-  'audio', 'video', 'source', 'track', 'marquee', 'portal',
+  'audio', 'video', 'track', 'marquee', 'portal',
 ];
 
 /** Attributes that leak, navigate, or fetch, independent of their value. */
-const FORBIDDEN_ATTRIBUTES = ['srcdoc', 'ping', 'srcset', 'download', 'target', 'formaction', 'action', 'style'];
+const FORBIDDEN_ATTRIBUTES = ['srcdoc', 'ping', 'download', 'target', 'formaction', 'action', 'style'];
 
 const URL_ATTRIBUTES = ['href', 'src', 'action', 'formaction', 'data', 'xlink:href', 'srcdoc', 'background'];
 
@@ -68,6 +68,11 @@ function violations(html: string): string[] {
   for (const element of all) {
     const tag = element.tagName.toLowerCase();
     if (FORBIDDEN_ELEMENTS.includes(tag)) found.push(`element <${tag}>`);
+    if (tag === 'source' && element.parentElement?.tagName.toLowerCase() !== 'picture') found.push('source outside picture');
+    const srcset = element.getAttribute('srcset');
+    if (srcset !== null && (tag !== 'source' || srcset.split(/[\s,]+/).some((part) => DANGEROUS_SCHEME.test(part)))) {
+      found.push(`srcset on <${tag}>`);
+    }
 
     for (const attr of Array.from(element.attributes)) {
       const name = attr.name.toLowerCase();
@@ -123,6 +128,10 @@ describe('NFR-2 — the XSS corpus is fully blocked', () => {
     expect(violations('<audio src="https://e.example/a.mp3"></audio>')).not.toEqual([]);
     expect(violations('<img src="data:image/svg+xml,x">')).not.toEqual([]);
     expect(violations('<a href="https://x" ping="https://e.example">x</a>')).not.toEqual([]);
+    expect(violations('<div><source srcset="a.png"></div>')).not.toEqual([]);
+    expect(violations('<img src="a.png" srcset="b.png 2x">')).not.toEqual([]);
+    expect(violations('<picture><source srcset="a.png 1x, javascript:x 2x"></picture>')).not.toEqual([]);
+    expect(violations('<picture><source srcset="a.png 1x, b.png 2x"></picture>')).toEqual([]);
     expect(violations('<p>harmless</p>')).toEqual([]);
     expect(violations('<img src="https://ok.example/i.png" alt="a">')).toEqual([]);
   });

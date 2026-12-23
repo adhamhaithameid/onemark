@@ -57,7 +57,7 @@ describe('elements outside the allowlist are removed', () => {
     ['audio', '<audio controls src="https://evil.example/a.mp3"></audio>'],
     ['video', '<video src="https://evil.example/v.mp4"></video>'],
     ['track', '<video><track src="https://evil.example/t.vtt"></video>'],
-    ['source', '<picture><source srcset="https://evil.example/x.png"></picture>'],
+    ['source', '<video><source src="https://evil.example/v.mp4"></video>'],
     // Not dangerous; simply not in the policy.
     ['marquee', '<marquee>hi</marquee>'],
     ['progress', '<progress value="1"></progress>'],
@@ -96,6 +96,42 @@ describe('attributes outside the allowlist are removed', () => {
     ['draggable', '<p draggable="true">x</p>'],
   ])('%s does not survive', async (attr, markdown) => {
     expect(attrsIn(await safe(markdown))).not.toContain(attr);
+  });
+});
+
+describe('picture keeps a light and a dark version (onemark-6gy)', () => {
+  const picture = (source: string): string => `<picture>${source}<img src="https://x.example/light.png" alt="Logo"></picture>`;
+
+  it('keeps the sources of a README logo as they are', async () => {
+    const html = await safe(
+      picture('<source media="(prefers-color-scheme: dark)" srcset="https://x.example/dark.png 1x, dark@2x.png 2x">'),
+    );
+    const source = new JSDOM(html).window.document.querySelector('picture > source');
+    expect(source?.getAttribute('media')).toBe('(prefers-color-scheme: dark)');
+    expect(source?.getAttribute('srcset')).toBe('https://x.example/dark.png 1x, dark@2x.png 2x');
+    expect(html).toContain('light.png');
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    'a.png 1x, javascript:alert(1) 2x',
+    'a.png 1x,\tJaVaScRiPt:alert(1) 2x',
+    'data:image/svg+xml,<svg/onload=alert(1)> 1x',
+    'file:///etc/passwd',
+    'blob:https://x.example/1',
+  ])('drops the whole srcset for "%s"', async (srcset) => {
+    expect(attrsIn(await safe(picture(`<source srcset='${srcset}'>`)))).not.toContain('srcset');
+  });
+
+  it('drops a source outside a picture, and a src on a source', async () => {
+    expect(tagsIn(await safe('<div><source srcset="a.png"></div>'))).not.toContain('source');
+    const html = await safe(picture('<source src="https://evil.example/v.mp4" srcset="a.png">'));
+    expect(html).not.toContain('evil.example');
+  });
+
+  it('never puts a filter on an image', async () => {
+    const html = await safe(picture('<source srcset="a.png">'));
+    expect(attrsIn(html)).not.toContain('style');
   });
 });
 

@@ -87,6 +87,25 @@ test('the theme follows the system and can be forced', async ({ page }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
 
+test('a picture follows the theme of the app and its pixels never change', async ({ page }) => {
+  const [light, dark] = ['https://x.example/light.png', 'https://x.example/dark.png'];
+  await page.route('https://x.example/*', (route) => route.fulfill({ path: 'public/icon-192.png' }));
+  await seed(page, {
+    'Logo.md': `# Logo\n\n<picture><source media="(prefers-color-scheme: dark)" srcset="${dark}"><img alt="Logo" src="${light}"></picture>\n`,
+  });
+  await open(page, 'Logo');
+  const image = page.locator('.markdown-body img[alt="Logo"]');
+  const shown = (): Promise<string> => image.evaluate((node) => (node as HTMLImageElement).currentSrc);
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(shown).toBe(light);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(shown).toBe(dark);
+  for (let node = image; (await node.count()) > 0; node = node.locator('xpath=..')) {
+    await expect(node).toHaveCSS('filter', 'none');
+  }
+});
+
 test('a phone shows one column at a time and never scrolls sideways', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.om-note')).toBeHidden();
