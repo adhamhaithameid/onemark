@@ -79,6 +79,15 @@ function linkTokens(root: HTMLElement): void {
   }
 }
 
+/** The text of a list item without the lists inside it. */
+function taskName(item: HTMLElement | null): string {
+  let name = '';
+  for (const child of item?.childNodes ?? []) {
+    if (!(child instanceof HTMLUListElement || child instanceof HTMLOListElement)) name += child.textContent ?? '';
+  }
+  return name.trim().slice(0, 200);
+}
+
 export interface NotePreview {
   /** Call with each part that the renderer mounts. */
   enhance(root: HTMLElement): void;
@@ -138,9 +147,14 @@ export function createNotePreview(pane: HTMLElement, hooks: NotePreviewHooks): N
         box.disabled = root !== pane;
         box.classList.add('task-list-item-checkbox');
         const item = box.closest('li');
+        // A screen reader must say which task it is, without its sub-tasks.
+        box.setAttribute('aria-label', taskName(item) || 'Task');
         item?.classList.add('task-list-item');
         item?.parentElement?.classList.add('contains-task-list');
       }
+      // GitHub hides the link beside a heading from screen readers, so the
+      // keyboard must skip it too. The contents panel lists all headings.
+      for (const anchor of root.querySelectorAll<HTMLElement>('a.anchor')) anchor.tabIndex = -1;
       void markMissing(root, from);
       void loadImages(root, from);
     },

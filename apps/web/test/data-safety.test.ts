@@ -11,6 +11,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { toggleHeading } from '../src/formatting.js';
 import { createWorkspace, type Workspace } from '../src/workspace.js';
+import { formatOf, toEditor } from '../src/workspace/file-format.js';
 
 let engine: MarkdownEngine;
 let ws: Workspace | undefined;
@@ -149,5 +150,22 @@ describe('a block that the browser cannot sanitise', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('the line ends of a file', () => {
+  it.each([
+    ['a\r\nb\nc\r\n', '\r\n'],
+    ['a\r\nb\n', '\n'],
+    ['a\r\nb\r', '\r\n'],
+    ['no line end', '\n'],
+  ])('%j uses %j', (file, lineEnd) => {
+    expect(formatOf(file)).toEqual({ bom: false, lineEnd });
+    expect(toEditor(file)).not.toContain('\r');
+  });
+
+  it('a byte order mark counts only at the start', () => {
+    expect(formatOf('a\ufeff').bom).toBe(false);
+    expect(toEditor('a\ufeff')).toBe('a\ufeff');
   });
 });

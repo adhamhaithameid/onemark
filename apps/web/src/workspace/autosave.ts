@@ -118,7 +118,8 @@ export function createTabAutosave(options: {
           if (!saver.live) return;
           // A write that landed while newer text waits did not save that text.
           const settled = state === 'saved' && tab.dirty ? 'pending' : state;
-          retry(tab, saver, state === 'failed');
+          // Not on 'saving': the count of failures must live through the next try.
+          if (state !== 'saving') retry(tab, saver, state === 'failed');
           show(tab, enabled ? settled : 'idle');
         },
       }),

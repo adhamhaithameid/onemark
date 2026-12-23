@@ -81,7 +81,7 @@ export function makeEditorHost(params: EditorHostParams): Tab {
       // The Live view (ADR-0027) plugs in here when the view switches to
       // 'live'; empty in every other view so the code stays out of the way.
       liveComp.of([]),
-      EditorView.contentAttributes.of({ spellcheck: params.spellcheckOn ? 'true' : 'false' }),
+      EditorView.contentAttributes.of({ spellcheck: params.spellcheckOn ? 'true' : 'false', 'aria-label': 'Note text' }),
       EditorView.updateListener.of((update) => {
         const tab = holder.tab;
         if (!tab || !update.docChanged) return;

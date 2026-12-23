@@ -59,24 +59,25 @@ export async function seed(page: Page, files: Record<string, string>): Promise<v
 export const open = (page: Page, title: string) => page.locator('.om-row', { hasText: title }).click();
 export const paste = (page: Page, text: string) =>
   page.evaluate((value) => {
-    const data = new DataTransfer();
-    data.setData('text/plain', value);
-    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    // Firefox ignores `clipboardData` in the event's options.
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.assign(event, { clipboardData: { getData: () => value } });
+    document.body.dispatchEvent(event);
   }, text);
 export const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 /** Opens the app with an empty library and waits for the welcome note. */
 export async function start(page: Page): Promise<void> {
-  await page.goto('/');
-  // WebKit shares file storage between profiles: remove what a test left.
-  const left = await page.evaluate(async () => {
+  // WebKit shares file storage between profiles: remove what a test left. A
+  // page of the same origin without the app, so nothing writes meanwhile.
+  await page.goto('/icon-192.png');
+  await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
     const names: string[] = [];
     for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name);
-    await Promise.all(names.filter((n) => n !== 'Welcome.md').map((n) => root.removeEntry(n, { recursive: true })));
-    return names.length;
+    for (const name of names) await root.removeEntry(name, { recursive: true });
   });
-  if (left > 1) await page.reload();
+  await page.goto('/');
   await expect(page.locator('.om-row').first()).toBeVisible();
 }
 

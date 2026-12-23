@@ -141,3 +141,87 @@ describe('createAppDataJournal', () => {
     await expect(journal.load()).rejects.toThrow();
   });
 });
+
+describe('the command of each file operation', () => {
+  const a = `${ROOT}/a.md`;
+  const b = `${ROOT}/x/b.md`;
+  type Adapter = ReturnType<typeof buildFolderTreeAdapter>;
+  const path = { root: ROOT, relPath: 'a.md' };
+  const pair = { root: ROOT, from: 'a.md', to: 'x/b.md' };
+  it.each<[string, (adapter: Adapter) => Promise<unknown>, string, object]>([
+    ['exists', (t) => t.exists(a), 'library_exists', path],
+    ['read', (t) => t.readTextFile(a), 'library_read', path],
+    ['remove', (t) => t.remove(a), 'library_remove', path],
+    ['trash', (t) => t.trash(a), 'library_trash', path],
+    ['create folder', (t) => t.createDir(a), 'library_make_dir', path],
+    ['rename', (t) => t.renamePath(a, b), 'library_rename', pair],
+    ['copy file', (t) => t.copyFile(a, b), 'library_copy_file', pair],
+    ['copy folder', (t) => t.copyDir(a, b), 'library_copy_dir', pair],
+    ['verify', (t) => t.verifyInRootPath(ROOT, 'a.md'), 'library_verify', path],
+  ])('%s', async (_, run, command, args) => {
+    const { bridge, calls } = fakeBridge({ [command]: 'answer' });
+    const adapter = buildFolderTreeAdapter(bridge);
+    adapter.useRoot(ROOT);
+    expect(await run(adapter)).toBe('answer');
+    expect(calls).toEqual([[command, args]]);
+  });
+
+  it('lists a folder and the tree, with kinds and times', async () => {
+    const { bridge, calls } = fakeBridge({
+      library_list_dir: [{ name: 'd', kind: 'dir', extra: 1 }],
+      library_list_tree: [{ name: 'a.md', path: 'd/a.md', kind: 'file', size: 3, modified_at_ms: 9 }],
+    });
+    const adapter = buildFolderTreeAdapter(bridge);
+    adapter.useRoot(ROOT);
+    expect(await adapter.readDirEntries(ROOT)).toEqual([{ name: 'd', kind: 'dir' }]);
+    expect(calls[0]).toEqual(['library_list_dir', { root: ROOT, relPath: '' }]);
+    expect(await adapter.listTreeNative(ROOT)).toEqual([{ name: 'a.md', path: 'd/a.md', kind: 'file', size: 3, modifiedAtMs: 9 }]);
+    expect(calls[1]).toEqual(['library_list_tree', { root: ROOT }]);
+    await expect(adapter.listTreeNative('/other')).rejects.toThrow('not the open folder: /other');
+  });
+
+  it('keeps every folder of a deep path', async () => {
+    const { bridge, calls } = fakeBridge();
+    const adapter = buildFolderTreeAdapter(bridge);
+    adapter.useRoot('/');
+    await adapter.readTextFile('/a/b/c.md');
+    expect(calls[0]![1]).toMatchObject({ relPath: 'a/b/c.md' });
+  });
+});
+
+describe('the watcher', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('watches below the folder, and sees the parent folder of a note vanish', async () => {
+    const { bridge, emit } = fakeBridge();
+    const watch = vi.spyOn(bridge, 'watchImmediate');
+    const adapter = buildFolderTreeAdapter(bridge);
+    adapter.useRoot(ROOT);
+    const seen = vi.fn();
+    await adapter.watchFile(`${ROOT}/docs/a.md`, seen);
+    expect(watch).toHaveBeenCalledWith(ROOT, expect.any(Function), { recursive: true });
+    emit({ type: { remove: { kind: 'folder' } }, paths: [`${ROOT}/docs`] });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(seen).toHaveBeenCalledTimes(1);
+    emit({ type: 'any' }); // no paths
+    emit({ type: null, paths: ['/elsewhere/a.md'] });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops a watcher that starts after the folder changed', async () => {
+    const stop = vi.fn();
+    let started = (_: () => void): void => {};
+    const adapter = buildFolderTreeAdapter({
+      invoke: async () => undefined as never,
+      watchImmediate: () => new Promise((resolve) => (started = resolve)),
+    });
+    adapter.useRoot(ROOT);
+    const watching = adapter.watchFolder(() => {});
+    adapter.useRoot('/other');
+    started(stop);
+    await watching;
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+});

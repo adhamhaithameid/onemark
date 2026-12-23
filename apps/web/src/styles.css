@@ -1017,6 +1017,12 @@
   box-shadow: inset 0 0 0 1px var(--om-danger-border);
 }
 
+/* On a raised surface the muted text is under 4.5:1 in the dark. */
+.om-dialog .om-segmented button,
+.om-palette-detail {
+  color: color-mix(in srgb, var(--om-text) 82%, transparent) !important;
+}
+
 .om-settings {
   width: min(520px, calc(100vw - 32px));
 }
