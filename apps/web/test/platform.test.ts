@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+/** The two hosts: what the app gets from Tauri, and from a browser without storage. */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { browserHost, shellHost } from '../src/platform.js';
+
+vi.mock('@tauri-apps/plugin-fs', () => ({ watchImmediate: vi.fn(async () => () => {}) }));
+
+type Answers = Record<string, (args: Record<string, unknown>) => unknown>;
+
+function tauri(answers: Answers) {
+  const calls: Array<[string, Record<string, unknown>]> = [];
+  const invoke = vi.fn(async (command: string, args: Record<string, unknown> = {}) => {
+    calls.push([command, args]);
+    return answers[command]?.(args) ?? null;
+  });
+  (window as unknown as Record<string, unknown>)['__TAURI_INTERNALS__'] = { invoke };
+  return calls;
+}
+const launch = (over: object) => ({ root: null, file: null, canPickFolder: true, recentFolders: [], ...over });
+const ask = async (): Promise<string> => '[]';
+
+afterEach(() => {
+  delete (window as unknown as Record<string, unknown>)['__TAURI_INTERNALS__'];
+});
+
+describe('the Tauri host', () => {
+  it('opens the folder that Rust remembers, and names the library after it', async () => {
+    const calls = tauri({ library_launch: () => launch({ root: '/Users/me/notes', recentFolders: ['/Users/me/notes'] }) });
+    const host = await shellHost(ask);
+    expect(host.library).toMatchObject({ id: '/Users/me/notes', name: 'notes' });
+    expect(host.library.watch).toBeDefined();
+    await host.library.index.refresh();
+    expect(calls).toContainEqual(['library_index_folder', { root: '/Users/me/notes' }]);
+    expect(host.menu(() => {}, () => {}).map((item) => item.label)).toEqual(['Open folder…', 'me/notes']);
+  });
+
+  it('asks for a folder when there is none, and warns that notes are not kept', async () => {
+    tauri({ library_launch: () => launch({}), library_pick: () => '/picked' });
+    const host = await shellHost(ask);
+    expect(host.library.notice).toContain('Open a folder');
+    const used = vi.fn();
+    host.menu(used, () => {})[0]!.run();
+    await vi.waitFor(() => expect(used).toHaveBeenCalledWith(expect.objectContaining({ id: '/picked' })));
+  });
+
+  it('shows one file with its own journal', async () => {
+    const calls = tauri({ library_launch: () => launch({ root: '/downloads', file: 'read.md' }) });
+    const host = await shellHost(ask);
+    expect(host.library.singleFile).toBe('read.md');
+    expect(calls).toContainEqual(['appdata_read', { name: 'drafts-file.json' }]);
+    expect(calls).not.toContainEqual(['appdata_read', { name: 'drafts.json' }]);
+  });
+
+  it('on a phone: writes the welcome note, offers no folders and does not watch', async () => {
+    const calls = tauri({
+      library_launch: () => launch({ root: '/docs', canPickFolder: false }),
+      library_list_tree: () => [],
+      library_list_dir: () => [],
+      library_exists: () => false,
+      library_stat: () => [1, 1],
+    });
+    const host = await shellHost(ask);
+    expect(host.library.name).toBe('My notes');
+    expect(host.library.watch).toBeUndefined();
+    expect(host.menu(() => {}, () => {})).toEqual([]);
+    expect(calls.find(([name]) => name === 'library_write')?.[1]).toMatchObject({ relPath: 'Welcome.md' });
+  });
+
+  it('starts also when the draft journal is broken', async () => {
+    tauri({
+      library_launch: () => launch({ root: '/notes' }),
+      appdata_read: ({ name }) => (name === 'drafts.json' ? '{ broken' : null),
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect((await shellHost(ask)).library.id).toBe('/notes');
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('reads images as data and answers null for a missing one', async () => {
+    tauri({
+      library_launch: () => launch({ root: '/notes' }),
+      library_read_image: ({ relPath }) => {
+        if (relPath !== 'a.png') throw new Error('missing');
+        return 'data:image/png;base64,AA';
+      },
+    });
+    const { library } = await shellHost(ask);
+    expect(await library.image('a.png')).toBe('data:image/png;base64,AA');
+    expect(await library.image('b.png')).toBeNull();
+  });
+});
+
+describe('the browser host without storage', () => {
+  it('keeps the app usable and says that notes are lost', async () => {
+    const host = await browserHost(ask); // jsdom has no file storage
+    expect(host.library.notice).toContain('lost when you close');
+    await host.library.tree.createFile('a.md', 'x');
+    expect(await host.library.image('a.png')).toBeNull();
+    await expect(host.library.saveImage('a.png', new Uint8Array())).rejects.toThrow('browser storage');
+  });
+});

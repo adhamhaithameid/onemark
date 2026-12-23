@@ -203,3 +203,29 @@ fn axios_paragraph_parses_to_githubs_link_sequence() {
         "both links resolve in document order, as on GitHub"
     );
 }
+
+/// `to_json` replaces serde's recursion and must not change one byte: every
+/// platform compares these bytes (NFR-6).
+#[test]
+fn json_is_the_same_as_the_one_of_serde() {
+    let mut sources = vec![
+        String::new(),
+        "# \"Quotes\" \\ \u{1} é 😀\n\n| a | b |\n|:-|-:|\n| 1 | |\n".to_string(),
+        "---\ntitle: x\n---\n\n> [!NOTE]\n> $x$\n\n- [x] a\n  1. b\n\n[^1]\n\n[^1]: note\n"
+            .to_string(),
+        format!("{} deep", ">".repeat(5_000)),
+    ];
+    let corpus = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fidelity/corpus");
+    for entry in std::fs::read_dir(corpus).expect("the corpus is in the repository") {
+        let path = entry.expect("readable entry").path();
+        if path.extension().is_some_and(|e| e == "md") {
+            sources.extend(std::fs::read_to_string(path));
+        }
+    }
+    assert!(sources.len() > 50, "the corpus was read");
+    for source in sources {
+        let tree = onemark_engine::parse(&source, &onemark_engine::ParseOptions::gfm());
+        let expected = serde_json::to_string(&tree).expect("serialisable");
+        assert!(onemark_engine::to_json(&tree) == expected, "{:.60}", source);
+    }
+}

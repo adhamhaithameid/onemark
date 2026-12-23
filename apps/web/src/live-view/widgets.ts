@@ -4,7 +4,7 @@
  * by a real checkbox (the widget class lives in extensions.ts), and clicking
  * it rewrites exactly the ` `/`x` character through `toggleTaskMarkerAt`
  * (a one-character transaction, undo-safe). Quote bars are plain line
- * decorations (liveView.ts); bullets and tables stay raw. The document text
+ * decorations (liveView.ts). The document text
  * stays byte-exact in every case.
  */
 

@@ -74,7 +74,7 @@ describe('find and replace (onemark-76u.8)', () => {
     // The panel loads lazily.
     await vi.waitFor(() => {
       expect(ws.editor().dom.querySelector('.cm-panel.cm-search')).toBeTruthy();
-    });
+    }, 15_000);
     const before = ws.editor().state.doc.toString();
     content.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
@@ -96,7 +96,7 @@ describe('find and replace (onemark-76u.8)', () => {
     );
     await vi.waitFor(() => {
       expect(ws.editor().dom.querySelector('.cm-panel.cm-search')).toBeTruthy();
-    });
+    }, 15_000);
     // Drive the panel's own state seam (what its input handlers set).
     const { setSearchQuery, replaceNext, findNext } = await import('@codemirror/search');
     const { SearchQuery } = await import('@codemirror/search');

@@ -21,18 +21,14 @@
  * - `img-src 'self' data: https:` — remote images remain allowed pending the
  *   author's Q-C decision (threat model §12); the renderer-level control is
  *   `remoteImages: 'block'` (onemark-5bw.7).
- * - `connect-src 'self'` keeps every fetch same-origin.
+ * - `connect-src 'self' ipc: http://ipc.localhost` keeps every fetch
+ *   same-origin, plus the bridge to the app's own Rust commands. Without it
+ *   Tauri's fast channel is blocked and each call takes a slower path.
  *
  * Dev server: injected on build only (see vite.config.ts `apply: 'build'`);
  * Vite HMR talks over `ws://`, which `connect-src 'self'` would block.
- *
- * Caveat for shell builds on Windows and Linux: on WebView2 and WebKitGTK,
- * Tauri IPC fetches `http://ipc.localhost`. Tauri augments its own header CSP
- * but not this static meta tag, so `connect-src 'self'` can block IPC there.
- * macOS and iOS are not affected. Gate this injection off for shell builds,
- * or add `http://ipc.localhost` to `connect-src`, when those builds start.
  */
 export const CSP_META =
   "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; " +
-  "img-src 'self' data: https:; media-src 'none'; connect-src 'self'; " +
-  "script-src 'self' 'wasm-unsafe-eval'";
+  "img-src 'self' data: https:; media-src 'none'; connect-src 'self' ipc: http://ipc.localhost; " +
+  "script-src 'self' 'wasm-unsafe-eval'; manifest-src 'self'";

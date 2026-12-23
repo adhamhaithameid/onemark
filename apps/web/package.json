@@ -12,9 +12,10 @@
     "test": "vitest run --exclude '**/node_modules/**' --exclude 'e2e/**'",
     "test:coverage": "vitest run --coverage --exclude '**/node_modules/**' --exclude 'e2e/**'",
     "test:e2e": "playwright test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p service-worker"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "6.20.3",
     "@codemirror/commands": "^6.8.0",
     "@codemirror/lang-markdown": "^6.3.2",
     "@codemirror/language": "^6.11.0",
@@ -33,6 +34,7 @@
     "turndown": "7.2.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.62.1",
     "@types/jsdom": "^30.0.0",
     "@types/turndown": "^5.0.6",

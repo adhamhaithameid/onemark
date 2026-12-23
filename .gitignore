@@ -68,3 +68,8 @@ apps/marketing/app/tokens.css
 # The kill -9 harness generates the WKAppBoundDomains bundle wrapper
 scripts/harness/OneMark.app/
 scripts/harness/vite.log
+
+# Mutation tests
+.stryker-tmp/
+mutants.out*/
+reports/mutation/

@@ -1,12 +1,11 @@
 /**
  * FolderStorage v2 (onemark-g61.4): the recursive folder tree over a real
- * OS folder, superseding the flat single-folder v1 provider
- * (`tauri-folder-storage.ts`, which stays until the shell switches).
+ * OS folder.
  *
  * Architecture is the v1 discipline: every OS touch goes through an injected
  * adapter, so the whole provider is unit-testable headlessly and the web
- * build never imports Tauri. The shell implements the adapter with the fs
- * plugin plus four Rust commands (see `src-tauri/src/folder_tree.rs`):
+ * build never imports Tauri. The adapter calls the guarded Rust commands of
+ * `src-tauri/src/library.rs`, which run the functions of `folder_tree.rs`:
  *
  * - `verify_tree_path` — the TM-005/TM-006 canonicalise-and-verify backstop
  *   for multi-segment paths. Every write-family operation calls it through
@@ -61,21 +60,12 @@ export interface NativeTreeRow {
 }
 
 export interface FolderTreeAdapter {
-  // --- v1 surface (see FolderAdapter in tauri-folder-storage.ts) ---
-  pickFolder(): Promise<string | null>;
-  readDir(path: string): Promise<string[]>;
   exists(path: string): Promise<boolean>;
   stat(path: string): Promise<{ size: number; modifiedAt: number }>;
   readTextFile(path: string): Promise<string>;
   writeTextFile(path: string, contents: string): Promise<void>;
   remove(path: string): Promise<void>;
-  kvGet(key: string): Promise<string | null>;
-  kvSet(key: string, value: string): Promise<void>;
   watchFile?(path: string, onChange: () => void): Promise<() => void>;
-  /** v1 single-segment backstop (kept for the v1 provider). */
-  verifyInRoot?(root: string, name: string): Promise<string>;
-
-  // --- v2 tree surface ---
   /** Child entries with kinds; throws when `path` is missing or a file. */
   readDirEntries(path: string): Promise<DirEntry[]>;
   /**
@@ -94,6 +84,13 @@ export interface FolderTreeAdapter {
   /** OS trash (Rust `trash_path`, verified). */
   trash(path: string): Promise<void>;
   /**
+   * Shows the folder picker. The adapter owns the root, and Rust remembers
+   * it for the next start.
+   */
+  openFolder(): Promise<boolean>;
+  /** The currently open folder, or null. */
+  currentRoot(): string | null;
+  /**
    * POSIX replace rename for the atomic seam (onemark-76u.5.1, ADR-0035):
    * renames `from` over `to` through the verified Rust command, replacing
    * an existing target, never touching the OS trash. Optional — fakes
@@ -109,8 +106,7 @@ export interface FolderTreeAdapter {
   verifyInRootPath?(root: string, relPath: string): Promise<string>;
 }
 
-const ROOT_KEY = 'onemark.folder.root';
-const MD_RE = /\.md$/i;
+const MD_RE = /\.(md|markdown)$/i;
 
 export interface TauriFolderTreeOptions {
   /** `true` (default): file listings show markdown files only. */
@@ -120,7 +116,6 @@ export interface TauriFolderTreeOptions {
 export class TauriFolderTree implements TreeStorageProvider {
   readonly id = 'folder' as const;
 
-  private root: string | null = null;
   private readonly markdownOnly: boolean;
 
   constructor(
@@ -139,29 +134,13 @@ export class TauriFolderTree implements TreeStorageProvider {
     };
   }
 
-  /** Restores the remembered folder, if any. Call once at boot. */
-  async restore(): Promise<boolean> {
-    const remembered = await this.adapter.kvGet(ROOT_KEY);
-    if (!remembered) return false;
-    if (!(await this.adapter.exists(remembered))) {
-      await this.adapter.kvSet(ROOT_KEY, '');
-      return false;
-    }
-    this.root = remembered;
-    return true;
-  }
-
   /** Opens the OS folder picker; remembers the choice across launches. */
-  async openFolder(): Promise<boolean> {
-    const picked = await this.adapter.pickFolder();
-    if (!picked) return false;
-    this.root = picked;
-    await this.adapter.kvSet(ROOT_KEY, picked);
-    return true;
+  openFolder(): Promise<boolean> {
+    return this.adapter.openFolder();
   }
 
   currentRoot(): string | null {
-    return this.root;
+    return this.adapter.currentRoot();
   }
 
   async watch(ref: DocumentRef, onChange: () => void): Promise<() => void> {
@@ -172,18 +151,13 @@ export class TauriFolderTree implements TreeStorageProvider {
   // --- v1 recent-files surface (derived view over the recursive tree) ---
 
   async list(): Promise<DocumentRef[]> {
-    const entries = await this.listTree();
-    return (await Promise.all(
-      entries
-        .filter((e) => e.kind === 'file')
-        .map(async (e) => {
-          const stat = await this.adapter.stat(this.abs(e.path));
-          // Refs carry the RELATIVE tree path (contract parity with the
-          // memory and OPFS providers); absolute conversion happens at the
-          // adapter boundary in read/put/remove/watch.
-          return { id: e.path, name: e.name, path: e.path, size: stat.size, modifiedAt: stat.modifiedAt };
-        }),
-    )).sort((a, b) => b.modifiedAt - a.modifiedAt);
+    // Refs carry the RELATIVE tree path (contract parity with the memory and
+    // OPFS providers). The walk already has size and time: one call per file
+    // would be 10,000 calls in a big folder.
+    return (await this.listTree())
+      .filter((e) => e.kind === 'file')
+      .map(({ name, path, size, modifiedAt }) => ({ id: path, name, path, size, modifiedAt }))
+      .sort((a, b) => b.modifiedAt - a.modifiedAt);
   }
 
   async read(ref: DocumentRef): Promise<string> {
@@ -285,7 +259,8 @@ export class TauriFolderTree implements TreeStorageProvider {
     return await this.entryAfter(source.kind, targetSegments);
   }
 
-  async movePath(from: string, toDir: string): Promise<TreeEntry> {    const source = parseTreePath(from);
+  async movePath(from: string, toDir: string): Promise<TreeEntry> {
+    const source = parseTreePath(from);
     const destination = parseTreePath(toDir, 'to dir');
     if (source.segments.length === 0) throw new Error('movePath: the root is not an entry');
     if (isSelfOrDescendant(destination.normalized, source.normalized)) {
@@ -355,8 +330,9 @@ export class TauriFolderTree implements TreeStorageProvider {
   // --- internals ---
 
   private requireRoot(): string {
-    if (!this.root) throw new Error('no folder open — call openFolder() first');
-    return this.root;
+    const root = this.adapter.currentRoot();
+    if (!root) throw new Error('no folder open — call openFolder() first');
+    return root;
   }
 
   /** Absolute OS path for a relative tree path (the adapter's join rule). */

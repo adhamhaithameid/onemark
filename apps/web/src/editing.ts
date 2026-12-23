@@ -80,6 +80,15 @@ export function editingExtensions(assets?: AssetSink): Extension[] {
           );
           return true;
         }
+        // GitHub's rule: a URL pasted over selected text becomes its link.
+        const { from, to } = view.state.selection.main;
+        const url = data.getData('text/plain').trim();
+        if (from !== to && /^https?:\/\/\S+$/.test(url)) {
+          event.preventDefault();
+          const insert = `[${view.state.sliceDoc(from, to)}](${url})`;
+          view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length } });
+          return true;
+        }
         const html = data.getData('text/html');
         if (html) {
           event.preventDefault();

@@ -60,7 +60,6 @@ impl Clone for TreeKind {
 /// write-through) both resolve correctly. Returns the canonical target.
 ///
 /// Read-only: it never touches the file system beyond metadata resolution.
-#[tauri::command]
 pub fn verify_tree_path(root: &str, rel_path: &str) -> Result<String, String> {
     let segments: Vec<&str> = rel_path.split('/').collect();
     if segments.iter().any(|s| s.is_empty()) {
@@ -93,10 +92,24 @@ pub fn verify_tree_path(root: &str, rel_path: &str) -> Result<String, String> {
 /// Verified delete to the OS trash. The verification runs first, so a path
 /// that resolves outside the root (through traversal or a symlink) is
 /// refused before the trash call.
-#[tauri::command]
 pub fn trash_path(root: &str, rel_path: &str) -> Result<(), String> {
     let canonical = verify_tree_path(root, rel_path)?;
-    trash::delete(&canonical).map_err(|e| format!("cannot move to trash: {e}"))
+    #[cfg(desktop)]
+    return trash::delete(&canonical).map_err(|e| format!("cannot move to trash: {e}"));
+    // iOS and Android have no trash for app files. The library keeps its
+    // own hidden one, so a delete is never final by accident.
+    #[cfg(mobile)]
+    {
+        let bin = Path::new(root).join(".trash");
+        std::fs::create_dir_all(&bin).map_err(|e| format!("cannot open the trash: {e}"))?;
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let name = rel_path.rsplit('/').next().unwrap_or(rel_path);
+        std::fs::rename(&canonical, bin.join(format!("{stamp}-{name}")))
+            .map_err(|e| format!("cannot move to trash: {e}"))
+    }
 }
 
 /// Verified POSIX replace for the atomic save path (onemark-76u.5.1,
@@ -105,7 +118,6 @@ pub fn trash_path(root: &str, rel_path: &str) -> Result<(), String> {
 /// trash. POSIX rename(2) replaces files; a refused path never touches the
 /// file system, and a crash before the rename leaves the temp for the
 /// journal replay.
-#[tauri::command]
 pub fn rename_path_replace(root: &str, from: &str, to: &str) -> Result<(), String> {
     let from = verify_tree_path(root, from)?;
     let to = verify_tree_path(root, to)?;
@@ -125,16 +137,8 @@ pub struct HarnessConfig {
     pub phase: Option<String>,
 }
 
-#[tauri::command]
-pub fn e2e_harness_config() -> Option<HarnessConfig> {
+pub(crate) fn harness_config_from_env() -> Option<HarnessConfig> {
     let read = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
-    let has = |name: &str| read(name).is_some();
-    eprintln!(
-        "e2e_harness_config invoked: folder={} mode={} file={}",
-        has("ONEMARK_E2E_FOLDER"),
-        has("ONEMARK_E2E_MODE"),
-        has("ONEMARK_E2E_OPEN_FILE")
-    );
     let config = HarnessConfig {
         folder: read("ONEMARK_E2E_FOLDER"),
         mode: read("ONEMARK_E2E_MODE"),
@@ -151,12 +155,190 @@ pub fn e2e_harness_config() -> Option<HarnessConfig> {
     Some(config)
 }
 
+#[tauri::command]
+pub fn e2e_harness_config() -> Option<HarnessConfig> {
+    harness_config_from_env()
+}
+
+/// Verified read of a text file. The same gate as every other tree
+/// command: the path verifies (traversal and symlink escape refused)
+/// before the disk is touched (onemark-76u.5.3: the fs plugin's read path
+/// hung flakily in the second app instance, so the adapter's file
+/// operations run through these verified commands instead).
+pub fn read_text_file(root: &str, rel_path: &str) -> Result<String, String> {
+    let canonical = verify_tree_path(root, rel_path)?;
+    std::fs::read_to_string(&canonical).map_err(|e| format!("cannot read {rel_path:?}: {e}"))
+}
+
+/// Verified write of a text file (create or truncate in place).
+pub fn write_text_file(root: &str, rel_path: &str, contents: &str) -> Result<(), String> {
+    let canonical = verify_tree_path(root, rel_path)?;
+    std::fs::write(&canonical, contents).map_err(|e| format!("cannot write {rel_path:?}: {e}"))
+}
+
+const IMAGE_TYPES: &[(&str, &str)] = &[
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("gif", "image/gif"),
+    ("webp", "image/webp"),
+    ("avif", "image/avif"),
+    ("svg", "image/svg+xml"),
+];
+const MAX_IMAGE_BYTES: u64 = 25 * 1024 * 1024;
+
+fn image_type(rel_path: &str) -> Result<&'static str, String> {
+    let extension = rel_path
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    IMAGE_TYPES
+        .iter()
+        .find(|(ext, _)| *ext == extension)
+        .map(|(_, mime)| *mime)
+        .ok_or_else(|| format!("not an image: {rel_path:?}"))
+}
+
+/// Reads an image of the library as a `data:` URL for the preview.
+pub fn read_image(root: &str, rel_path: &str) -> Result<String, String> {
+    use base64::Engine;
+    let mime = image_type(rel_path)?;
+    let path = verify_tree_path(root, rel_path)?;
+    let size = std::fs::metadata(&path)
+        .map_err(|e| format!("cannot read {rel_path:?}: {e}"))?
+        .len();
+    if size > MAX_IMAGE_BYTES {
+        return Err(format!("the image is too big: {rel_path:?}"));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("cannot read {rel_path:?}: {e}"))?;
+    let body = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(format!("data:{mime};base64,{body}"))
+}
+
+/// Writes a pasted image, creating its folder. Never replaces a file.
+pub fn write_image(root: &str, rel_path: &str, bytes: &[u8]) -> Result<(), String> {
+    image_type(rel_path)?;
+    let path = PathBuf::from(verify_tree_path(root, rel_path)?);
+    if path.symlink_metadata().is_ok() {
+        return Err(format!("an entry already exists at {rel_path:?}"));
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("cannot create the folder: {e}"))?;
+    }
+    std::fs::write(&path, bytes).map_err(|e| format!("cannot write {rel_path:?}: {e}"))
+}
+
+/// Verified existence check. The parent of a missing leaf canonicalises,
+/// exactly like `verify_tree_path` promises.
+pub fn path_exists(root: &str, rel_path: &str) -> Result<bool, String> {
+    let canonical = verify_tree_path(root, rel_path)?;
+    Ok(std::path::Path::new(&canonical).exists())
+}
+
+/// Verified metadata: (size, modified-at ms) for a file; zero for a folder.
+pub fn stat_path(root: &str, rel_path: &str) -> Result<(u64, u64), String> {
+    let canonical = verify_tree_path(root, rel_path)?;
+    let meta =
+        std::fs::metadata(&canonical).map_err(|e| format!("cannot stat {rel_path:?}: {e}"))?;
+    let size = meta.len();
+    let modified_at_ms = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0);
+    Ok((size, modified_at_ms))
+}
+
+/// Verified mkdir -p of a folder inside the root.
+pub fn make_dir(root: &str, rel_path: &str) -> Result<(), String> {
+    let canonical = verify_tree_path(root, rel_path)?;
+    std::fs::create_dir_all(&canonical).map_err(|e| format!("cannot create {rel_path:?}: {e}"))
+}
+
+/// Verified plain rename (POSIX semantics, refuses an existing target —
+/// unlike `rename_path_replace`, which is the atomic save's replace).
+pub fn rename_path(root: &str, from: &str, to: &str) -> Result<(), String> {
+    let from = verify_tree_path(root, from)?;
+    let to = verify_tree_path(root, to)?;
+    if std::path::Path::new(&to).exists() {
+        return Err(format!("an entry already exists at {to:?}"));
+    }
+    std::fs::rename(&from, &to).map_err(|e| format!("cannot rename over the target: {e}"))
+}
+
+/// Verified copy of one file.
+pub fn copy_file(root: &str, from: &str, to: &str) -> Result<(), String> {
+    let from = verify_tree_path(root, from)?;
+    let to = verify_tree_path(root, to)?;
+    if Path::new(&to).symlink_metadata().is_ok() {
+        return Err(format!("an entry already exists at {to:?}"));
+    }
+    std::fs::copy(&from, &to).map_err(|e| format!("cannot copy to {to:?}: {e}"))?;
+    Ok(())
+}
+
+/// Verified delete (permanent; the trash command is `trash_path`).
+pub fn remove_path(root: &str, rel_path: &str) -> Result<(), String> {
+    let canonical = verify_tree_path(root, rel_path)?;
+    let meta = std::fs::symlink_metadata(&canonical)
+        .map_err(|e| format!("cannot stat {rel_path:?}: {e}"))?;
+    if meta.is_dir() {
+        std::fs::remove_dir_all(&canonical).map_err(|e| format!("cannot remove {rel_path:?}: {e}"))
+    } else {
+        std::fs::remove_file(&canonical).map_err(|e| format!("cannot remove {rel_path:?}: {e}"))
+    }
+}
+
+/// One directory's entries with their kinds (the walk fallback the
+/// provider uses when the native walk is unavailable).
+#[derive(Debug, serde::Serialize)]
+pub struct DirEntryDto {
+    pub name: String,
+    pub kind: TreeKind,
+}
+
+pub fn list_dir(root: &str, rel_path: &str) -> Result<Vec<DirEntryDto>, String> {
+    // The empty path is the root itself; as a segment it would be refused.
+    let canonical = if rel_path.is_empty() {
+        root.to_string()
+    } else {
+        verify_tree_path(root, rel_path)?
+    };
+    let mut entries = Vec::new();
+    for entry in
+        std::fs::read_dir(&canonical).map_err(|e| format!("cannot read {rel_path:?}: {e}"))?
+    {
+        let entry = entry.map_err(|e| format!("cannot read {rel_path:?}: {e}"))?;
+        let meta = entry
+            .metadata()
+            .map_err(|e| format!("cannot stat {:?}: {e}", entry.file_name()))?;
+        if meta.file_type().is_symlink() {
+            entries.push(DirEntryDto {
+                name: entry.file_name().to_string_lossy().to_string(),
+                kind: TreeKind::Symlink,
+            });
+        } else if meta.is_dir() {
+            entries.push(DirEntryDto {
+                name: entry.file_name().to_string_lossy().to_string(),
+                kind: TreeKind::Dir,
+            });
+        } else {
+            entries.push(DirEntryDto {
+                name: entry.file_name().to_string_lossy().to_string(),
+                kind: TreeKind::File,
+            });
+        }
+    }
+    Ok(entries)
+}
+
 /// One recursive walk of `root`, reporting every entry with its kind.
 /// Symlinks are reported as `symlink` and never followed — no loop can hang
 /// the walk, and a linked directory cannot widen it. Empty folders appear.
 /// Ordering is the OS readdir order; the provider sorts (code-unit order,
 /// folders before files, per directory).
-#[tauri::command]
 pub fn list_tree(root: &str) -> Result<Vec<TreeEntryDto>, String> {
     let root_canon = std::fs::canonicalize(root).map_err(|e| format!("cannot open folder: {e}"))?;
     let mut entries = Vec::new();
@@ -169,6 +351,11 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<TreeEntryDto>) -> std::io::Resul
         let entry = entry?;
         let meta = entry.metadata()?; // symlink_metadata: does not follow the leaf link
         let name = entry.file_name().to_string_lossy().into_owned();
+        // `.git`, `.obsidian`, `.trash` and package folders are not notes,
+        // and one of them can hold more files than the whole library.
+        if name.starts_with('.') || name == "node_modules" {
+            continue;
+        }
         let path = if prefix.is_empty() {
             name.clone()
         } else {
@@ -217,7 +404,6 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<TreeEntryDto>) -> std::io::Resul
 /// so it must not trust an absolute path (TM-010 defence in depth).
 /// Refuses to write onto an existing target — the provider picked a free
 /// name first; a second occupant means a race and we fail closed.
-#[tauri::command]
 pub fn copy_dir(root: &str, from: &str, to: &str) -> Result<(), String> {
     let from_canon = verify_tree_path(root, from)?;
     let to_canon = verify_tree_path(root, to)?;
@@ -529,20 +715,23 @@ mod tests {
 
 #[cfg(test)]
 mod harness_config_tests {
-    use super::e2e_harness_config;
+    use super::harness_config_from_env;
 
     #[test]
     fn reports_the_harness_variables_and_stays_absent_without_them() {
         std::env::remove_var("ONEMARK_E2E_FOLDER");
         std::env::remove_var("ONEMARK_E2E_MODE");
         std::env::remove_var("ONEMARK_E2E_OPEN_FILE");
-        assert!(e2e_harness_config().is_none(), "no variables, no config");
+        assert!(
+            harness_config_from_env().is_none(),
+            "no variables, no config"
+        );
 
         std::env::set_var("ONEMARK_E2E_FOLDER", "/tmp/harness-ws");
         std::env::set_var("ONEMARK_E2E_MODE", "notes");
         std::env::set_var("ONEMARK_E2E_OPEN_FILE", "note.md");
         std::env::set_var("ONEMARK_E2E_PHASE", "ready");
-        let config = e2e_harness_config().expect("config");
+        let config = harness_config_from_env().expect("config");
         assert_eq!(config.folder.as_deref(), Some("/tmp/harness-ws"));
         assert_eq!(config.mode.as_deref(), Some("notes"));
         assert_eq!(config.file.as_deref(), Some("note.md"));
@@ -555,9 +744,80 @@ mod harness_config_tests {
         std::env::remove_var("ONEMARK_E2E_PHASE");
         std::env::set_var("ONEMARK_E2E_FOLDER", "");
         assert!(
-            e2e_harness_config().is_none(),
+            harness_config_from_env().is_none(),
             "an empty variable is absent"
         );
         std::env::remove_var("ONEMARK_E2E_FOLDER");
+    }
+}
+
+#[cfg(test)]
+mod file_commands_tests {
+    use super::{
+        copy_file, make_dir, path_exists, read_text_file, remove_path, rename_path, stat_path,
+        write_text_file,
+    };
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let base =
+            std::env::temp_dir().join(format!("onemark-file-cmd-{label}-{}", std::process::id()));
+        fs::create_dir_all(&base).expect("mkdir");
+        base
+    }
+
+    fn str(path: &Path) -> &str {
+        path.to_str().expect("utf8")
+    }
+
+    #[test]
+    fn read_write_exist_stat_round_trip_inside_the_root() {
+        let root = temp_dir("roundtrip");
+        write_text_file(str(&root), "notes.md", "hello").expect("write");
+        assert_eq!(
+            read_text_file(str(&root), "notes.md").expect("read"),
+            "hello"
+        );
+        assert!(path_exists(str(&root), "notes.md").expect("exists"));
+        assert!(!path_exists(str(&root), "missing.md").expect("exists"));
+        let (size, _) = stat_path(str(&root), "notes.md").expect("stat");
+        assert_eq!(size, 5);
+        make_dir(str(&root), "docs").expect("mkdir");
+        assert!(path_exists(str(&root), "docs").expect("exists"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rename_refuses_an_existing_target_and_moves_when_free() {
+        let root = temp_dir("rename");
+        fs::write(root.join("a.md"), "a").expect("write");
+        fs::write(root.join("b.md"), "b").expect("write");
+        assert!(
+            rename_path(str(&root), "a.md", "b.md").is_err(),
+            "target exists"
+        );
+        assert_eq!(fs::read_to_string(root.join("b.md")).expect("read"), "b");
+        rename_path(str(&root), "a.md", "c.md").expect("rename");
+        assert!(!root.join("a.md").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn copy_and_remove_work_inside_the_root_and_refuse_escapes() {
+        let root = temp_dir("copy-remove");
+        fs::write(root.join("a.md"), "data").expect("write");
+        copy_file(str(&root), "a.md", "b.md").expect("copy");
+        assert_eq!(fs::read_to_string(root.join("b.md")).expect("read"), "data");
+        assert!(copy_file(str(&root), "../outside.md", "stolen.md").is_err());
+        assert!(!root.join("stolen.md").exists(), "nothing is copied in");
+        remove_path(str(&root), "b.md").expect("remove file");
+        assert!(!root.join("b.md").exists());
+        fs::create_dir(root.join("pack")).expect("dir");
+        fs::write(root.join("pack/inner.md"), "x").expect("write");
+        remove_path(str(&root), "pack").expect("remove subtree");
+        assert!(!root.join("pack").exists());
+        assert!(remove_path(str(&root), "../escape.md").is_err());
+        let _ = fs::remove_dir_all(&root);
     }
 }

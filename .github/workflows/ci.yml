@@ -125,6 +125,14 @@ jobs:
         continue-on-error: true
         timeout-minutes: 10
         run: bash scripts/ci/gate.sh typecheck
+      - name: gate — lint
+        continue-on-error: true
+        timeout-minutes: 10
+        run: bash scripts/ci/gate.sh lint
+      - name: gate — unused
+        continue-on-error: true
+        timeout-minutes: 5
+        run: bash scripts/ci/gate.sh unused
       - name: gate — type-coverage
         continue-on-error: true
         timeout-minutes: 15
@@ -137,6 +145,10 @@ jobs:
         continue-on-error: true
         timeout-minutes: 10
         run: bash scripts/ci/gate.sh diff-coverage
+      - name: gate — crap
+        continue-on-error: true
+        timeout-minutes: 5
+        run: bash scripts/ci/gate.sh crap
       - name: gate — boundaries
         continue-on-error: true
         timeout-minutes: 5
@@ -149,11 +161,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 15
         run: bash scripts/ci/gate.sh e2e
-      - name: warning gate — mutation (promote to failing after tuning)
-        continue-on-error: true
-        timeout-minutes: 12
-        run: bash scripts/ci/gate.sh mutation
-
       - name: Determine result
         run: bash scripts/ci/aggregate.sh
 
@@ -170,8 +177,9 @@ jobs:
             packages/renderer/test/__screenshots__
           if-no-files-found: ignore
 
+      # Not after a cancel: a newer push has its own report.
       - name: PR report
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/ci/pr-report.mjs
@@ -265,6 +273,52 @@ jobs:
       - name: Corpus determinism — native vs WASM
         run: pnpm determinism
 
+  browsers:
+    name: Browser — ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # WebKit is the engine of the macOS, iOS and Linux apps.
+          - { name: WebKit, os: macos-latest, engine: webkit, project: '--project webkit --project iphone' }
+          - { name: Firefox, os: ubuntu-latest, engine: firefox, project: '--project firefox' }
+          - { name: Chromium on Android, os: ubuntu-latest, engine: chromium, project: '--project android' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.97.1"
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@0.2.127
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: ./scripts/build-wasm.sh
+
+      # Before the suites, not only before E2E: the renderer's default suite
+      # includes the theme screenshot gate (onemark-x50). Both workspace
+      # packages get an install so either Playwright version has its build.
+      - run: pnpm --filter @onemark/web exec playwright install --with-deps ${{ matrix.engine }}
+      - run: pnpm --filter @onemark/web build
+      - run: pnpm --filter @onemark/web test:e2e ${{ matrix.project }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-${{ matrix.engine }}
+          path: apps/web/playwright-report
+          if-no-files-found: ignore
+
   # onemark-xhu.5 (ADR-0025): Notes-mode work must never degrade the Viewer.
   # The modes share one core, so the Viewer gates are the tripwire: this job
   # re-runs every Viewer-entry gate against the shipping entry. The pin test
@@ -331,4 +385,4 @@ jobs:
       # The 5 shipped E2E flows against the built app in real Chromium
       # (Chromium is installed above, before the renderer suite).
       - name: E2E Viewer flows
-        run: pnpm --filter @onemark/web test:e2e
+        run: pnpm --filter @onemark/web test:e2e --project chromium

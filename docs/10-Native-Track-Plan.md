@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | **Proposed** — awaits the author's approval of the phase shape (the direction itself is decided: ADR-0033, ADR-0034) |
+| Status | **R2 and R3 cancelled by [ADR-0036](adr/0036-one-interface-tauri-everywhere.md)** (2026-12-23); R1 and R4 continue. Was: **Proposed** — awaits the author's approval of the phase shape (the direction itself is decided: ADR-0033, ADR-0034) |
 | Date | 2026-12-18 |
 | Constraint | Solo author · the web MVB (Phases 0–1 of [09](09-MVB-Implementation-Plan.md)) keeps running in parallel on the TS shell |
 

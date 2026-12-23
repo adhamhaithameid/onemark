@@ -13,14 +13,16 @@ export interface ShortcutCommand {
 }
 
 export const MENU_COMMANDS: readonly ShortcutCommand[] = [
-  { id: 'new-tab', label: 'New Tab' },
+  { id: 'new-tab', label: 'New Note' },
   { id: 'open-folder', label: 'Open Folder…' },
+  { id: 'quick-open', label: 'Quick Open…' },
   { id: 'save', label: 'Save' },
-  { id: 'toggle-theme', label: 'Toggle Theme' },
-  { id: 'show-source', label: 'Show Source Pane' },
-  { id: 'show-preview', label: 'Show Preview Pane' },
-  { id: 'quick-open', label: 'Quick Open' },
-  { id: 'commands', label: 'Command Palette' },
+  { id: 'toggle-edit', label: 'Switch Read and Edit' },
+  { id: 'toggle-sidebar', label: 'Toggle Sidebar' },
+  { id: 'search', label: 'Search Notes' },
+  { id: 'commands', label: 'Command Palette…' },
+  { id: 'toggle-theme', label: 'Change Theme' },
+  { id: 'settings', label: 'Settings…' },
   { id: 'bold', label: 'Bold' },
   { id: 'italic', label: 'Italic' },
   { id: 'code', label: 'Code' },
@@ -35,21 +37,26 @@ interface Binding {
   mod: true;
   shift?: boolean;
   alt?: boolean;
+  /** `KeyboardEvent.code`, for keys that a modifier rewrites. */
+  code?: string;
 }
 
 const BINDINGS: Readonly<Record<string, Binding>> = {
   'new-tab': { key: 'n', mod: true },
   'open-folder': { key: 'o', mod: true },
   save: { key: 's', mod: true },
-  'toggle-theme': { key: 'l', mod: true },
-  'show-source': { key: '1', mod: true, alt: true },
-  'show-preview': { key: '2', mod: true, alt: true },
+  'toggle-theme': { key: 'd', mod: true, shift: true },
+  'toggle-edit': { key: 'e', mod: true, shift: true },
+  'toggle-sidebar': { key: '\\', mod: true },
+  search: { key: 'f', mod: true, shift: true },
+  settings: { key: ',', mod: true },
   'quick-open': { key: 'p', mod: true },
   commands: { key: 'p', mod: true, shift: true },
   bold: { key: 'b', mod: true },
   italic: { key: 'i', mod: true },
   code: { key: 'e', mod: true },
-  heading: { key: 'h', mod: true, alt: true },
+  // Option changes the character on a Mac, so the key position matches too.
+  heading: { key: 'h', mod: true, alt: true, code: 'KeyH' },
   list: { key: 'l', mod: true, shift: true },
   quote: { key: 'k', mod: true, shift: true },
 };
@@ -87,27 +94,20 @@ export function acceleratorFor(id: string, platform: Platform): string {
   return `${parts.join('+')}+${b.key.toUpperCase()}`;
 }
 
-/** The Tauri accelerator string for the native menu item. */
-export function tauriAccelerator(id: string): string {
-  const b = binding(id);
-  const parts = ['CmdOrCtrl'];
-  if (b.shift) parts.push('Shift');
-  if (b.alt) parts.push('Alt');
-  return `${parts.join('+')}+${b.key.toUpperCase()}`;
-}
-
 export interface KeyEventLike {
   key: string;
   metaKey: boolean;
   ctrlKey: boolean;
   shiftKey: boolean;
   altKey?: boolean;
+  code?: string;
 }
 
 /** True when the event matches the command's binding on the given platform. */
 export function matchesShortcut(event: KeyEventLike, id: string, platform: Platform): boolean {
   const b = binding(id);
-  if (event.key.toLowerCase() !== b.key) return false;
+  const sameKey = event.key.toLowerCase() === b.key || (b.code !== undefined && event.code === b.code);
+  if (!sameKey) return false;
   const modPressed = platform === 'mac' ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   if (!modPressed) return false;
   // Shift and alt are pinned: a binding without them never matches an event

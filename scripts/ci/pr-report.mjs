@@ -9,8 +9,11 @@
 import { readFileSync } from 'node:fs';
 
 const out = 'build/ci';
-const FAILING = ['unit', 'typecheck', 'type-coverage', 'coverage', 'diff-coverage', 'boundaries', 'bundle', 'e2e'];
-const WARNING = ['rust', 'mutation'];
+// One list, in aggregate.sh: a second one here missed three gates once.
+const aggregate = readFileSync(new URL('./aggregate.sh', import.meta.url), 'utf8');
+const gates = (name) => new RegExp(`^${name}="(.*)"$`, 'm').exec(aggregate)[1].split(' ');
+const FAILING = gates('failing_gates');
+const WARNING = gates('warning_gates');
 const MARKER = '<!-- onemark-ci-gates-report -->';
 
 const icon = { pass: '✅', fail: '❌', warn: '⚠️' };

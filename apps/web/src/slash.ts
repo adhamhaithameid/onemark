@@ -177,16 +177,16 @@ export function slashFeature(): Extension[] {
     }),
     EditorView.theme({
       '.onemark-slash-menu': {
-        position: 'absolute', zIndex: '30', background: '#ffffff', border: '1px solid #d1d9e0',
-        borderRadius: '6px', boxShadow: '0 8px 16px rgba(140,149,159,.3)', padding: '4px',
+        position: 'absolute', zIndex: '30', background: 'var(--om-surface-raised)', border: '1px solid var(--om-border)',
+        borderRadius: '6px', boxShadow: 'var(--om-shadow-md)', padding: '4px',
         minWidth: '180px', maxHeight: '260px', overflow: 'auto', top: '2em', left: '0',
       },
       '.onemark-slash-menu button': {
         display: 'block', width: '100%', textAlign: 'left', border: 'none', background: 'transparent',
         padding: '6px 10px', font: 'inherit', fontSize: '13px', cursor: 'pointer', borderRadius: '4px',
-        color: '#1f2328', touchAction: 'manipulation',
+        color: 'var(--om-text)', touchAction: 'manipulation',
       },
-      '.onemark-slash-menu button[aria-selected="true"]': { background: '#0969da', color: '#ffffff' },
+      '.onemark-slash-menu button[aria-selected="true"]': { background: 'color-mix(in srgb, var(--om-primary) 14%, transparent)' },
     }),
   ];
 }

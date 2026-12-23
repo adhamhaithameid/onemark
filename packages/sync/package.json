@@ -8,7 +8,7 @@
   "types": "./src/index.mjs",
   "scripts": {
     "test": "vitest run --exclude '**/node_modules/**'",
-    "typecheck": "echo ok"
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

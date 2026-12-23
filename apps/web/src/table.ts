@@ -39,7 +39,7 @@ function findTable(state: EditorState, pos: number): TableBlock | null {
   return { fromLine, toLine, rows };
 }
 
-function renderTable(rows: string[][]): { text: string; lineCount: number } {
+function renderTable(rows: string[][]): { text: string } {
   const cols = Math.max(...rows.map((r) => r.length));
   const widths = Array.from({ length: cols }, (_, c) =>
     Math.max(3, ...rows.map((r) => (r[c] ?? '').length)),
@@ -53,12 +53,12 @@ function renderTable(rows: string[][]): { text: string; lineCount: number } {
     }
     return text;
   });
-  return { text: lines.join('\n'), lineCount: lines.length };
+  return { text: lines.join('\n') };
 }
 
 /** Replace the table block with the rendered rows; keep the cursor row/cell. */
 function writeTable(view: EditorView, table: TableBlock, rows: string[][], cursorLine: number, cursorCol: number): void {
-  const { text, lineCount } = renderTable(rows);
+  const { text } = renderTable(rows);
   const from = view.state.doc.line(table.fromLine).from;
   const to = view.state.doc.line(table.toLine).to;
   view.dispatch({

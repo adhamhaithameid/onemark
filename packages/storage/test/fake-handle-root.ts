@@ -12,7 +12,7 @@ import type { OpfsDirectoryHandle } from '../src/index.js';
  * exactly how browser handles behave.
  */
 export function makeFakeHandleRoot(): OpfsDirectoryHandle {
-  type FileNode = { kind: 'file'; content: string; lastModified: number };
+  type FileNode = { kind: 'file'; content: Uint8Array; lastModified: number };
   type DirNode = { kind: 'dir'; children: Map<string, Node> };
   type Node = FileNode | DirNode;
   const root: DirNode = { kind: 'dir', children: new Map() };
@@ -30,23 +30,24 @@ export function makeFakeHandleRoot(): OpfsDirectoryHandle {
       if (existing?.kind === 'dir') throw notFound();
       if (!existing) {
         if (!options?.create) throw notFound();
-        dir.children.set(name, { kind: 'file', content: '', lastModified: 0 });
+        dir.children.set(name, { kind: 'file', content: new Uint8Array(), lastModified: 0 });
       }
       return {
         async getFile() {
           const f = dir.children.get(name);
           if (!f || f.kind !== 'file') throw notFound();
-          return { text: async () => f.content, lastModified: f.lastModified, size: f.content.length };
+          return { arrayBuffer: async () => f.content.slice().buffer, lastModified: f.lastModified, size: f.content.length };
         },
         async createWritable() {
-          let written: string | null = null;
+          let written = new Uint8Array();
           return {
             write: async (data: string | BufferSource | Blob) => {
-              if (typeof data !== 'string') throw new Error('fake accepts strings only');
-              written = data;
+              if (typeof data === 'string') written = new TextEncoder().encode(data);
+              else if (data instanceof ArrayBuffer) written = new Uint8Array(data.slice(0));
+              else throw new Error('fake accepts strings and buffers only');
             },
             close: async () => {
-              dir.children.set(name, { kind: 'file', content: written ?? '', lastModified: Date.now() });
+              dir.children.set(name, { kind: 'file', content: written, lastModified: Date.now() });
             },
           };
         },

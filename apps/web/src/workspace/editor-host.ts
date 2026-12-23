@@ -6,7 +6,7 @@
  * formatting toolbar (onemark-76u.4) so it hides with its tab.
  */
 
-import { Compartment } from '@codemirror/state';
+import { Compartment, EditorState, Transaction, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import type { LanguageSupport } from '@codemirror/language';
@@ -15,6 +15,7 @@ import { createFormattingToolbar, formatting } from '../formatting.js';
 import { editingExtensions } from '../editing.js';
 import type { AssetSink } from '../assets.js';
 import { bindScrollSync } from './scroll-sync.js';
+import { formatOf, toEditor } from './file-format.js';
 import type { Tab } from './types.js';
 
 export interface EditorHostParams {
@@ -28,6 +29,8 @@ export interface EditorHostParams {
   editing: boolean;
   /** Where pasted image bytes go (76u.7); without a sink image paste is inert. */
   assets?: AssetSink;
+  /** More extensions from the shell. */
+  extensions?: Extension;
   /** Current spellcheck preference, read at creation (onemark-4mr.7). */
   spellcheckOn: boolean;
   /**
@@ -53,9 +56,9 @@ export function makeEditorHost(params: EditorHostParams): Tab {
   host.className = 'om-editor-host';
   const liveComp = new Compartment();
   const langComp = new Compartment();
-  const view = new EditorView({
-    parent: host,
-    doc: params.content,
+  const stateOf = (file: string): EditorState =>
+    EditorState.create({
+    doc: toEditor(file),
     extensions: [
       lineNumbers(),
       highlightActiveLine(),
@@ -65,7 +68,11 @@ export function makeEditorHost(params: EditorHostParams): Tab {
       // Editing features (76u.8): spellcheck + dir=auto always active when
       // opted in; the find panel itself loads lazily on Mod-F.
       ...(params.editing ? editingExtensions(params.assets) : []),
+      ...(params.extensions ? [params.extensions] : []),
       keymap.of([...defaultKeymap, ...historyKeymap]),
+      EditorView.lineWrapping,
+      // Each line follows its own text: Arabic right to left, code left to right.
+      EditorView.perLineTextDirection.of(true),
       // The markdown parser sits in a compartment so the Live view can add
       // the alert/math/footnote/emoji Lezer extensions when it loads
       // (onemark-76u.11) — the base config stays extension-free for the
@@ -74,10 +81,12 @@ export function makeEditorHost(params: EditorHostParams): Tab {
       // The Live view (ADR-0027) plugs in here when the view switches to
       // 'live'; empty in every other view so the code stays out of the way.
       liveComp.of([]),
-      EditorView.contentAttributes.of({ spellcheck: params.spellcheckOn ? 'true' : 'false' }),
+      EditorView.contentAttributes.of({ spellcheck: params.spellcheckOn ? 'true' : 'false', 'aria-label': 'Note text' }),
       EditorView.updateListener.of((update) => {
         const tab = holder.tab;
         if (!tab || !update.docChanged) return;
+        // Loading a file is not an edit; the loader renders it.
+        if (update.transactions.every((tr) => tr.annotation(Transaction.addToHistory) === false)) return;
         tab.dirty = true;
         params.onDirty(tab);
         // Only the visible tab drives the shared preview pane.
@@ -85,6 +94,7 @@ export function makeEditorHost(params: EditorHostParams): Tab {
       }),
     ],
   });
+  const view = new EditorView({ parent: host, state: stateOf(params.content) });
   // The formatting toolbar sits above its tab's editor (onemark-76u.4); it
   // binds this tab's view and hides with the host when the tab is inactive.
   if (params.formatting) {
@@ -96,12 +106,38 @@ export function makeEditorHost(params: EditorHostParams): Tab {
     id,
     ref: undefined,
     dirty: false,
+    diskText: params.content,
+    format: formatOf(params.content),
     saveState: 'idle',
     view,
     host,
     unbindScroll: bindScrollSync(view.scrollDOM, params.previewPane),
     liveComp,
     langComp,
+    load(file) {
+      if (view.inView) {
+        // On screen: a change keeps the scroll position and the cursor.
+        const { head } = view.state.selection.main;
+        const text = toEditor(file);
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: text },
+          selection: { anchor: Math.min(head, text.length) },
+          // Loading is not an edit: undo must never return to the old text.
+          annotations: Transaction.addToHistory.of(false),
+        });
+      } else {
+        // Hidden, CodeMirror would draw every line of a changed document:
+        // 36,000 for a 1 MB note. A new state draws only the first screen.
+        const spellcheck = view.contentDOM.getAttribute('spellcheck');
+        view.setState(stateOf(file));
+        if (spellcheck !== null) view.contentDOM.setAttribute('spellcheck', spellcheck);
+        tab.liveApplied = false;
+        tab.extApplied = false;
+      }
+      tab.dirty = false;
+      tab.diskText = file;
+      tab.format = formatOf(file);
+    },
     liveApplied: false,
     extApplied: false,
   };

@@ -54,14 +54,16 @@ function gatedStorage() {
   }
   /** Lands the oldest open write, then lets the workspace continue. */
   async function land(): Promise<void> {
+    await flush(); // a save reads the file before it writes
     open.shift()?.release();
     await flush();
   }
   async function failOldest(error: Error): Promise<void> {
+    await flush();
     open.shift()?.fail(error);
     await flush();
   }
-  return { inner, started, open, storage, land, failOldest };
+  return { inner, started, open, storage, flush, land, failOldest };
 }
 
 type Gate = ReturnType<typeof gatedStorage>;
@@ -209,6 +211,7 @@ describe('autosave through the workspace (onemark-b97)', () => {
 
     workspace.setDocumentText('now');
     const saving = workspace.save();
+    await gate.flush();
     expect(gate.started).toEqual(['now']);
     await gate.land();
     expect((await saving)?.id).toBe(ref.id);
@@ -246,6 +249,7 @@ describe('autosave through the workspace (onemark-b97)', () => {
     workspace.setDocumentText('notes changed');
 
     const flushed = workspace.flushSaves();
+    await gate.flush();
     expect(gate.started).toEqual(['notes changed', 'other changed']);
     await gate.land();
     await gate.land();
@@ -277,6 +281,7 @@ describe('autosave through the workspace (onemark-b97)', () => {
 
     workspace.setDocumentText('close me');
     const closing = workspace.closeTab(id, { confirmDirty });
+    await gate.flush();
     expect(gate.started).toEqual(['close me']);
     await gate.land();
     await expect(closing).resolves.toBe(true);
@@ -349,5 +354,116 @@ describe('autosave through the workspace (onemark-b97)', () => {
     ws = undefined;
     await vi.advanceTimersByTimeAsync(5000);
     expect(gate.started).toEqual([]);
+  });
+
+  it('tries a failed save again, so a full disk only costs time', async () => {
+    const gate = gatedStorage();
+    const workspace = makeWorkspace(gate.storage, { intervalMs: 1000 });
+    const ref = await openSeeded(workspace, gate);
+    workspace.setDocumentText('must land');
+    await vi.advanceTimersByTimeAsync(1000);
+    await gate.failOldest(new Error('disk full'));
+    expect(active(workspace).saveState).toBe('failed');
+    await vi.advanceTimersByTimeAsync(6000);
+    await gate.land();
+    expect(await gate.inner.read(ref)).toBe('must land');
+    expect(active(workspace).saveState).toBe('saved');
+  });
+
+  it('waits longer after each failure, and stops when autosave stops', async () => {
+    const gate = gatedStorage();
+    const workspace = makeWorkspace(gate.storage, { intervalMs: 1000 });
+    await openSeeded(workspace, gate);
+    workspace.setDocumentText('text');
+    await vi.advanceTimersByTimeAsync(1000);
+    await gate.failOldest(new Error('disk full'));
+    await vi.advanceTimersByTimeAsync(5900); // 5 s, then the quiet second
+    expect(gate.started).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(gate.started).toHaveLength(2);
+    await gate.failOldest(new Error('disk full'));
+    await vi.advanceTimersByTimeAsync(10_900); // twice as long
+    expect(gate.started).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(gate.started).toHaveLength(3);
+    await gate.failOldest(new Error('disk full'));
+    workspace.setAutosave(false);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(gate.started).toHaveLength(3);
+  });
+
+  it('a save by hand after a failure ends the retries', async () => {
+    const gate = gatedStorage();
+    const workspace = makeWorkspace(gate.storage, { intervalMs: 1000 });
+    await openSeeded(workspace, gate);
+    workspace.setDocumentText('text');
+    await vi.advanceTimersByTimeAsync(1000);
+    await gate.failOldest(new Error('disk full'));
+    const saving = workspace.save();
+    await gate.land();
+    await saving;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(gate.started).toHaveLength(2);
+  });
+
+  it('a closed workspace never writes again', async () => {
+    const gate = gatedStorage();
+    const workspace = makeWorkspace(gate.storage, { intervalMs: 1000 });
+    await openSeeded(workspace, gate);
+    workspace.setDocumentText('text');
+    await vi.advanceTimersByTimeAsync(1000);
+    await gate.failOldest(new Error('disk full'));
+    workspace.destroy();
+    ws = undefined;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(gate.started).toHaveLength(1);
+  });
+
+  it('switching autosave off and on keeps the state of each tab honest', async () => {
+    const gate = gatedStorage();
+    const workspace = makeWorkspace(gate.storage, { intervalMs: 1000 });
+    await openSeeded(workspace, gate);
+    const changed = vi.fn();
+    workspace.setDocumentText('text');
+    expect(active(workspace).saveState).toBe('pending');
+    workspace.onTabsChanged(changed);
+    workspace.setAutosave(false);
+    expect(active(workspace).saveState).toBe('idle');
+    expect(changed).toHaveBeenCalledTimes(1);
+    workspace.setAutosave(false); // no change, no report
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(await workspace.flushSaves()).toBe(true); // off: nothing to do
+    expect(gate.started).toEqual([]);
+    workspace.setAutosave(true);
+    expect(active(workspace).saveState).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1000);
+    await gate.land();
+    expect(gate.started).toEqual(['text']);
+  });
+
+  it('a clean tab and a tab without a file are never written', async () => {
+    const gate = gatedStorage();
+    const workspace = makeWorkspace(gate.storage, { intervalMs: 1000 });
+    await openSeeded(workspace, gate);
+    workspace.newTab();
+    workspace.setDocumentText('no file');
+    expect(await workspace.flushSaves()).toBe(true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(gate.started).toEqual([]);
+    expect(await workspace.save()).toBeUndefined();
+  });
+
+  it('one failed write makes the whole flush fail', async () => {
+    const gate = gatedStorage();
+    const workspace = makeWorkspace(gate.storage, { intervalMs: 1000 });
+    await openSeeded(workspace, gate);
+    workspace.setDocumentText('one');
+    const other = await gate.inner.put({ name: 'other.md', content: 'x' });
+    await workspace.openInTab(other.ref);
+    workspace.setDocumentText('two');
+    const flushed = workspace.flushSaves();
+    await gate.failOldest(new Error('disk full'));
+    await gate.land();
+    await expect(flushed).resolves.toBe(false);
   });
 });

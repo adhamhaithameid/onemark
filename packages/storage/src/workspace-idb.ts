@@ -18,12 +18,10 @@ import {
  */
 
 /**
- * Structural event-handler type. `any` (not `unknown`) is deliberate: real
- * DOM handlers take a specific event type, and the alias must accept them
- * without casts while also accepting zero-arg arrows. Nothing here reads the
- * event.
+ * An event handler. `never`: the browser's own handler types, which take a
+ * specific event, fit in, and code here cannot read the event.
  */
-export type IdbEventHandler = ((event: any) => void) | null;
+export type IdbEventHandler = ((event: never) => void) | null;
 
 export interface IdbRequest {
   result: unknown;
@@ -69,7 +67,8 @@ export interface IdbFactory {
 // Compile-time proof that the browser's own indexedDB factory satisfies the
 // structural interface (the tests only ever inject the fake).
 type IsAssignable<A, B> = A extends B ? true : never;
-type _BrowserIndexedDbFitsInterface = IsAssignable<IDBFactory, IdbFactory>;
+const browserFits: IsAssignable<IDBFactory, IdbFactory> = true;
+void browserFits;
 
 export const WORKSPACE_DB_NAME = 'onemark-workspaces';
 export const WORKSPACE_SCHEMA_VERSION = 1;

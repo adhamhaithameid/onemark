@@ -75,6 +75,12 @@ expression = "LicenseRef-PolyForm-Noncommercial-1.0.0"
 license-files = [{ path = "../../LICENSE.md", hash = 0x8e47c99d }]
 
 [[licenses.clarify]]
+name = "onemark-index"
+version = "*"
+expression = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+license-files = [{ path = "../../LICENSE.md", hash = 0x8e47c99d }]
+
+[[licenses.clarify]]
 name = "onemark-wasm"
 version = "*"
 expression = "LicenseRef-PolyForm-Noncommercial-1.0.0"

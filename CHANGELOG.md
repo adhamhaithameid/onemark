@@ -9,6 +9,31 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### 2026-12-23: one interface on every platform (ADR-0036)
+
+**Added**
+- One interface for web, desktop and phones: library, note list, and a note with Read and Edit.
+- `onemark-index` (Rust): titles, snippets, nested `#tags`, `[[wikilinks]]`, backlinks, open tasks and search. Native in Tauri, WASM on the web.
+- `[[` and `#` completion, clickable tasks, images from the library, pins, undo after delete, contents and backlinks panel.
+- GitHub's toolbar in GitHub's order, and a link when a URL is pasted over text.
+- Files opened from Finder or Explorer get their own window.
+- App icon. CI builds for Windows, Linux, iOS and Android.
+
+**Fixed, data loss**
+- Saving `docs/README.md` wrote over the `README.md` at the root, and never saved the nested file.
+- Undo right after opening a note emptied it.
+- Text in a new tab, or in a web workspace, could not be saved.
+- A change by another program reloaded only the last opened tab.
+
+**Fixed**
+- Desktop: the page stayed blank (`onemark-76u.5.3`); copy and paste did not work; Cmd+P did nothing; file watching was never compiled in.
+- Every formula showed twice. Code had no colours.
+- The system's dark theme was ignored at the start.
+- A second heading level added a second marker.
+
+**Security**
+- The webview no longer chooses which folder a file command works in. Rust keeps the list of opened folders.
+
 **Campaign 2026-09-20/21 — v0.1.0 shipped; M2 underway.** First push in project history; CI green; golden corpus frozen with a real M5 number; design system landed; deploy pipeline live; perf ladder rungs 1–2 shipped.
 
 ### Added — 2026-09-21 (wave 3: M2 started, rung 2 shipped)

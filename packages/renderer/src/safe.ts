@@ -69,6 +69,9 @@ function hydrateMath(html: string): string {
     try {
       return katex.renderToString(latex, {
         displayMode: displayClass !== undefined,
+        // MathML only: every webview draws it without a stylesheet or fonts.
+        // KaTeX's HTML copy needs both; without them each formula shows twice.
+        output: 'mathml',
         throwOnError: false,
         strict: false,
         trust: false,

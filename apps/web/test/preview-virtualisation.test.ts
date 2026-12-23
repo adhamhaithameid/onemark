@@ -130,7 +130,7 @@ describe('preview virtualisation above the threshold', () => {
     expect(tail.hasAttribute('data-onemark-mounted')).toBe(false);
     io.see([{ target: tail, isIntersecting: true }]);
     expect(tail.hasAttribute('data-onemark-mounted')).toBe(true);
-    // Units are top-level blocks; the document's last one is the final quote.
+    // The last chunk ends with the final quote.
     expect(tail.innerHTML).toContain('A quote to give the block some height.');
     ws.destroy();
   });

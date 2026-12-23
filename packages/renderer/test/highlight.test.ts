@@ -79,3 +79,17 @@ describe('bundled syntax highlighting (task 1.5)', () => {
     expect(highlighted).toMatch(/<span class="tk-light-[0-9a-z]+">/);
   });
 });
+
+describe('one instance renders, another styles (worker and page)', () => {
+  it('the stylesheet knows every class that a render uses', async () => {
+    const page = await createSyntaxHighlighter();
+    const worker = await createSyntaxHighlighter();
+    await worker.ensureLanguages(['rust']);
+    for (const theme of ['light', 'dark'] as const) {
+      const html = worker.highlight('fn main() { let x = 1; }', 'rust', theme) ?? '';
+      const used = new Set([...html.matchAll(/class="([^"]+)"/g)].map((m) => m[1]));
+      expect(used.size).toBeGreaterThan(2);
+      for (const name of used) expect(page.css(theme)).toContain(`.${name} {`);
+    }
+  });
+});

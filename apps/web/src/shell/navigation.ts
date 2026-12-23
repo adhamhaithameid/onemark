@@ -1,0 +1,162 @@
+/**
+ * The first column: what to show in the note list. Fixed filters, then the
+ * folders and the tags as trees (Bear's nested tags, Obsidian's folders).
+ */
+import type { NoteOverview } from '../note-index.js';
+import { el, onContextMenu } from './dom.js';
+import { icon, type IconName } from './icons.js';
+
+export type Scope =
+  | { kind: 'all' | 'today' | 'tasks' | 'untagged' }
+  | { kind: 'folder' | 'tag'; value: string };
+
+export const sameScope = (a: Scope, b: Scope): boolean =>
+  a.kind === b.kind && ('value' in a ? a.value : '') === ('value' in b ? b.value : '');
+
+export function scopeTitle(scope: Scope): string {
+  switch (scope.kind) {
+    case 'all': return 'All notes';
+    case 'today': return 'Today';
+    case 'tasks': return 'To do';
+    case 'untagged': return 'Untagged';
+    case 'tag': return `#${scope.value}`;
+    case 'folder': return scope.value.split('/').pop() as string;
+  }
+}
+
+export interface NavigationHooks {
+  onSelect(scope: Scope): void;
+  onFolderMenu(path: string, x: number, y: number): void;
+  onNewFolder(): void;
+  /** A note was dropped on a folder; the empty path is the library itself. */
+  onDropNote(notePath: string, folder: string): void;
+}
+
+export const NOTE_DRAG_TYPE = 'text/onemark-note';
+
+export interface Navigation {
+  el: HTMLElement;
+  render(state: { overview: NoteOverview; folders: string[]; scope: Scope }): void;
+}
+
+export function createNavigation(hooks: NavigationHooks): Navigation {
+  const root = el('nav', 'om-nav-list');
+  root.setAttribute('aria-label', 'Library');
+  const open = new Set<string>(['folder', 'tag']);
+  let last: Parameters<Navigation['render']>[0] | undefined;
+
+  function row(scope: Scope, label: string, symbol: IconName, count: number | undefined, depth = 0): HTMLElement {
+    const button = el('button', 'om-nav-row', icon(symbol), el('span', 'om-nav-label', label));
+    button.type = 'button';
+    button.style.setProperty('--depth', String(depth));
+    if (count) button.append(el('span', 'om-nav-count', String(count)));
+    if (last && sameScope(last.scope, scope)) button.setAttribute('aria-current', 'true');
+    button.addEventListener('click', () => hooks.onSelect(scope));
+    return button;
+  }
+
+  function dropTarget(target: HTMLElement, folder: string): void {
+    target.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer?.types.includes(NOTE_DRAG_TYPE)) return;
+      e.preventDefault();
+      target.dataset['drop'] = '';
+    });
+    target.addEventListener('dragleave', () => delete target.dataset['drop']);
+    target.addEventListener('drop', (e) => {
+      delete target.dataset['drop'];
+      const note = e.dataTransfer?.getData(NOTE_DRAG_TYPE);
+      if (!note) return;
+      e.preventDefault();
+      e.stopPropagation();
+      hooks.onDropNote(note, folder);
+    });
+  }
+
+  function chevron(key: string, label: string): HTMLButtonElement {
+    const button = el('button', 'om-nav-chevron', icon('chevron'));
+    button.type = 'button';
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-expanded', String(open.has(key)));
+    button.addEventListener('click', () => {
+      if (!open.delete(key)) open.add(key);
+      if (last) render(last);
+    });
+    return button;
+  }
+
+  /** Rows for `a`, `a/b`, `a/b/c`; closed parents hide what is below. */
+  function tree(kind: 'folder' | 'tag', items: Array<{ value: string; count?: number }>): HTMLElement[] {
+    const values = items.map((item) => item.value);
+    return items
+      .filter(({ value }) =>
+        value.split('/').slice(0, -1).every((_, i, all) => open.has(`${kind}:${all.slice(0, i + 1).join('/')}`)),
+      )
+      .map(({ value, count }) => {
+        const parts = value.split('/');
+        const button = row({ kind, value }, parts.at(-1) as string, kind, count, parts.length - 1);
+        if (kind === 'folder') {
+          dropTarget(button, value);
+          onContextMenu(button, (x, y) => hooks.onFolderMenu(value, x, y));
+        }
+        const line = el('div', 'om-nav-line', button);
+        if (values.some((other) => other.startsWith(`${value}/`))) {
+          line.append(chevron(`${kind}:${value}`, `Show what is in ${value}`));
+        }
+        return line;
+      });
+  }
+
+  function group(key: 'folder' | 'tag', title: string, rows: HTMLElement[], action?: HTMLElement): HTMLElement {
+    const head = el('div', 'om-nav-head', chevron(key, `Show ${title.toLowerCase()}`), el('h2', '', title));
+    if (action) head.append(action);
+    const section = el('section', 'om-nav-group', head);
+    if (open.has(key)) section.append(...rows);
+    return section;
+  }
+
+  function render(state: Parameters<Navigation['render']>[0]): void {
+    last = state;
+    const { overview, folders, scope } = state;
+    // The scope can point below a closed parent: open the way to it.
+    if ('value' in scope) {
+      const parts = scope.value.split('/');
+      for (let i = 1; i < parts.length; i++) open.add(`${scope.kind}:${parts.slice(0, i).join('/')}`);
+    }
+    const focused = root.contains(document.activeElement)
+      ? [...root.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement)
+      : -1;
+    const all = row({ kind: 'all' }, 'All notes', 'notes', overview.notes);
+    dropTarget(all, '');
+    const newFolder = el('button', 'om-nav-add', icon('plus'));
+    newFolder.type = 'button';
+    newFolder.title = 'New folder';
+    newFolder.setAttribute('aria-label', 'New folder');
+    newFolder.addEventListener('click', () => hooks.onNewFolder());
+    root.replaceChildren(
+      el(
+        'section',
+        'om-nav-group',
+        all,
+        row({ kind: 'today' }, 'Today', 'today', undefined),
+        row({ kind: 'tasks' }, 'To do', 'todo', overview.openTasks),
+        row({ kind: 'untagged' }, 'Untagged', 'untagged', overview.untagged),
+      ),
+      group('folder', 'Folders', tree('folder', folders.map((value) => ({ value }))), newFolder),
+      ...(overview.tags.length > 0
+        ? [group('tag', 'Tags', tree('tag', overview.tags.map(({ tag, count }) => ({ value: tag, count }))))]
+        : []),
+    );
+    // Rendering replaced the focused row: keep the keyboard where it was.
+    if (focused >= 0) root.querySelectorAll('button')[focused]?.focus({ preventScroll: true });
+  }
+
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const rows = [...root.querySelectorAll<HTMLElement>('.om-nav-row')];
+    const index = rows.indexOf(document.activeElement as HTMLElement);
+    rows[Math.max(0, Math.min(rows.length - 1, index + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus();
+    e.preventDefault();
+  });
+
+  return { el: root, render };
+}

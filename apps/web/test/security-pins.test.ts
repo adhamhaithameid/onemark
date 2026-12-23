@@ -26,25 +26,12 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { FOLDER_OPEN_OPTIONS } from '../src/folder-open-options.js';
 import { CSP_META } from '../src/csp.js';
 
 const WEB_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'); // apps/web
 const REPO_ROOT = resolve(WEB_ROOT, '..', '..'); // worktree root
 const shellPath = (parts: string): string =>
   readFileSync(resolve(REPO_ROOT, 'src-tauri', parts), 'utf8');
-
-describe('folder picker scope (TM-006)', () => {
-  it('picks one folder without recursion, so the runtime scope covers direct entries only', () => {
-    expect(FOLDER_OPEN_OPTIONS.directory).toBe(true);
-    expect(FOLDER_OPEN_OPTIONS.multiple).toBe(false);
-    // A `recursive: true` here widens the fs runtime scope from `<picked>/*`
-    // (direct entries) to `<picked>/**` (every descendant). Notes-mode tree
-    // browsing will need that widening — it must be a deliberate change that
-    // updates this pin and the threat model, not an option drift.
-    expect((FOLDER_OPEN_OPTIONS as Record<string, unknown>).recursive).not.toBe(true);
-  });
-});
 
 describe('Tauri capability set (TM-001, TM-010)', () => {
   const capability = JSON.parse(shellPath('capabilities/default.json')) as {
@@ -59,25 +46,11 @@ describe('Tauri capability set (TM-001, TM-010)', () => {
     expect(shell).toEqual([]);
   });
 
-  it('grants no remove: deletion arrives with Notes mode and its own decision (TM-001)', () => {
-    // No UI path calls storage.remove today; the grant was speculative surface.
-    expect(identifiers).not.toContain('fs:allow-remove');
-  });
-
-  it('keeps the fs command set minimal', () => {
-    // The four tree-operation grants (mkdir/rename/copy-file/watch) joined
-    // with the storage-v2 integration (onemark-g61.9); remove stays out.
-    const fs = identifiers.filter((id) => id.startsWith('fs:')).sort();
-    expect(fs).toEqual([
-      'fs:allow-copy-file',
-      'fs:allow-mkdir',
-      'fs:allow-read-dir',
-      'fs:allow-read-text-file',
-      'fs:allow-rename',
-      'fs:allow-stat',
-      'fs:allow-watch',
-      'fs:allow-write-text-file',
-    ]);
+  it('gives the webview no file access: the fs plugin only watches', () => {
+    // Reads and writes go through src-tauri/src/library.rs, which knows the
+    // folders that the user opened. A plugin grant would go around it.
+    expect(identifiers.filter((id) => id.startsWith('fs:'))).toEqual(['fs:allow-watch']);
+    expect(identifiers.filter((id) => id.startsWith('dialog:'))).toEqual([]);
   });
 
   it('restricts the opener to web and mail schemes', () => {
@@ -110,6 +83,23 @@ describe('desktop CSP (TM-001)', () => {
 
 describe('shell command surface (TM-010)', () => {
   const lib = shellPath('src/lib.rs');
+
+  it('registers file commands only from the guarded module', () => {
+    const handler = lib.slice(lib.indexOf('generate_handler!['), lib.indexOf('])', lib.indexOf('generate_handler![')));
+    const commands = [...handler.matchAll(/([a-z_]+)::([a-z0-9_]+)/g)].map((m) => `${m[1]}::${m[2]}`);
+    expect(commands.length).toBeGreaterThan(10);
+    const free = commands.filter((name) => !name.startsWith('library::'));
+    expect(free).toEqual(['appdata::appdata_read', 'appdata::appdata_write', 'folder_tree::e2e_harness_config']);
+  });
+
+  it('builds the watcher that the capability allows', () => {
+    // Without the feature the command is missing, and only a real build shows it.
+    expect(shellPath('Cargo.toml')).toMatch(/tauri-plugin-fs = .*features = \["watch"\]/);
+  });
+
+  it('keeps the library file private to Rust', () => {
+    expect(shellPath('src/appdata.rs')).toContain('eq_ignore_ascii_case(crate::library::STATE_FILE)');
+  });
 
   it('registers no greet command', () => {
     expect(lib).not.toContain('fn greet');

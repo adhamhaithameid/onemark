@@ -239,55 +239,282 @@ function renderTable(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): v
   out.cr();
 }
 
-function render(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
+function renderHeading(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
   const { out } = ctx;
   const attrs = node.attrs ?? {};
+  const level = typeof attrs['level'] === 'number' ? attrs['level'] : 1;
+  out.cr();
+  if (ctx.options.headingAnchors === true) {
+    const slug = slugFor(plainText(node), ctx);
+    out.lit(`<h${level} id="user-content-${escapeHtml(slug)}">`);
+    out.lit(`<a class="anchor" href="#${escapeHref(slug)}" aria-hidden="true"></a>`);
+    renderChildren(node, ctx, ancestors);
+  } else {
+    out.lit(`<h${level}>`);
+    renderChildren(node, ctx, ancestors);
+  }
+  out.lit(`</h${level}>`);
+  out.cr();
+}
+
+function renderCodeBlock(node: MarkdownNode, ctx: Ctx): void {
+  const { out } = ctx;
+  const attrs = node.attrs ?? {};
+  const lang = typeof attrs['lang'] === 'string' ? attrs['lang'] : '';
+
+  // Mermaid is client-side by nature: emit a standard fenced-code block
+  // (GitHub's static HTML also ships the source, tokenised as
+  // highlight-source-mermaid) and let the app hydrate it with the bundled
+  // mermaid at securityLevel 'strict' (see mermaid.ts). Keeping the
+  // block-shaped DOM makes the pre-hydration shape match GitHub's.
+  if (lang === 'mermaid') {
+    out.cr();
+    out.lit('<pre><code class="language-mermaid">');
+    out.lit(escapeHtml(node.literal ?? ''));
+    out.lit('</code></pre>');
+    out.cr();
+    return;
+  }
+
+  out.cr();
+  out.lit(lang ? `<pre><code class="language-${escapeHtml(lang)}">` : '<pre><code>');
+  const highlighted =
+    ctx.options.highlighter && lang
+      ? ctx.options.highlighter.highlight(
+          node.literal ?? '',
+          lang,
+          ctx.options.theme ?? 'light',
+        )
+      : null;
+  if (highlighted !== null) {
+    // Token markup is escaped inside the adapter; emit as-is.
+    out.lit(highlighted);
+  } else {
+    out.lit(escapeHtml(node.literal ?? ''));
+  }
+  out.lit('</code></pre>');
+  out.cr();
+}
+
+function renderFrontmatter(node: MarkdownNode, ctx: Ctx): void {
+  const { out } = ctx;
+  // GitHub renders YAML front matter in .md files as a key→value table.
+  // Flat `key: value` documents get that table; anything nested falls back
+  // to a visible pre block rather than pretending to parse YAML here.
+  const raw = node.literal ?? '';
+  const body = raw.replace(/^---\s*\n/, '').replace(/\n---\s*$/, '');
+  const lines = body.split('\n').filter((l) => l.trim().length > 0);
+  const flat = lines.filter((l) => /^[^\s:#][^:]*:\s+\S/.test(l));
+  out.cr();
+  if (lines.length > 0 && flat.length === lines.length) {
+    const rows = flat.map((l) => {
+      const i = l.indexOf(':');
+      return [l.slice(0, i).trim(), l.slice(i + 1).trim()] as const;
+    });
+    out.lit('<table>');
+    out.cr();
+    out.lit('<thead>');
+    for (const [key] of rows) out.lit(`<th>${escapeHtml(key)}</th>`);
+    out.lit('</thead>');
+    out.cr();
+    out.lit('<tbody><tr>');
+    for (const [, value] of rows) out.lit(`<td>${escapeHtml(value)}</td>`);
+    out.lit('</tr></tbody>');
+    out.cr();
+    out.lit('</table>');
+  } else {
+    out.lit('<pre class="onemark-frontmatter">');
+    out.lit(escapeHtml(body));
+    out.lit('</pre>');
+  }
+  out.cr();
+}
+
+function renderLink(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
+  const { out } = ctx;
+  const attrs = node.attrs ?? {};
+  const url = typeof attrs['url'] === 'string' ? attrs['url'] : '';
+  const title = typeof attrs['title'] === 'string' ? attrs['title'] : '';
+  // An unsafe scheme costs the destination, not the text: the anchor stays
+  // so the document still reads, but it no longer goes anywhere.
+  const linkOk = !ctx.options.urlPolicy || isSafeUrl(url, 'link');
+  out.lit(linkOk ? `<a href="${escapeHref(url)}"` : '<a');
+  // TM-002 (onemark-5bw.6): with the URL policy on — the viewer path, and
+  // the only path renderToSafeHtml allows — a live anchor also carries
+  // noopener (the destination cannot reach back through window.opener) and
+  // noreferrer (the destination learns nothing about the reader). Only a
+  // live anchor carries it: a bare <a> has no destination to protect
+  // against. With the policy off (conformance suites, raw consumers) the
+  // output stays byte-identical to the specs, which know no rel.
+  if (linkOk && ctx.options.urlPolicy) out.lit(' rel="noopener noreferrer"');
+  if (title) out.lit(` title="${escapeHtml(title)}"`);
+  out.lit('>');
+  // Issue-link policy (onemark-7et.3): github.com renders a bare autolinked
+  // issue or pull URL with its anchor text shortened to `owner/repo#N`.
+  // The reference is fully determined by the URL, so this needs no
+  // repository context — unlike a bare `#123`, which stays text (PRD §7
+  // documented gap). The shortening rides the urlPolicy gate, so the
+  // conformance suites keep the byte-exact spec output, whose autolink
+  // text is the URL itself.
+  const shortened = linkOk && ctx.options.urlPolicy ? shortIssueLink(url) : undefined;
+  if (shortened !== undefined && isBareUrlText(node, url)) {
+    out.lit(escapeHtml(shortened));
+  } else {
+    renderChildren(node, ctx, ancestors);
+  }
+  out.lit('</a>');
+}
+
+function renderImage(node: MarkdownNode, ctx: Ctx): void {
+  const { out } = ctx;
+  const attrs = node.attrs ?? {};
+  const url = typeof attrs['url'] === 'string' ? attrs['url'] : '';
+  const title = typeof attrs['title'] === 'string' ? attrs['title'] : '';
+  // Dropping only `src` keeps the alt text, which is the accessible content
+  // (NFR-4) and is what a reader actually loses if the image is refused.
+  // TM-003 (onemark-5bw.7): `remoteImages: 'block'` applies the same
+  // degradation to remote sources — an http(s) request is the one that
+  // carries the reader's IP to a tracker; `data:` and relative paths do not.
+  const imageOk =
+    (!ctx.options.urlPolicy || isSafeUrl(url, 'image')) &&
+    !(ctx.options.remoteImages === 'block' && isRemoteUrl(url));
+  const src = imageOk ? ` src="${escapeHref(url)}"` : '';
+  // TM-003 (onemark-5bw.7): with the policy on, the destination learns
+  // nothing about the reader — same contract as the anchor `rel` above.
+  // With the policy off, output stays byte-identical to the specs, which
+  // know no referrerpolicy.
+  const referrer =
+    ctx.options.urlPolicy ? ' referrerpolicy="no-referrer"' : '';
+  out.lit(`<img${src}${referrer} alt="${escapeHtml(plainText(node))}"`);
+  if (title) out.lit(` title="${escapeHtml(title)}"`);
+  out.lit(' />');
+}
+
+function renderAlert(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
+  const { out } = ctx;
+  const attrs = node.attrs ?? {};
+  // GitHub's alert structure — the vendored theme CSS keys on these exact
+  // classes. The octicon inside GitHub's title is presentational and is
+  // deliberately omitted (an empty title paragraph styles identically).
+  const kind = typeof attrs['alert_type'] === 'string' ? attrs['alert_type'] : 'note';
+  const title = kind.charAt(0).toUpperCase() + kind.slice(1);
+  out.cr();
+  out.lit(`<div class="markdown-alert markdown-alert-${escapeHtml(kind)}">`);
+  out.cr();
+  out.lit(`<p class="markdown-alert-title">${title}</p>`);
+  renderChildren(node, ctx, ancestors);
+  out.cr();
+  out.lit('</div>');
+  out.cr();
+}
+
+function renderFootnoteReference(node: MarkdownNode, ctx: Ctx): void {
+  const { out } = ctx;
+  const attrs = node.attrs ?? {};
+  // GitHub's footnote shape (onemark-7et.3): bare <sup>, the
+  // user-content-prefixed fn/fnref names, and the aria-describedby wire
+  // to the section's sr-only heading. Normalizer R29 covers the hash
+  // suffix GitHub stamps onto these names.
+  const name = typeof attrs['name'] === 'string' ? attrs['name'] : '';
+  const num = ctx.footnoteNumbers.get(name) ?? 1;
+  out.lit(
+    `<sup><a href="#user-content-fn-${escapeHref(name)}" id="user-content-fnref-${escapeHtml(name)}" data-footnote-ref aria-describedby="footnote-label">${num}</a></sup>`,
+  );
+}
+
+function renderDocument(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
+  // Footnote definitions are document-level siblings in the AST, but GitHub
+  // renders them collected into a single section at the end regardless of
+  // where they appeared in the source.
+  const kids = node.children ?? [];
+  const definitions = kids.filter((c) => c.type === 'footnote_definition');
+  const body = kids.filter((c) => c.type !== 'footnote_definition');
+
+  const next = [...ancestors, node];
+  for (const child of body) render(child, ctx, next);
+  if (definitions.length > 0) renderFootnoteSection(definitions, ctx, next);
+}
+
+function renderParagraph(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
+  const { out } = ctx;
+  const tight = isTight(ancestors);
+  if (!tight) {
+    out.cr();
+    out.lit('<p>');
+  }
+  renderChildren(node, ctx, ancestors);
+  if (!tight) {
+    out.lit('</p>');
+    out.cr();
+  }
+}
+
+function renderList(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
+  const { out } = ctx;
+  const attrs = node.attrs ?? {};
+  const ordered = attrs['list_type'] === 'ordered';
+  out.cr();
+  out.lit(ordered ? `<ol${orderedStart(node)}>` : '<ul>');
+  out.cr();
+  renderChildren(node, ctx, ancestors);
+  out.cr();
+  out.lit(ordered ? '</ol>' : '</ul>');
+  out.cr();
+}
+
+function renderTaskItem(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
+  const { out } = ctx;
+  const attrs = node.attrs ?? {};
+  // Attribute order and the self-closing slash follow cmark-gfm, which is the
+  // engine GitHub runs — not the GFM spec prose, which disagrees and which
+  // upstream disables in its own test suite. See fidelity/spec/README.md.
+  const checked = attrs['checked'] === true ? ' checked=""' : '';
+  out.cr();
+  out.lit('<li>');
+  out.lit(`<input type="checkbox"${checked} disabled="" /> `);
+  renderChildren(node, ctx, ancestors);
+  out.lit('</li>');
+  out.cr();
+}
+
+function renderMath(node: MarkdownNode, ctx: Ctx): void {
+  const { out } = ctx;
+  const attrs = node.attrs ?? {};
+  // Inert placeholder; renderToSafeHtml hydrates it with KaTeX *after*
+  // sanitisation (KaTeX needs inline styles/MathML the allowlist must keep
+  // forbidding for document content). The unsafe path leaves it visible.
+  const display = attrs['display'] === true;
+  const cls = display ? 'onemark-math onemark-math-display' : 'onemark-math';
+  out.lit(`<span class="${cls}">${escapeHtml(node.literal ?? '')}</span>`);
+}
+
+function renderTruncated(node: MarkdownNode, ctx: Ctx): void {
+  const { out } = ctx;
+  const attrs = node.attrs ?? {};
+  // The engine refused this subtree for exceeding its depth limit. Say so in
+  // the output: silently dropping content is how a fidelity tool loses trust.
+  const limit = attrs['limit'];
+  out.lit(
+    `<span class="onemark-truncated" title="Content nested deeper than ${escapeHtml(String(limit ?? ''))} levels was not rendered">…</span>`,
+  );
+}
+
+/** One case per node type; the longer ones have their own function above. */
+function render(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
+  const { out } = ctx;
 
   switch (node.type) {
-    case 'document': {
-      // Footnote definitions are document-level siblings in the AST, but GitHub
-      // renders them collected into a single section at the end regardless of
-      // where they appeared in the source.
-      const kids = node.children ?? [];
-      const definitions = kids.filter((c) => c.type === 'footnote_definition');
-      const body = kids.filter((c) => c.type !== 'footnote_definition');
-
-      const next = [...ancestors, node];
-      for (const child of body) render(child, ctx, next);
-      if (definitions.length > 0) renderFootnoteSection(definitions, ctx, next);
+    case 'document':
+      renderDocument(node, ctx, ancestors);
       break;
-    }
 
-    case 'paragraph': {
-      const tight = isTight(ancestors);
-      if (!tight) {
-        out.cr();
-        out.lit('<p>');
-      }
-      renderChildren(node, ctx, ancestors);
-      if (!tight) {
-        out.lit('</p>');
-        out.cr();
-      }
+    case 'paragraph':
+      renderParagraph(node, ctx, ancestors);
       break;
-    }
 
-    case 'heading': {
-      const level = typeof attrs['level'] === 'number' ? attrs['level'] : 1;
-      out.cr();
-      if (ctx.options.headingAnchors === true) {
-        const slug = slugFor(plainText(node), ctx);
-        out.lit(`<h${level} id="user-content-${escapeHtml(slug)}">`);
-        out.lit(`<a class="anchor" href="#${escapeHref(slug)}" aria-hidden="true"></a>`);
-        renderChildren(node, ctx, ancestors);
-      } else {
-        out.lit(`<h${level}>`);
-        renderChildren(node, ctx, ancestors);
-      }
-      out.lit(`</h${level}>`);
-      out.cr();
+    case 'heading':
+      renderHeading(node, ctx, ancestors);
       break;
-    }
 
     case 'block_quote':
       out.cr();
@@ -299,17 +526,9 @@ function render(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
       out.cr();
       break;
 
-    case 'list': {
-      const ordered = attrs['list_type'] === 'ordered';
-      out.cr();
-      out.lit(ordered ? `<ol${orderedStart(node)}>` : '<ul>');
-      out.cr();
-      renderChildren(node, ctx, ancestors);
-      out.cr();
-      out.lit(ordered ? '</ol>' : '</ul>');
-      out.cr();
+    case 'list':
+      renderList(node, ctx, ancestors);
       break;
-    }
 
     case 'item':
       out.cr();
@@ -319,32 +538,13 @@ function render(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
       out.cr();
       break;
 
-    case 'task_item': {
-      // Attribute order and the self-closing slash follow cmark-gfm, which is the
-      // engine GitHub runs — not the GFM spec prose, which disagrees and which
-      // upstream disables in its own test suite. See fidelity/spec/README.md.
-      const checked = attrs['checked'] === true ? ' checked=""' : '';
-      out.cr();
-      out.lit('<li>');
-      out.lit(`<input type="checkbox"${checked} disabled="" /> `);
-      renderChildren(node, ctx, ancestors);
-      out.lit('</li>');
-      out.cr();
+    case 'task_item':
+      renderTaskItem(node, ctx, ancestors);
       break;
-    }
 
-    case 'footnote_reference': {
-      // GitHub's footnote shape (onemark-7et.3): bare <sup>, the
-      // user-content-prefixed fn/fnref names, and the aria-describedby wire
-      // to the section's sr-only heading. Normalizer R29 covers the hash
-      // suffix GitHub stamps onto these names.
-      const name = typeof attrs['name'] === 'string' ? attrs['name'] : '';
-      const num = ctx.footnoteNumbers.get(name) ?? 1;
-      out.lit(
-        `<sup><a href="#user-content-fn-${escapeHref(name)}" id="user-content-fnref-${escapeHtml(name)}" data-footnote-ref aria-describedby="footnote-label">${num}</a></sup>`,
-      );
+    case 'footnote_reference':
+      renderFootnoteReference(node, ctx);
       break;
-    }
 
     case 'footnote_definition':
       // Reached only if a definition escapes the document-level collection above.
@@ -368,104 +568,21 @@ function render(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
       renderChildren(node, ctx, ancestors);
       break;
 
-    case 'code_block': {
-      const lang = typeof attrs['lang'] === 'string' ? attrs['lang'] : '';
-
-      // Mermaid is client-side by nature: emit a standard fenced-code block
-      // (GitHub's static HTML also ships the source, tokenised as
-      // highlight-source-mermaid) and let the app hydrate it with the bundled
-      // mermaid at securityLevel 'strict' (see mermaid.ts). Keeping the
-      // block-shaped DOM makes the pre-hydration shape match GitHub's.
-      if (lang === 'mermaid') {
-        out.cr();
-        out.lit('<pre><code class="language-mermaid">');
-        out.lit(escapeHtml(node.literal ?? ''));
-        out.lit('</code></pre>');
-        out.cr();
-        break;
-      }
-
-      out.cr();
-      out.lit(lang ? `<pre><code class="language-${escapeHtml(lang)}">` : '<pre><code>');
-      const highlighted =
-        ctx.options.highlighter && lang
-          ? ctx.options.highlighter.highlight(
-              node.literal ?? '',
-              lang,
-              ctx.options.theme ?? 'light',
-            )
-          : null;
-      if (highlighted !== null) {
-        // Token markup is escaped inside the adapter; emit as-is.
-        out.lit(highlighted);
-      } else {
-        out.lit(escapeHtml(node.literal ?? ''));
-      }
-      out.lit('</code></pre>');
-      out.cr();
+    case 'code_block':
+      renderCodeBlock(node, ctx);
       break;
-    }
 
-    case 'math': {
-      // Inert placeholder; renderToSafeHtml hydrates it with KaTeX *after*
-      // sanitisation (KaTeX needs inline styles/MathML the allowlist must keep
-      // forbidding for document content). The unsafe path leaves it visible.
-      const display = attrs['display'] === true;
-      const cls = display ? 'onemark-math onemark-math-display' : 'onemark-math';
-      out.lit(`<span class="${cls}">${escapeHtml(node.literal ?? '')}</span>`);
+    case 'math':
+      renderMath(node, ctx);
       break;
-    }
 
-    case 'alert': {
-      // GitHub's alert structure — the vendored theme CSS keys on these exact
-      // classes. The octicon inside GitHub's title is presentational and is
-      // deliberately omitted (an empty title paragraph styles identically).
-      const kind = typeof attrs['alert_type'] === 'string' ? attrs['alert_type'] : 'note';
-      const title = kind.charAt(0).toUpperCase() + kind.slice(1);
-      out.cr();
-      out.lit(`<div class="markdown-alert markdown-alert-${escapeHtml(kind)}">`);
-      out.cr();
-      out.lit(`<p class="markdown-alert-title">${title}</p>`);
-      renderChildren(node, ctx, ancestors);
-      out.cr();
-      out.lit('</div>');
-      out.cr();
+    case 'alert':
+      renderAlert(node, ctx, ancestors);
       break;
-    }
 
-    case 'frontmatter': {
-      // GitHub renders YAML front matter in .md files as a key→value table.
-      // Flat `key: value` documents get that table; anything nested falls back
-      // to a visible pre block rather than pretending to parse YAML here.
-      const raw = node.literal ?? '';
-      const body = raw.replace(/^---\s*\n/, '').replace(/\n---\s*$/, '');
-      const lines = body.split('\n').filter((l) => l.trim().length > 0);
-      const flat = lines.filter((l) => /^[^\s:#][^:]*:\s+\S/.test(l));
-      out.cr();
-      if (lines.length > 0 && flat.length === lines.length) {
-        const rows = flat.map((l) => {
-          const i = l.indexOf(':');
-          return [l.slice(0, i).trim(), l.slice(i + 1).trim()] as const;
-        });
-        out.lit('<table>');
-        out.cr();
-        out.lit('<thead>');
-        for (const [key] of rows) out.lit(`<th>${escapeHtml(key)}</th>`);
-        out.lit('</thead>');
-        out.cr();
-        out.lit('<tbody><tr>');
-        for (const [, value] of rows) out.lit(`<td>${escapeHtml(value)}</td>`);
-        out.lit('</tr></tbody>');
-        out.cr();
-        out.lit('</table>');
-      } else {
-        out.lit('<pre class="onemark-frontmatter">');
-        out.lit(escapeHtml(body));
-        out.lit('</pre>');
-      }
-      out.cr();
+    case 'frontmatter':
+      renderFrontmatter(node, ctx);
       break;
-    }
 
     case 'html_block':
       out.cr();
@@ -510,73 +627,17 @@ function render(node: MarkdownNode, ctx: Ctx, ancestors: MarkdownNode[]): void {
       out.lit('</strong>');
       break;
 
-    case 'link': {
-      const url = typeof attrs['url'] === 'string' ? attrs['url'] : '';
-      const title = typeof attrs['title'] === 'string' ? attrs['title'] : '';
-      // An unsafe scheme costs the destination, not the text: the anchor stays
-      // so the document still reads, but it no longer goes anywhere.
-      const linkOk = !ctx.options.urlPolicy || isSafeUrl(url, 'link');
-      out.lit(linkOk ? `<a href="${escapeHref(url)}"` : '<a');
-      // TM-002 (onemark-5bw.6): with the URL policy on — the viewer path, and
-      // the only path renderToSafeHtml allows — a live anchor also carries
-      // noopener (the destination cannot reach back through window.opener) and
-      // noreferrer (the destination learns nothing about the reader). Only a
-      // live anchor carries it: a bare <a> has no destination to protect
-      // against. With the policy off (conformance suites, raw consumers) the
-      // output stays byte-identical to the specs, which know no rel.
-      if (linkOk && ctx.options.urlPolicy) out.lit(' rel="noopener noreferrer"');
-      if (title) out.lit(` title="${escapeHtml(title)}"`);
-      out.lit('>');
-      // Issue-link policy (onemark-7et.3): github.com renders a bare autolinked
-      // issue or pull URL with its anchor text shortened to `owner/repo#N`.
-      // The reference is fully determined by the URL, so this needs no
-      // repository context — unlike a bare `#123`, which stays text (PRD §7
-      // documented gap). The shortening rides the urlPolicy gate, so the
-      // conformance suites keep the byte-exact spec output, whose autolink
-      // text is the URL itself.
-      const shortened = linkOk && ctx.options.urlPolicy ? shortIssueLink(url) : undefined;
-      if (shortened !== undefined && isBareUrlText(node, url)) {
-        out.lit(escapeHtml(shortened));
-      } else {
-        renderChildren(node, ctx, ancestors);
-      }
-      out.lit('</a>');
+    case 'link':
+      renderLink(node, ctx, ancestors);
       break;
-    }
 
-    case 'image': {
-      const url = typeof attrs['url'] === 'string' ? attrs['url'] : '';
-      const title = typeof attrs['title'] === 'string' ? attrs['title'] : '';
-      // Dropping only `src` keeps the alt text, which is the accessible content
-      // (NFR-4) and is what a reader actually loses if the image is refused.
-      // TM-003 (onemark-5bw.7): `remoteImages: 'block'` applies the same
-      // degradation to remote sources — an http(s) request is the one that
-      // carries the reader's IP to a tracker; `data:` and relative paths do not.
-      const imageOk =
-        (!ctx.options.urlPolicy || isSafeUrl(url, 'image')) &&
-        !(ctx.options.remoteImages === 'block' && isRemoteUrl(url));
-      const src = imageOk ? ` src="${escapeHref(url)}"` : '';
-      // TM-003 (onemark-5bw.7): with the policy on, the destination learns
-      // nothing about the reader — same contract as the anchor `rel` above.
-      // With the policy off, output stays byte-identical to the specs, which
-      // know no referrerpolicy.
-      const referrer =
-        ctx.options.urlPolicy ? ' referrerpolicy="no-referrer"' : '';
-      out.lit(`<img${src}${referrer} alt="${escapeHtml(plainText(node))}"`);
-      if (title) out.lit(` title="${escapeHtml(title)}"`);
-      out.lit(' />');
+    case 'image':
+      renderImage(node, ctx);
       break;
-    }
 
-    case 'truncated': {
-      // The engine refused this subtree for exceeding its depth limit. Say so in
-      // the output: silently dropping content is how a fidelity tool loses trust.
-      const limit = attrs['limit'];
-      out.lit(
-        `<span class="onemark-truncated" title="Content nested deeper than ${escapeHtml(String(limit ?? ''))} levels was not rendered">…</span>`,
-      );
+    case 'truncated':
+      renderTruncated(node, ctx);
       break;
-    }
 
     case 'html_inline':
     case 'raw':

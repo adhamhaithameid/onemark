@@ -1,6 +1,6 @@
 # ADR-0025 — Two app modes: Viewer and Notes
 
-**Status:** Accepted · **Date:** 2026-11-15 · Amends PRD §3.1 and §6.2. Does not supersede ADR-0006 or ADR-0007.
+**Status:** Accepted, two-shell part superseded by [ADR-0036](0036-one-interface-tauri-everywhere.md) · **Date:** 2026-11-15 · Amends PRD §3.1 and §6.2. Does not supersede ADR-0006 or ADR-0007.
 
 ## Context
 

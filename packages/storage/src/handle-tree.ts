@@ -8,7 +8,7 @@ import {
   parseTreePath,
   type ParsedPath,
 } from './path.js';
-import type { OpfsDirectoryHandle, OpfsFileHandle } from './opfs.js';
+import type { OpfsDirectoryHandle } from './opfs.js';
 
 /**
  * The handle-tree engine shared by every browser provider (onemark-g61.6):
@@ -22,13 +22,24 @@ import type { OpfsDirectoryHandle, OpfsFileHandle } from './opfs.js';
  * interfaces; tests inject `test/fake-handle-root.ts`, which lets the full
  * contract suites run outside a browser.
  */
-export type { OpfsDirectoryHandle, OpfsFileHandle };
 
 const notFound = (e: unknown): boolean => e instanceof DOMException && e.name === 'NotFoundError';
 
 /** UTF-16 code-unit order: deterministic across machines (no locale). */
 const byName = (a: { name: string }, b: { name: string }): number =>
   a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+
+/**
+ * The text of a file, with its byte order mark. Other bytes are refused: shown
+ * as text and saved again, the file would be broken. Rust refuses them too.
+ */
+export function decodeText(bytes: ArrayBuffer, name: string): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error(`${name} is not a text file`);
+  }
+}
 
 /**
  * One provider over a directory handle. Subclasses fix the identity
@@ -74,14 +85,16 @@ export abstract class HandleTreeStorage implements TreeStorageProvider, StorageP
   }
 
   async read(ref: DocumentRef): Promise<string> {
+    let bytes: ArrayBuffer;
     try {
       const parsed = parseTreePath(ref.id);
       const parent = await this.dirAt(parentSegments(parsed.segments), false);
       const handle = await parent.getFileHandle(lastSegment(parsed.segments));
-      return await handle.getFile().then((f) => f.text());
+      bytes = await handle.getFile().then((f) => f.arrayBuffer());
     } catch {
       throw new Error(`unknown document: ${ref.id}`);
     }
+    return decodeText(bytes, ref.id);
   }
 
   async put(input: { name: string; content: string }): Promise<{ ref: DocumentRef }> {
@@ -314,7 +327,7 @@ export abstract class HandleTreeStorage implements TreeStorageProvider, StorageP
   ): Promise<void> {
     try {
       const file = await sourceDir.getFileHandle(fromName).then((h) => h.getFile());
-      await this.writeFile(targetDir, toName, await file.text());
+      await this.writeFile(targetDir, toName, await file.arrayBuffer());
       return;
     } catch (e) {
       if (!notFound(e)) throw e;
@@ -327,7 +340,7 @@ export abstract class HandleTreeStorage implements TreeStorageProvider, StorageP
   private async copyDirContents(source: OpfsDirectoryHandle, target: OpfsDirectoryHandle): Promise<void> {
     for await (const entry of source.values()) {
       if (entry.kind === 'file') {
-        const content = await source.getFileHandle(entry.name).then((h) => h.getFile().then((f) => f.text()));
+        const content = await source.getFileHandle(entry.name).then((h) => h.getFile().then((f) => f.arrayBuffer()));
         await this.writeFile(target, entry.name, content);
       } else {
         await this.copyDirContents(
@@ -338,7 +351,8 @@ export abstract class HandleTreeStorage implements TreeStorageProvider, StorageP
     }
   }
 
-  private async writeFile(dir: OpfsDirectoryHandle, name: string, content: string): Promise<void> {
+  /** Bytes for a copy: read as text, an image would not survive it. */
+  private async writeFile(dir: OpfsDirectoryHandle, name: string, content: string | ArrayBuffer): Promise<void> {
     const writable = await dir.getFileHandle(name, { create: true }).then((h) => h.createWritable());
     await writable.write(content);
     await writable.close();

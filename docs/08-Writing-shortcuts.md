@@ -10,7 +10,7 @@ every action below also works from the touch toolbar.
 | Action | Shortcut | Toolbar button | Inserts |
 |---|---|---|---|
 | Bold | `Mod-B` | **B** | `**text**` |
-| Italic | `Mod-I` | *I* | `*text*` |
+| Italic | `Mod-I` | *I* | `_text_` (as GitHub does) |
 | Inline code | `Mod-E` | `</>` | `` `code` `` |
 | Link | `Mod-K` | Link | `[text](url)` |
 
@@ -23,9 +23,32 @@ command keeps the text selected afterwards, so typing replaces it.
 |---|---|---|---|
 | Heading 1/2/3 | `Mod-Alt-1` / `Mod-Alt-2` / `Mod-Alt-3` | H1 / H2 / H3 | Prefix every selected line; the same level again removes it |
 | Block quote | `Mod-Shift-.` | quote glyph | Toggle `> ` on every selected line |
+| Numbered list | `Mod-Shift-7` | numbers | `1. ` on every selected line |
+| Bullet list | `Mod-Shift-8` | bullets | `- ` on every selected line |
 | Task item | `Mod-Shift-X` | task glyph | Plain line → `- [ ] …`; bare list item gains the box; task item → plain text |
 
+## The app
+
+| Action | Shortcut |
+|---|---|
+| New note | `Mod-N` |
+| Quick open | `Mod-P` |
+| Command palette | `Mod-Shift-P` |
+| Search notes | `Mod-Shift-F` |
+| Switch Read and Edit | `Mod-Shift-E` |
+| Hide or show the library | `Mod-\\` |
+| Settings | `Mod-,` |
+| Follow a link or tag in the editor | `Mod-click` |
+
 ## While typing
+
+| Type | Result |
+|---|---|
+| `[[` | Suggests notes to link to |
+| `#` and a letter | Suggests tags |
+| `/` on an empty line | Inserts a block |
+| A URL pasted over selected text | Makes the text a link |
+
 
 | Key | Behaviour |
 |---|---|

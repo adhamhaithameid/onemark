@@ -126,7 +126,10 @@ export async function createSyntaxHighlighter(): Promise<SyntaxHighlighter> {
 
   /** theme → colour → stable class name. Classes are content-addressed by colour. */
   const classes = new Map<'light' | 'dark', Map<string, string>>();
-  const classFor = (theme: 'light' | 'dark', color: string): string => {
+  const classFor = (theme: 'light' | 'dark', rawColor: string): string => {
+    // Themes write `#d73a49`, tokens carry `#D73A49`. As two keys, a token
+    // would get a class that `css()` of another instance does not know.
+    const color = rawColor.toLowerCase();
     let byColor = classes.get(theme);
     if (!byColor) {
       byColor = new Map();

@@ -9,14 +9,15 @@
 import { describe, expect, it } from 'vitest';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorSelection } from '@codemirror/state';
+import { forceParsing } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 
 import { TaskWidget, liveMarkdownExtension } from '../src/live-view/extensions.js';
 import { buildLiveDecorations, liveView } from '../src/live-view/liveView.js';
 import { toggleTaskMarkerAt } from '../src/live-view/widgets.js';
 
-function state(doc: string, cursor: number) {
-  return new EditorView({
+function state(doc: string, _cursor: number) {
+  const view = new EditorView({
     parent: (() => {
       const p = document.createElement('div');
       document.body.append(p);
@@ -26,6 +27,9 @@ function state(doc: string, cursor: number) {
     // liveView() is what places the decorations (and so the widget DOM).
     extensions: [markdown({ base: markdownLanguage, extensions: liveMarkdownExtension }), liveView()],
   });
+  // A cold first parse can take longer than CodeMirror's 20 ms.
+  forceParsing(view, doc.length, 5000);
+  return view;
 }
 
 /** Widget decorations in the set (ADR-0032: only task markers may have one). */
@@ -67,7 +71,7 @@ describe('task checkbox widgets (ADR-0032 / onemark-76u.13)', () => {
     view.destroy();
   });
 
-  it('a plain bullet list gets NO widget (bullets stay raw)', () => {
+  it('a plain bullet list gets no checkbox', () => {
     const doc = '- one\n- two\n';
     const view = state(doc, doc.length);
     expect(widgets(view)).toHaveLength(0);
@@ -125,11 +129,21 @@ describe('quote bars and raw elements (ADR-0032 / onemark-76u.13)', () => {
     view.destroy();
   });
 
-  it('table and bullet markers get no widget and no bar (raw in v2)', () => {
-    const doc = '| A | B |\n| - | - |\n| 1 | 2 |\n\n- item\n';
+  it('bullets show as bullets, except on the line of the cursor', () => {
+    const doc = '- one\n- two\n';
+    const view = state(doc, doc.length - 1);
+    view.dispatch({ selection: { anchor: doc.length - 1 } });
+    expect(view.contentDOM.querySelectorAll('.ol-bullet')).toHaveLength(1);
+    expect(view.contentDOM.querySelectorAll('.cm-line')[1]?.textContent).toBe('- two');
+    expect(view.state.doc.toString()).toBe(doc);
+    view.destroy();
+  });
+
+  it('a table keeps its text and gets the code font', () => {
+    const doc = '| A | B |\n| - | - |\n| 1 | 2 |\n\nend';
     const view = state(doc, doc.length);
-    expect(widgets(view)).toHaveLength(0);
-    expect(classes(view)).not.toContain('ol-quote');
+    expect(classes(view).filter((c) => c === 'ol-table')).toHaveLength(3);
+    expect(view.contentDOM.querySelector('.cm-line')?.textContent).toBe('| A | B |');
     view.destroy();
   });
 });

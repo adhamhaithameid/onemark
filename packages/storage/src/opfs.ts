@@ -9,7 +9,7 @@ import type { TreeStorageCapabilities } from './types.js';
  * which is what lets the storage contract run outside a browser.
  */
 export interface OpfsFileHandle {
-  getFile(): Promise<{ text(): Promise<string>; lastModified: number; size: number }>;
+  getFile(): Promise<{ arrayBuffer(): Promise<ArrayBuffer>; lastModified: number; size: number }>;
   createWritable(options?: { keepExistingData?: boolean }): Promise<{
     write(data: string | BufferSource | Blob): Promise<void>;
     close(): Promise<void>;

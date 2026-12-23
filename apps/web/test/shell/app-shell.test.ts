@@ -1,0 +1,280 @@
+// @vitest-environment jsdom
+/**
+ * The whole app shell with the real engine, the real Rust index (WASM) and
+ * storage in memory. Each test does what a user does and checks the files.
+ */
+import type { MarkdownEngine } from '@onemark/engine';
+import { loadNodeEngine, loadNodeNoteLibrary } from '@onemark/engine/node';
+import { renderToUnsafeBlocks } from '@onemark/renderer';
+import { GFM_OPTIONS } from '@onemark/engine';
+import { AtomicStorageProvider, InMemoryLibraryStore, MemoryStorage } from '@onemark/storage';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createWebNoteIndex } from '../../src/note-index.js';
+import { createAppShell, type AppShell, type Library } from '../../src/shell/app-shell.js';
+import type { KV } from '../../src/shell/settings.js';
+
+let engine: MarkdownEngine;
+let shell: AppShell | undefined;
+let root: HTMLElement;
+let tree: MemoryStorage;
+let library: Library;
+let kv: KV;
+
+beforeAll(async () => {
+  engine = await loadNodeEngine();
+  // jsdom has no layout and no modal dialogs.
+  Element.prototype.scrollIntoView = () => {};
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement, value?: string) {
+    if (value !== undefined) this.returnValue = value;
+    this.open = false;
+    this.dispatchEvent(new Event('close'));
+  };
+});
+
+beforeEach(async () => {
+  const stored = new Map<string, string>();
+  kv = {
+    getItem: (key) => stored.get(key) ?? null,
+    setItem: (key, value) => void stored.set(key, value),
+    removeItem: (key) => void stored.delete(key),
+  };
+  tree = new MemoryStorage();
+  await tree.createFolder('docs');
+  await tree.createFile('Home.md', '# Home\n\nSee [[Plan]].\n');
+  await tree.createFile('docs/Plan.md', '# Plan\n\n#work/launch\n\n- [ ] ship\n');
+  const wasm = loadNodeNoteLibrary();
+  library = {
+    id: 'test',
+    name: 'Notes',
+    tree,
+    storage: new AtomicStorageProvider(tree),
+    index: createWebNoteIndex(tree, async (request) => wasm.handle(request)),
+    markers: new InMemoryLibraryStore(),
+    image: async () => null,
+    saveImage: async () => {},
+  };
+});
+
+afterEach(async () => {
+  await shell?.destroy();
+  shell = undefined;
+  document.body.replaceChildren();
+});
+
+async function start(change: Partial<Library> = {}): Promise<AppShell> {
+  root = document.createElement('div');
+  document.body.replaceChildren(root);
+  shell = createAppShell(root, {
+    library: { ...library, ...change },
+    kv,
+    engine,
+    renderHtml: async (source) => renderToUnsafeBlocks(await engine.parse(source, GFM_OPTIONS), { headingAnchors: true }),
+    libraryMenu: () => [],
+  });
+  await vi.waitFor(() => expect(change.singleFile ?? root.querySelector('.om-row')).toBeTruthy());
+  return shell;
+}
+const files = async (): Promise<string[]> => (await tree.listTree()).filter((e) => e.kind === 'file').map((e) => e.path);
+const read = async (path: string): Promise<string> => tree.read({ ...(await tree.stat(path)), id: path });
+const rows = (): string[] => [...root.querySelectorAll('.om-row-title')].map((r) => r.textContent ?? '');
+const press = (text: string, scope: ParentNode = document): void => {
+  const button = [...scope.querySelectorAll('button')].find((b) => (b.textContent || b.title) === text);
+  if (!button) throw new Error(`no button "${text}"`);
+  button.click();
+};
+const pane = (): HTMLElement => root.querySelector('.onemark-preview-pane') as HTMLElement;
+
+describe('reading', () => {
+  it('lists the notes and shows one as GitHub renders it', async () => {
+    const app = await start();
+    expect(rows().sort()).toEqual(['Home', 'Plan']);
+    await app.openNote('Home.md');
+    expect(pane().querySelector('h1')?.textContent).toBe('Home');
+    expect(root.dataset['view']).toBe('read');
+  });
+
+  it('follows a wikilink, and the next note replaces the last one', async () => {
+    const app = await start();
+    await app.openNote('Home.md');
+    pane().querySelector<HTMLElement>('.om-wikilink')!.click();
+    await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe('docs/Plan.md'));
+    await vi.waitFor(() => expect(app.workspace.tabs()).toHaveLength(1));
+  });
+
+  it('filters by tag, folder and open tasks', async () => {
+    await start();
+    for (const [name, expected] of [['work', ['Plan']], ['docs', ['Plan']], ['To do', ['Plan']], ['Untagged', ['Home']]] as const) {
+      const button = [...root.querySelectorAll<HTMLElement>('.om-nav-row')].find(
+        (r) => r.querySelector('.om-nav-label')?.textContent === name,
+      );
+      button!.click();
+      await vi.waitFor(() => expect(rows()).toEqual(expected));
+    }
+  });
+
+  it('ticks a task in the file', async () => {
+    const app = await start();
+    await app.openNote('docs/Plan.md');
+    const box = pane().querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    box.click();
+    await vi.waitFor(async () => expect(await read('docs/Plan.md')).toContain('- [x] ship'), { timeout: 4000 });
+  });
+});
+
+describe('writing', () => {
+  it('saves a new note, and names the file after its title when the user leaves', async () => {
+    const app = await start();
+    app.run('new-tab');
+    await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe('Untitled.md'));
+    expect(root.dataset['view']).toBe('live');
+    app.workspace.setDocumentText('# Trip: Aswan / Luxor\n\ntext');
+    await app.openNote('Home.md');
+    expect(await files()).toContain('Trip Aswan Luxor.md');
+    expect(await files()).not.toContain('Untitled.md');
+    expect(await read('Trip Aswan Luxor.md')).toBe('# Trip: Aswan / Luxor\n\ntext');
+  });
+
+  it('leaves no file behind for a note without text', async () => {
+    const app = await start();
+    app.run('new-tab');
+    await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe('Untitled.md'));
+    await app.openNote('Home.md');
+    await vi.waitFor(async () => expect(await files()).toEqual(['docs/Plan.md', 'Home.md']));
+  });
+
+  it('keeps an edited note in its own tab', async () => {
+    const app = await start();
+    await app.openNote('Home.md');
+    app.workspace.setDocumentText('# Home\n\nedited');
+    await app.openNote('docs/Plan.md');
+    expect(app.workspace.tabs()).toHaveLength(2);
+  });
+});
+
+describe('managing files', () => {
+  async function menu(path: string): Promise<void> {
+    root.querySelector(`[data-path="${path}"]`)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }));
+  }
+
+  it('renames an open note, and later edits go to the new file', async () => {
+    const app = await start();
+    await app.openNote('docs/Plan.md');
+    await menu('docs/Plan.md');
+    press('Rename…');
+    const input = document.querySelector<HTMLInputElement>('dialog input')!;
+    input.value = 'Roadmap';
+    (document.querySelector('dialog') as HTMLDialogElement).close('ok');
+    await vi.waitFor(async () => expect(await files()).toEqual(['docs/Roadmap.md', 'Home.md']));
+    await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe('docs/Roadmap.md'));
+    app.workspace.setDocumentText('new text');
+    await app.workspace.save();
+    expect(await files()).toEqual(['docs/Roadmap.md', 'Home.md']);
+    expect(await read('docs/Roadmap.md')).toBe('new text');
+  });
+
+  it('deletes a note and brings it back with Undo', async () => {
+    const app = await start();
+    await app.openNote('docs/Plan.md');
+    await menu('docs/Plan.md');
+    press('Delete');
+    await vi.waitFor(async () => expect(await files()).toEqual(['Home.md']));
+    await vi.waitFor(() => expect(document.querySelector('.om-toast')).toBeTruthy());
+    press('Undo');
+    await vi.waitFor(async () => expect(await files()).toEqual(['docs/Plan.md', 'Home.md']));
+    expect(await read('docs/Plan.md')).toContain('- [ ] ship');
+  });
+
+  it('pins a note to the top', async () => {
+    const app = await start();
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    const last = [...root.querySelectorAll<HTMLElement>('.om-row')].at(-1)!.dataset['path'] as string;
+    await menu(last);
+    press('Pin');
+    await vi.waitFor(() => expect(root.querySelector<HTMLElement>('.om-row')!.dataset['path']).toBe(last));
+    void app;
+  });
+});
+
+describe('the disk', () => {
+  it('takes a change from another program when the note has no edits', async () => {
+    let changed = (): void => {};
+    const app = await start({ watch: async (onChange) => ((changed = onChange), () => {}) });
+    await app.openNote('Home.md');
+    await app.openNote('docs/Plan.md');
+    app.workspace.setDocumentText('mine');
+    await app.workspace.save();
+    await app.openNote('Home.md');
+    // `docs/Plan.md` is in the background; the old watch missed it.
+    await tree.remove({ ...(await tree.stat('docs/Plan.md')), id: 'docs/Plan.md' });
+    await tree.createFile('docs/Plan.md', 'theirs');
+    await vi.waitFor(() => (changed(), expect(app.workspace.tabs().map((t) => app.workspace.tabState(t.id)?.text)).toContain('theirs')));
+    expect(document.querySelector('dialog')).toBeNull();
+  });
+});
+
+describe('sessions and single files', () => {
+  it('opens the same note after a restart', async () => {
+    const app = await start();
+    await app.openNote('docs/Plan.md');
+    await app.destroy();
+    const again = await start();
+    await vi.waitFor(() => expect(again.workspace.currentRef()?.path).toBe('docs/Plan.md'));
+  });
+
+  it('shows one file without the library', async () => {
+    const app = await start({ singleFile: 'Home.md' });
+    await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe('Home.md'));
+    expect(root.querySelector('.om-list, .om-nav')).toBeNull();
+    expect(kv.getItem('onemark.session.test')).toBeNull();
+  });
+});
+
+describe('commands', () => {
+  it('every command of the menu does something', async () => {
+    const app = await start();
+    expect(app.run('bold')).toBe(false); // no note is open
+    await app.openNote('Home.md');
+    expect(app.run('bold')).toBe(false); // the note is not in the editor
+    app.run('toggle-edit');
+    expect(root.dataset['view']).toBe('live');
+    expect(app.run('bold')).toBe(true);
+    app.run('toggle-sidebar');
+    expect(root.dataset['sidebar']).toBe('false');
+    app.run('search'); // needs the list, so it shows it
+    expect(root.dataset['sidebar']).toBe('true');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Search notes');
+    app.run('toggle-theme');
+    expect(document.documentElement.dataset['theme']).toBe('light');
+    app.run('toggle-theme');
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+    for (const id of ['settings', 'quick-open', 'commands']) {
+      app.run(id);
+      expect(document.querySelectorAll('dialog')).toHaveLength(1);
+      document.querySelector('dialog')!.close();
+    }
+    expect(app.run('unknown')).toBe(false);
+  });
+
+  it('the palette finds a note and opens it', async () => {
+    const app = await start();
+    app.run('quick-open');
+    const input = document.querySelector<HTMLInputElement>('.om-palette-input')!;
+    input.value = 'plan';
+    input.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => expect(document.querySelectorAll('[role="option"]')).toHaveLength(2)); // Home links to Plan
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe('docs/Plan.md'));
+  });
+
+  it('adds Markdown files and refuses others', async () => {
+    const app = await start();
+    const file = (name: string, body: string): File => Object.assign(new File([body], name), { text: async () => body });
+    await app.importFiles([file('Home.md', '# Other home'), file('photo.png', 'x')]);
+    expect(await files()).toEqual(['docs/Plan.md', 'Home 2.md', 'Home.md']);
+    expect(await read('Home.md')).toContain('See [[Plan]]');
+  });
+});

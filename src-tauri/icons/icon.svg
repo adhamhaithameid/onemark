@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Full bleed: iOS and Android cut their own shape; macOS uses the inset copy. -->
+  <rect width="1024" height="1024" fill="#c8412d"/>
+  <g fill="none" stroke="#fff" stroke-width="92" stroke-linecap="square" stroke-linejoin="miter">
+    <path d="M304 600V326l208 208 208-208v274"/>
+    <path d="M304 744h416"/>
+  </g>
+</svg>

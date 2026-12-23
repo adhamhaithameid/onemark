@@ -38,8 +38,8 @@ The review found six gaps. The **web build has no CSP**, so the sanitiser is its
 - **Engine:** `comrak` in Rust, as WASM on web and native in the shell. Parses untrusted markdown to an AST. (`crates/onemark-engine`, `crates/onemark-wasm`)
 - **Renderer:** TypeScript. AST to HTML, then DOMPurify, then KaTeX and Mermaid hydration. (`packages/renderer/src/safe.ts`, `sanitize.ts`, `url-policy.ts`, `mermaid.ts`)
 - **Web app:** one page, CodeMirror editor, preview pane filled through `innerHTML` after sanitising. (`apps/web/src/workspace.ts:84`)
-- **Storage:** memory, OPFS (web), a folder through the Tauri `dialog` and `fs` plugins (desktop). (`packages/storage`, `apps/web/src/tauri-folder-storage.ts`)
-- **Tauri shell:** two commands (`greet`, `parse_markdown`), plugins `dialog` and `fs`, one capability file, one CSP. (`src-tauri/src/lib.rs`, `src-tauri/capabilities/default.json`, `src-tauri/tauri.conf.json`)
+- **Storage:** memory, OPFS (web), a folder through the app's own Rust commands (Tauri). (`packages/storage`, `src-tauri/src/library.rs`)
+- **Tauri shell:** the commands of `library.rs` and `appdata.rs`, plugins `dialog` (called from Rust), `fs` (watch only) and `opener`, one capability file, one CSP. (`src-tauri/src/lib.rs`)
 - **Sync (not wired, A4):** WebDAV adapter, URL guard, two-way engine. (`packages/sync/src`)
 - **CI and deploy:** GitHub Actions, GitHub Pages. (`.github/workflows/ci.yml`, `deploy.yml`)
 
@@ -47,8 +47,8 @@ The review found six gaps. The **web build has no CSP**, so the sanitiser is its
 
 - **Hostile file or folder → storage → engine.** Bytes: UTF-8 markdown, file names. Channel: Tauri `fs` plugin (desktop), OPFS or drop (web). Guarantee: desktop scope is limited to the picked folder at runtime. No size limit, no name check, no symlink check in app code.
 - **Engine → renderer → preview pane.** Bytes: AST, then HTML. Channel: in-process, worker for parse and render, main thread for sanitising. Guarantee: allowlist sanitiser, URL policy forced on, fail-closed on a weak DOM. KaTeX and Mermaid output is added after the sanitiser.
-- **Webview → Rust shell (IPC).** Bytes: `parse_markdown(source)`, `greet(name)`, plugin calls. Channel: Tauri IPC. Guarantee: capability `default` for window `main`. No `remote` origins listed.
-- **Webview → fs plugin → disk.** Bytes: paths, file text. Guarantee: scope from the dialog pick. Permissions include `write-text-file` and `remove`.
+- **Webview → Rust shell (IPC).** Bytes: a folder, a relative path, file text, index requests. Channel: Tauri IPC. Guarantee: Rust keeps the list of folders that the user opened and refuses any other root (`Library::check`); then `verify_tree_path` refuses a path that leaves it. The file that stores the list is closed to `appdata_write`. Updated 2026-12-23.
+- **Webview → fs plugin.** Watch events only. The capability grants no read and no write.
 - **Webview → internet.** Bytes: image requests (desktop CSP allows `https:`), link navigation (no guard), sync requests (CSP `connect-src 'self'` blocks them in the shell today).
 - **CI → Pages.** Bytes: built site. Guarantee: bundle budget gate. No audit step.
 

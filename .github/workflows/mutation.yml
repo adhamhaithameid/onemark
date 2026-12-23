@@ -1,0 +1,54 @@
+name: Mutation
+
+# Changes the code in small ways and expects a test to fail. A change that no
+# test notices is a test that is missing.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1'
+  pull_request:
+    paths: ['crates/onemark-index/**', 'src-tauri/src/**', 'apps/web/src/**', 'apps/web/test/**', 'stryker.conf.json', '.github/workflows/mutation.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust — note index
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with: { tool: cargo-mutants }
+      # Code 2: a mutant survived, so the job fails. Code 3: no survivor, but a
+      # mutant looped for ever until the timeout, which is a catch too.
+      - run: cargo mutants -p onemark-index -j 2 --no-shuffle --timeout 60 || [ $? -eq 3 ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: mutants-rust, path: mutants.out }
+
+  typescript:
+    name: TypeScript — code that touches files and pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@9bbca1e9dc2902adb87e8780fe5c98796985a62d # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22, cache: pnpm }
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with: { tool: wasm-bindgen-cli@0.2.127 }
+      - run: pnpm install --frozen-lockfile
+      - run: ./scripts/build-wasm.sh
+      # Fails below 85% of killed mutants (stryker.conf.json).
+      - run: pnpm exec stryker run
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: mutants-typescript, path: build/ci/mutation.html, if-no-files-found: ignore }

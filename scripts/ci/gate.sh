@@ -18,6 +18,10 @@
 #   diff-coverage   >= 70 percent line coverage on lines added/modified against
 #                   origin/${CHANGE_TARGET:-master} (scripts/ci/diff-coverage.mjs;
 #                   < 20 executable changed lines emits ::warning:: only)
+#   lint            ESLint with type information: no `any`, no lost promise,
+#                   complexity limits
+#   unused          knip: dead files, dead exports, wrong dependencies
+#   crap            complexity against coverage, per function, at most 30
 #   boundaries      pnpm lint:boundaries (dependency-cruiser entry points, no cycles)
 #   bundle          builds apps/web (WASM included) and runs scripts/check-bundle.mjs
 #                   (M6: initial payload <= 2 MB gzipped)
@@ -26,9 +30,7 @@
 #   rust            cargo fmt/clippy/test on both Rust roots (CI keeps the
 #                   dedicated `rust` job as the canonical blocking gate; this
 #                   slot exists for local runs)
-#   mutation        StrykerJS scoped to files changed vs the base branch — NOT
-#                   configured yet (bead: promotion tracked separately). Emits
-#                   ::warning:: until stryker.conf exists, then --break-at 80.
+# Mutation tests run in their own workflow, mutation.yml.
 #
 # Each run writes build/ci/logs/<name>.log and build/ci/results/<name>
 # (pass, fail, warn) and appends ::warning:: lines to build/ci/warnings.txt.
@@ -89,7 +91,9 @@ case "$name" in
     for project in apps/web apps/marketing packages/engine packages/renderer packages/storage packages/design-tokens; do
       if [ ! -f "$project/tsconfig.json" ]; then continue; fi
       note "== type-coverage: $project =="
-      run corepack pnpm exec type-coverage --project "$project/tsconfig.json" --at-least "${TYPE_COVERAGE_MIN:-80}" --detail || rc=1
+      # The marketing site has 98.6%; everything that ships in the app has 99.9%.
+      min=99; [ "$project" = apps/marketing ] && min=98
+      run corepack pnpm exec type-coverage --project "$project/tsconfig.json" --at-least "${TYPE_COVERAGE_MIN:-$min}" --detail || rc=1
     done
     [ "$rc" -eq 0 ] && finish pass || finish fail
     ;;
@@ -163,7 +167,7 @@ case "$name" in
       done
       run corepack pnpm --filter @onemark/web exec playwright install chromium --with-deps || rc=1
       if [ "$rc" -eq 0 ]; then
-        OM_E2E_SERVER=external run corepack pnpm --filter @onemark/web test:e2e || rc=1
+        OM_E2E_SERVER=external run corepack pnpm --filter @onemark/web test:e2e --project chromium || rc=1
       fi
       lsof -ti tcp:4173 | xargs kill -9 2>/dev/null || true
     fi
@@ -182,13 +186,17 @@ case "$name" in
     [ "$rc" -eq 0 ] && finish pass || finish fail
     ;;
 
-  mutation)
-    if [ ! -f stryker.conf.json ]; then
-      warn "mutation gate not configured yet (StrykerJS); track the promotion bead"
-      finish warn
-    fi
-    run corepack pnpm exec stryker run --concurrency 4 || rc=$?
-    [ "${rc:-0}" -eq 0 ] && finish pass || finish fail
+  lint)
+    run corepack pnpm lint && finish pass || finish fail
+    ;;
+
+  unused)
+    run corepack pnpm lint:unused && finish pass || finish fail
+    ;;
+
+  crap)
+    # Reads the coverage files of the coverage gate, so it runs after it.
+    run corepack pnpm crap && finish pass || finish fail
     ;;
 
   *)

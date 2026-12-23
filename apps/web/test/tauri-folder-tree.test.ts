@@ -30,15 +30,6 @@ function fakeAdapter(seed: Record<string, Node> = {}) {
   const isInside = (abs: string): boolean => abs === ROOT || abs.startsWith(`${ROOT}/`);
 
   const adapter: FolderTreeAdapter & { renameReplace(from: string, to: string): Promise<void> } = {
-    // --- v1 surface (unchanged shape) ---
-    async pickFolder() {
-      return ROOT;
-    },
-    async readDir(path) {
-      return [...fs.entries()]
-        .filter(([p, n]) => parentOf(p) === path && n.kind !== 'dir')
-        .map(([p]) => baseOf(p));
-    },
     async exists(path) {
       return fs.has(path);
     },
@@ -77,11 +68,6 @@ function fakeAdapter(seed: Record<string, Node> = {}) {
         if (key === path || key.startsWith(`${path}/`)) fs.delete(key);
       }
     },
-    async kvGet() {
-      return null;
-    },
-    async kvSet() {},
-    // --- v2 tree surface ---
     async readDirEntries(path) {
       if (!fs.has(path) || fs.get(path)?.kind === 'file') throw new Error(`not a folder: ${path}`);
       return [...fs.entries()]
@@ -154,6 +140,12 @@ function fakeAdapter(seed: Record<string, Node> = {}) {
       if (!fs.has(path)) throw new Error(`not found: ${path}`);
       trashed.push(path);
       await adapter.remove(path);
+    },
+    currentRoot() {
+      return ROOT;
+    },
+    async openFolder() {
+      return true;
     },
     async verifyInRootPath(root, relPath) {
       if (vetoed.has(relPath)) throw new Error(`vetoed by verify: ${relPath}`);
@@ -323,28 +315,5 @@ describe('TauriFolderTree specifics', () => {
       'Beta.md', // markdown filter drops photo.png
       'alpha.md',
     ]);
-  });
-
-  it('restores the remembered folder across a relaunch', async () => {
-    const adapter = fakeAdapter({ 'readme.md': node('# hi') });
-    let remembered: string | null = null;
-    const kvAdapter: FolderTreeAdapter = {
-      ...adapter,
-      async kvGet(key: string) {
-        return remembered;
-      },
-      async kvSet(key: string, value: string) {
-        remembered = value;
-      },
-    };
-    const first = new TauriFolderTree(kvAdapter);
-    expect(await first.restore()).toBe(false); // nothing remembered yet
-    await first.openFolder();
-    expect(remembered).toBe(ROOT);
-
-    const second = new TauriFolderTree(kvAdapter);
-    expect(await second.restore()).toBe(true);
-    expect(second.currentRoot()).toBe(ROOT);
-    expect((await second.listTree()).map((e) => e.path)).toEqual(['readme.md']);
   });
 });

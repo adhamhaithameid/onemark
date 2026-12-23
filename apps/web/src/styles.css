@@ -1,268 +1,567 @@
 /*
- * App shell chrome (onemark-4mr.1/4mr.9). Document styling lives in the
- * vendored theme sheets; every colour, space and control size here comes
- * from the generated token sheet (ADR-0017), imported in main.ts before
- * this file.
+ * The app interface. Note styling comes from the vendored GitHub sheets in
+ * public/themes; every colour, space and size here comes from the generated
+ * tokens (ADR-0017), which main.ts imports first.
  *
- * Shell composition keys off `data-mode` on <body>: the Viewer shows
- * toolbar + split pane only; Notes adds the sidebar and the tab strip.
- * Breakpoints: desktop >=1024 (3-pane), tablet 768-1023 (2-pane, sidebar
- * drawer), phone <768 (1-pane, drawers).
+ * Layout: three columns from 1100 px, two from 720 px (the library slides
+ * in), one below that. `data-*` on `.om-app` carries the state.
  */
 
-html,
-body {
-  margin: 0;
-  height: 100%;
-}
+@layer base, parts;
 
-/* View switcher (onemark-76u.2): a segmented control, one button per view. */
-.onemark-view-switcher { display: inline-flex; gap: 2px; }
-.onemark-view-switcher button {
-  border: 1px solid #d1d9e0; background: transparent; padding: 2px 10px;
-  font: inherit; font-size: 12px; cursor: pointer; color: inherit;
-}
-.onemark-view-switcher button:first-child { border-radius: 6px 0 0 6px; }
-.onemark-view-switcher button:last-child { border-radius: 0 6px 6px 0; }
-.onemark-view-switcher button + button { border-left: none; }
-.onemark-view-switcher button[data-active] { background: #d1d9e0; font-weight: 600; }
+@layer base {
+  html,
+  body {
+    margin: 0;
+    height: 100%;
+    /* The app scrolls inside its columns, never as a page. */
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
 
-#app { flex: 1; min-height: 0; }
-.onemark-workspace { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.onemark-editor-pane { flex: 1 1 50%; overflow: hidden; border-right: 1px solid #d1d9e0; }
-.onemark-editor-pane .cm-editor { height: 100%; }
-/* With a formatting bar (onemark-76u.4) each tab's host stacks bar + editor. */
-.om-editor-host.has-formatting-bar { display: flex; flex-direction: column; }
-.om-editor-host.has-formatting-bar .cm-editor { flex: 1 1 auto; min-height: 0; }
-.onemark-formatting-bar {
-  display: flex; gap: 2px; align-items: stretch;
-  padding: 4px 8px; border-bottom: 1px solid #d1d9e0; flex: none;
-}
-.onemark-formatting-bar button {
-  border: none; background: transparent; color: inherit;
-  min-width: 32px; min-height: 32px; padding: 0 8px;
-  font: inherit; font-size: 13px; cursor: pointer; border-radius: 6px;
-  touch-action: manipulation;
-}
-.onemark-formatting-bar button:hover { background: #d1d9e0; }
-.onemark-formatting-bar button:focus-visible { outline: 2px solid #0969da; outline-offset: 1px; }
-.onemark-formatting-bar button[data-action='bold'] { font-weight: 700; }
-.onemark-formatting-bar button[data-action='italic'] { font-style: italic; }
-.onemark-formatting-bar button[data-action='code'] { font-family: ui-monospace, monospace; font-size: 12px; }
+  body {
+    background: var(--om-bg);
+    color: var(--om-text);
+    font: var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
+    -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
 
-/* PDF via the browser's print dialog (onemark-76u.9): chrome goes away, the
-   rendered preview is the page — from any view. */
-@media print {
-  .onemark-toolbar, .onemark-editor-pane { display: none !important; }
-  .onemark-preview-pane, .onemark-workspace[data-view='live'] .onemark-preview-pane {
-    display: block !important;
-    flex: 1 1 100% !important;
-    overflow: visible !important;
-    height: auto !important;
-    border: none !important;
+  :where(.om-app, .om-menu, .om-dialog, .om-toast) :where(button, input) {
+    font: inherit;
+    color: inherit;
+  }
+
+  :where(.om-app, .om-menu, .om-dialog, .om-toast) button {
+    border: 0;
+    background: none;
+    padding: 0;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: manipulation;
+  }
+
+  :where(.om-app, .om-menu, .om-dialog) h1,
+  :where(.om-app, .om-menu, .om-dialog) h2 {
+    margin: 0;
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  :focus-visible {
+    outline: var(--om-focus-ring-width) solid var(--om-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .om-icon {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Dots are strokes without length: they need more weight. */
+  [aria-label='More actions'] .om-icon {
+    stroke-width: 2.75;
+  }
+
+  .om-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .onemark-hidden {
+    display: none !important;
   }
 }
-.onemark-preview-pane { flex: 1 1 50%; overflow: auto; padding: 16px 24px; box-sizing: border-box; }
 
-/* Views (onemark-76u.2): one pane or both. The data-view attribute carries
-   the state for future per-view styling; .onemark-hidden does the layout. */
-.onemark-hidden { display: none !important; }
-.onemark-workspace[data-view='read'] .onemark-preview-pane,
-.onemark-workspace[data-view='source'] .onemark-editor-pane,
-.onemark-workspace[data-view='live'] .onemark-editor-pane { flex: 1 1 100%; }
-/* Live is a document, not a code editor: no gutter, no active-line chrome. */
-.onemark-workspace[data-view='live'] .cm-gutters { display: none; }
-.onemark-workspace[data-view='live'] .cm-content { font-family: system-ui, sans-serif; }
-
-body {
+/* ── Columns ───────────────────────────────────────────────────────────── */
+.om-app {
+  --om-hover: color-mix(in srgb, var(--om-text) 6%, transparent);
+  --om-selected: color-mix(in srgb, var(--om-primary) 11%, transparent);
+  --om-head: 52px;
   display: grid;
-  grid-template:
-    'toolbar toolbar' auto
-    'sidebar app' 1fr
-    / auto 1fr;
-  background: var(--om-bg);
-  color: var(--om-text);
-  font:
-    var(--om-weight-regular) var(--om-font-size-base) / var(--om-line-height-base)
-    var(--om-font-ui);
-  -webkit-font-smoothing: antialiased;
+  grid-template-columns: 220px 300px minmax(0, 1fr);
+  height: 100dvh;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
-/* Notes adds a status-bar row (onemark-4mr.6); Viewer keeps the two-row grid. */
-body[data-mode='notes'] {
-  grid-template:
-    'toolbar toolbar' auto
-    'sidebar app' 1fr
-    'statusbar statusbar' auto
-    / auto 1fr;
+.om-app[data-single='true'] {
+  grid-template-columns: minmax(0, 1fr);
 }
 
-/* Phone Notes adds the formatting bar above the status bar (onemark-4mr.8). */
-@media (max-width: 767px) {
-  body[data-mode='notes'] {
-    grid-template:
-      'toolbar toolbar' auto
-      'sidebar app' 1fr
-      'formatbar formatbar' auto
-      'statusbar statusbar' auto
-      / auto 1fr;
-  }
-}
-
-:focus-visible {
-  outline: var(--om-focus-ring-width) solid var(--om-focus-ring);
-  outline-offset: var(--om-focus-ring-offset);
-}
-
-/* ── Toolbar ──────────────────────────────────────────────────────────── */
-.onemark-toolbar {
-  grid-area: toolbar;
+.om-nav,
+.om-list,
+.om-note {
+  min-width: 0;
+  min-height: 0;
   display: flex;
-  gap: var(--om-space-3);
-  align-items: center;
-  padding: var(--om-space-2) var(--om-space-3) var(--om-space-2) var(--om-space-4);
+  flex-direction: column;
+}
+
+.om-nav {
   background: var(--om-surface);
-  border-bottom: var(--om-border-width-thin) solid var(--om-border);
+  border-right: 1px solid var(--om-border);
 }
 
-.onemark-toolbar strong {
-  font-size: var(--om-font-size-sm);
-  font-weight: var(--om-weight-semibold);
-  letter-spacing: var(--om-letter-spacing-wide);
+.om-list {
+  background: var(--om-surface);
+  border-right: 1px solid var(--om-border);
 }
 
-.onemark-toolbar button {
-  display: inline-flex;
+.om-note {
+  background: var(--om-bg);
+}
+
+.om-nav-top,
+.om-list-head,
+.om-note-head {
+  display: flex;
   align-items: center;
-  height: var(--om-control-sm);
+  gap: var(--om-space-1);
+  flex: none;
+  height: var(--om-head);
+  box-sizing: border-box;
   padding: 0 var(--om-space-3);
-  border: var(--om-border-width-thin) solid var(--om-border);
-  border-radius: var(--om-radius-md);
-  background: var(--om-surface-raised);
-  color: var(--om-text);
-  font:
-    var(--om-weight-medium) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
-  cursor: pointer;
-  white-space: nowrap;
+}
+
+.om-icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--om-radius-sm);
+  color: var(--om-text-muted);
   transition: var(--om-transition-colors);
 }
 
-.onemark-toolbar button:hover {
-  border-color: var(--om-border-strong);
+.om-icon-button[aria-pressed='true'] {
+  color: var(--om-primary);
 }
 
-.onemark-toolbar button:active {
-  transform: translateY(1px);
+.om-pin-button[aria-pressed='true'] .om-icon {
+  fill: currentColor;
 }
 
-/* The inline-flex rule above outranks the UA [hidden] sheet; restate it so
-   the hidden attribute keeps working (the folder button hides on web). */
-.onemark-toolbar button[hidden] {
+/* ── Library ───────────────────────────────────────────────────────────── */
+.om-library-button {
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-1);
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--om-space-2) !important;
+  border-radius: var(--om-radius-sm);
+  font-weight: var(--om-weight-semibold) !important;
+}
+
+.om-library-button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.om-library-button .om-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--om-text-muted);
+}
+
+.om-nav-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--om-space-2) var(--om-space-4);
+}
+
+.om-nav-group + .om-nav-group {
+  margin-top: var(--om-space-4);
+}
+
+.om-nav-head {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  color: var(--om-text-muted);
+}
+
+.om-nav-head h2 {
+  flex: 1;
+  font-size: var(--om-font-size-xs);
+  font-weight: var(--om-weight-semibold);
+}
+
+.om-nav-line {
+  position: relative;
+}
+
+.om-nav-row {
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-2);
+  width: 100%;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 var(--om-space-2) 0 calc(var(--om-space-6) + var(--depth, 0) * 14px) !important;
+  border-radius: var(--om-radius-sm);
+  text-align: left;
+}
+
+.om-nav-row .om-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--om-text-muted);
+}
+
+.om-nav-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.om-nav-count {
+  color: var(--om-text-muted);
+  font-size: var(--om-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.om-nav-row[aria-current='true'] {
+  background: var(--om-selected);
+  font-weight: var(--om-weight-medium);
+}
+
+.om-nav-row[aria-current='true'] .om-icon {
+  color: var(--om-primary);
+}
+
+.om-nav-row[data-drop] {
+  background: var(--om-selected);
+  box-shadow: inset 0 0 0 1px var(--om-primary);
+}
+
+.om-nav-chevron,
+.om-nav-add {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 28px;
+  color: var(--om-text-muted);
+  border-radius: var(--om-radius-sm);
+}
+
+.om-nav-chevron .om-icon,
+.om-nav-add .om-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.om-nav-chevron .om-icon {
+  transition: transform var(--om-duration-fast) var(--om-ease-standard);
+}
+
+.om-nav-chevron[aria-expanded='true'] .om-icon {
+  transform: rotate(90deg);
+}
+
+.om-nav-line > .om-nav-chevron {
+  position: absolute;
+  top: 2px;
+  left: calc(var(--depth, 0) * 14px);
+}
+
+.om-nav footer {
+  flex: none;
+  padding: var(--om-space-2) var(--om-space-2) calc(var(--om-space-2) + env(safe-area-inset-bottom));
+}
+
+.om-nav footer .om-nav-row {
+  padding-left: var(--om-space-2) !important;
+}
+
+/* ── Note list ─────────────────────────────────────────────────────────── */
+.om-list-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--om-font-size-md) !important;
+  font-weight: var(--om-weight-semibold);
+}
+
+.om-show-navigation {
   display: none;
 }
 
-.onemark-status {
+.om-search {
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-2);
+  flex: none;
+  height: 32px;
+  margin: 0 var(--om-space-3) var(--om-space-2);
+  padding: 0 var(--om-space-2);
+  border-radius: var(--om-radius-sm);
+  background: var(--om-hover);
+  color: var(--om-text-muted);
+  cursor: text;
+}
+
+.om-search .om-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.om-search:focus-within {
+  outline: var(--om-focus-ring-width) solid var(--om-focus-ring);
+}
+
+.om-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  color: var(--om-text) !important;
+}
+
+.om-search-input::placeholder {
+  color: var(--om-text-muted);
+}
+
+.om-search-input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
+.om-notice {
+  flex: none;
+  margin: 0 var(--om-space-3) var(--om-space-2);
+  padding: var(--om-space-2) var(--om-space-3);
+  border-radius: var(--om-radius-sm);
+  background: var(--om-warning-bg);
+  color: var(--om-warning-text);
+}
+
+.om-list-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--om-space-2) calc(var(--om-space-4) + env(safe-area-inset-bottom));
+}
+
+.om-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--om-space-3) !important;
+  border-radius: var(--om-radius-md);
+  text-align: left;
+}
+
+/* A thin line between rows; the open and the hovered row stand alone. */
+[role='listitem'] + [role='listitem'] .om-row {
+  background: linear-gradient(var(--om-border), var(--om-border)) no-repeat center top / calc(100% - 24px) 1px;
+}
+
+.om-row-top {
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-1);
+}
+
+.om-row-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--om-weight-semibold);
+}
+
+.om-row-pin {
+  width: 13px !important;
+  height: 13px !important;
+  fill: currentColor !important;
+  color: var(--om-primary);
+}
+
+.om-row-snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--om-text-muted);
+}
+
+.om-row-facts {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--om-text-muted);
+  font-size: var(--om-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+[role='listitem'] .om-row[aria-current='true'] {
+  background: var(--om-selected);
+}
+
+/* No line on the edges of the open note. */
+[role='listitem']:has(> [aria-current='true']) + [role='listitem'] .om-row {
+  background: none;
+}
+
+.om-list-empty {
+  margin: var(--om-space-6) var(--om-space-3);
+  color: var(--om-text-muted);
+}
+
+/* ── Note ──────────────────────────────────────────────────────────────── */
+.om-note-head {
+  gap: var(--om-space-2);
+}
+
+.om-back {
+  display: none;
+}
+
+.om-place {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--om-text-muted);
+}
+
+.om-save-state {
+  flex: none;
   color: var(--om-text-muted);
   font-size: var(--om-font-size-xs);
 }
 
-.onemark-toolbar-spacer {
+.om-save-state[data-state='failed'] {
+  color: var(--om-danger-text);
+  font-weight: var(--om-weight-semibold);
+}
+
+.om-spacer {
   flex: 1;
 }
 
-/* Drawer + phone pane toggles exist only where the layout needs them. The
-   .onemark-toolbar prefix keeps these rules ahead of the base button rule. */
-.onemark-toolbar button#drawer-button,
-.onemark-toolbar button.pane-toggle {
+.om-segmented {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: var(--om-radius-sm);
+  background: var(--om-hover);
+}
+
+.om-segmented button {
+  height: 28px;
+  padding: 0 var(--om-space-3) !important;
+  border-radius: 4px;
+  color: var(--om-text-muted);
+  transition: var(--om-transition-colors);
+}
+
+.om-segmented button[aria-pressed='true'] {
+  background: var(--om-surface-raised);
+  color: var(--om-text);
+  font-weight: var(--om-weight-medium);
+  box-shadow: var(--om-shadow-sm);
+}
+
+.om-app[data-view='read'] .om-editor-switch {
   display: none;
 }
 
-/* ── App region ───────────────────────────────────────────────────────── */
-#app {
-  grid-area: app;
+.om-note-body {
+  flex: 1;
+  display: flex;
   min-height: 0;
-  min-width: 0;
 }
 
-.onemark-workspace {
+.om-surface {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 0;
 }
 
-.onemark-split {
-  display: flex;
-  flex: 1;
-  min-height: 0;
+.om-nothing {
+  display: none;
+  margin: auto;
+  padding: var(--om-space-8);
+  max-width: 320px;
+  text-align: center;
+  color: var(--om-text-muted);
 }
 
-.onemark-editor-pane {
-  flex: 1 1 50%;
-  overflow: hidden;
-  border-right: var(--om-border-width-thin) solid var(--om-border);
+.om-nothing h2 {
+  color: var(--om-text);
+  font-size: var(--om-font-size-lg) !important;
+  font-weight: var(--om-weight-semibold);
 }
 
-/* One host per tab; the host owns visibility because CodeMirror's base
-   theme forces `display: flex !important` on .cm-editor itself. */
-.om-editor-host {
-  height: 100%;
-  min-height: 0;
+.om-nothing p {
+  margin: var(--om-space-2) 0 var(--om-space-5);
 }
 
-.om-editor-host .cm-editor {
-  height: 100%;
+.om-app[data-empty='true'] .om-nothing {
+  display: block;
 }
 
-.onemark-preview-pane {
-  flex: 1 1 50%;
-  overflow: auto;
-  padding: var(--om-space-5) var(--om-space-6);
-  box-sizing: border-box;
-}
-
-/* ── Tab strip — Notes only (ADR-0025 matrix) ─────────────────────────── */
-.om-tabstrip {
+.om-app[data-empty='true'] :is(.om-surface, .om-info, .om-segmented, .om-pin-button) {
   display: none;
 }
 
-[data-mode='notes'] .om-tabstrip {
-  display: flex;
+/* ── Tabs: only when more than one note is open ────────────────────────── */
+.om-tabstrip {
+  display: none;
+  flex: none;
   align-items: center;
-  gap: var(--om-space-1);
-  padding: var(--om-space-1) var(--om-space-2);
-  background: var(--om-surface);
-  border-bottom: var(--om-border-width-thin) solid var(--om-border);
+  gap: 2px;
+  padding: 0 var(--om-space-3) var(--om-space-1);
   overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--om-border);
+}
+
+.om-app:not([data-tabs='1']) .om-tabstrip {
+  display: flex;
 }
 
 .om-tab {
   display: inline-flex;
   align-items: center;
   gap: var(--om-space-2);
-  height: var(--om-control-sm);
-  padding: 0 var(--om-space-2) 0 var(--om-space-3);
-  border: var(--om-border-width-thin) solid transparent;
-  border-radius: var(--om-radius-md);
-  background: transparent;
+  flex: none;
+  max-width: 200px;
+  height: 28px;
+  padding: 0 var(--om-space-1) 0 var(--om-space-3) !important;
+  border-radius: var(--om-radius-sm);
   color: var(--om-text-muted);
-  font:
-    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
-  cursor: pointer;
-  transition: var(--om-transition-colors);
-  max-width: 180px;
-}
-
-.om-tab:hover {
-  background: var(--om-surface-raised);
-  color: var(--om-text);
 }
 
 .om-tab--active {
-  background: var(--om-surface-raised);
-  border-color: var(--om-border);
+  background: var(--om-hover);
   color: var(--om-text);
-  font-weight: var(--om-weight-medium);
 }
 
 .om-tab-title {
@@ -275,697 +574,839 @@ body[data-mode='notes'] {
   width: 6px;
   height: 6px;
   flex: none;
-  border-radius: var(--om-radius-full);
+  border-radius: 50%;
   background: var(--om-primary);
 }
 
 .om-tab-close {
-  color: var(--om-text-subtle);
-  border-radius: var(--om-radius-sm);
-  padding: 0 var(--om-space-1);
-}
-
-.om-tab-close:hover {
-  color: var(--om-text);
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
 }
 
 .om-tab-new {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--om-control-sm);
-  height: var(--om-control-sm);
+  width: 28px;
+  height: 28px;
   flex: none;
-  border: none;
-  border-radius: var(--om-radius-md);
-  background: transparent;
-  color: var(--om-text-muted);
-  font-size: var(--om-font-size-md);
-  cursor: pointer;
-}
-
-.om-tab-new:hover {
-  background: var(--om-surface-raised);
-  color: var(--om-text);
-}
-
-/* ── Sidebar — Notes only (ADR-0025 matrix) ───────────────────────────── */
-.om-sidebar {
-  display: none;
-}
-
-[data-mode='notes'] .om-sidebar {
-  grid-area: sidebar;
-  display: flex;
-  flex-direction: column;
-  width: 240px;
-  min-height: 0;
-  background: var(--om-surface);
-  border-right: var(--om-border-width-thin) solid var(--om-border);
-}
-
-.om-sidebar-head {
-  display: flex;
-  align-items: center;
-  gap: var(--om-space-2);
-  padding: var(--om-space-3) var(--om-space-3) var(--om-space-2);
-  font-size: var(--om-font-size-xs);
-  font-weight: var(--om-weight-semibold);
-  letter-spacing: var(--om-letter-spacing-wide);
-  text-transform: uppercase;
-  color: var(--om-text-muted);
-}
-
-.om-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
   border-radius: var(--om-radius-sm);
-  background: var(--om-primary);
-  color: var(--om-on-primary);
-  font-size: 9px;
-  font-weight: var(--om-weight-bold);
-  letter-spacing: 0.02em;
+  color: var(--om-text-muted);
 }
 
-.om-sidebar-list {
+/* ── Reading and editing ───────────────────────────────────────────────── */
+.onemark-split {
   flex: 1;
-  overflow-y: auto;
-  padding: 0 var(--om-space-2) var(--om-space-2);
+  display: flex;
+  min-height: 0;
+}
+
+.onemark-editor-pane,
+.onemark-preview-pane {
+  flex: 1 1 50%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.onemark-workspace[data-view='split'] .onemark-editor-pane {
+  border-right: 1px solid var(--om-border);
+}
+
+.onemark-preview-pane {
+  /* The column is 44rem; the padding grows to centre it. */
+  --om-measure: 44rem;
+  overflow: auto;
+  overflow-wrap: break-word;
+  padding: var(--om-space-6) max(var(--om-space-6), calc((100% - var(--om-measure)) / 2)) 30vh;
+}
+
+.om-app[data-width='wide'] .onemark-preview-pane {
+  --om-measure: 72rem;
+}
+
+.om-editor-host {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  height: 100%;
 }
 
-.om-sidebar-item {
-  display: flex;
-  align-items: center;
-  height: var(--om-control-sm);
-  padding: 0 var(--om-space-2);
-  border: none;
-  border-radius: var(--om-radius-sm);
-  background: transparent;
-  color: var(--om-text);
-  font:
-    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
-  text-align: left;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transition: var(--om-transition-colors);
+.om-editor-host .cm-editor {
+  flex: 1;
+  min-height: 0;
+  outline: none;
 }
 
-.om-sidebar-item:hover {
-  background: var(--om-surface-raised);
+.om-editor-host .cm-scroller {
+  font-family: var(--om-font-mono);
+  font-size: 14px;
+  line-height: 1.6;
 }
 
-/* ── Library sections (onemark-g61.10): favourites and recents; the rows
-   read like sidebar items, at the muted list tier. ─────────────────────── */
-.om-library-list {
-  display: flex;
-  flex-direction: column;
-  padding: 0 var(--om-space-2);
+.om-editor-host .cm-content {
+  padding: var(--om-space-5) 0 40vh;
+  caret-color: var(--om-text);
 }
 
-.om-library-row {
-  display: flex;
-  align-items: center;
-  height: var(--om-control-sm);
-  padding: 0 var(--om-space-2);
-  border: none;
-  border-radius: var(--om-radius-sm);
-  background: transparent;
-  color: var(--om-text-muted);
-  font:
-    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
-  text-align: left;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transition: var(--om-transition-colors);
+/* Each line starts on the side of its own script. */
+.om-editor-host .cm-line {
+  unicode-bidi: plaintext;
+  text-align: start;
 }
 
-.om-library-row:hover {
+/* Completions, find and table tools take the app's colours. */
+.om-editor-host .cm-tooltip,
+.om-editor-host .cm-panels {
   background: var(--om-surface-raised);
   color: var(--om-text);
+  border-color: var(--om-border);
 }
 
-.om-sidebar-empty {
-  padding: var(--om-space-3) var(--om-space-4);
-  font-size: var(--om-font-size-sm);
-  line-height: var(--om-line-height-md);
-  color: var(--om-text-muted);
+.om-editor-host .cm-tooltip {
+  overflow: hidden;
+  border-radius: var(--om-radius-sm);
+  box-shadow: var(--om-shadow-md);
 }
 
-/* onemark-4mr.11: the degraded-storage notice. Warning semantics from the
-   token sheet, so it reads as a state, not an error wall. */
-.om-storage-notice {
-  margin: 0 var(--om-space-2) var(--om-space-2);
-  padding: var(--om-space-2) var(--om-space-3);
-  border: var(--om-border-width-thin) solid var(--om-warning-border);
-  border-radius: var(--om-radius-md);
-  background: var(--om-warning-bg);
-  color: var(--om-warning-text);
-  font-size: var(--om-font-size-xs);
-  line-height: var(--om-line-height-sm);
+.om-editor-host .cm-tooltip-autocomplete > ul {
+  font-family: var(--om-font-ui) !important;
 }
 
-/* ── Outline (onemark-4mr.6) — sidebar section under the library ──────── */
-.om-outline-list {
+.om-editor-host .cm-tooltip-autocomplete > ul > li {
+  padding: 6px 12px !important;
+}
+
+.om-editor-host .cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: var(--om-selected) !important;
+  color: var(--om-text) !important;
+}
+
+.om-editor-host .cm-gutters {
+  background: none;
+  border: 0;
+  color: var(--om-text-subtle);
+}
+
+.om-editor-host :is(.cm-activeLine, .cm-activeLineGutter) {
+  background: var(--om-hover);
+}
+
+.om-editor-host .cm-cursor {
+  border-left-color: var(--om-text);
+}
+
+.om-editor-host .cm-selectionBackground,
+.om-editor-host .cm-focused .cm-selectionBackground {
+  background: var(--om-selected) !important;
+}
+
+/* Live: the editor reads like the note. Same font, size and column. */
+.onemark-workspace[data-view='live'] {
+  .cm-gutters {
+    display: none;
+  }
+
+  .cm-activeLine {
+    background: none;
+  }
+
+  .cm-scroller {
+    font: 16px / 1.5 var(--om-font-ui);
+  }
+
+  .cm-content {
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: var(--om-space-6) var(--om-space-6) 40vh;
+    box-sizing: content-box;
+  }
+}
+
+.om-app[data-width='wide'] .onemark-workspace[data-view='live'] .cm-content {
+  max-width: 72rem;
+}
+
+.om-app[data-font='serif'] :is(.onemark-preview-pane, .onemark-workspace[data-view='live'] .cm-scroller) {
+  font-family: 'New York', 'Iowan Old Style', Charter, Georgia, serif;
+}
+
+.om-app[data-font='mono'] :is(.onemark-preview-pane, .onemark-workspace[data-view='live'] .cm-scroller) {
+  font-family: var(--om-font-mono);
+}
+
+/* ── GitHub's toolbar ──────────────────────────────────────────────────── */
+.onemark-formatting-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   flex: none;
-  max-height: 40%;
-  overflow-y: auto;
-  padding: 0 var(--om-space-2) var(--om-space-2);
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+  padding: var(--om-space-1) var(--om-space-3);
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--om-border);
 }
 
-.om-outline-item {
-  display: flex;
-  align-items: center;
-  height: var(--om-control-sm);
-  border: none;
+.onemark-formatting-bar button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
   border-radius: var(--om-radius-sm);
-  background: transparent;
   color: var(--om-text-muted);
-  font:
-    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
-  text-align: left;
+}
+
+.onemark-formatting-bar button .om-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.onemark-formatting-bar [role='separator'] {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 var(--om-space-1);
+  background: var(--om-border);
+}
+
+/* ── Links between notes, tags, tasks ──────────────────────────────────── */
+.om-wikilink,
+.markdown-body a.om-wikilink {
+  color: var(--om-primary);
+  text-decoration: none;
+}
+
+.markdown-body a.om-wikilink:hover {
+  text-decoration: underline;
+}
+
+.markdown-body a.om-wikilink--missing {
+  color: var(--om-text-muted);
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
+}
+
+.om-tag,
+.markdown-body a.om-tag {
+  padding: 1px 8px;
+  border-radius: var(--om-radius-full);
+  background: var(--om-selected);
+  color: var(--om-text);
+  font-size: 0.875em;
+  text-decoration: none;
+}
+
+.markdown-body input[type='checkbox'] {
+  accent-color: var(--om-primary);
   cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transition: var(--om-transition-colors);
 }
 
-.om-outline-item:hover {
-  background: var(--om-surface-raised);
-  color: var(--om-text);
+/* ── Diagrams ──────────────────────────────────────────────────────────── */
+.onemark-mermaid {
+  --pele-bg: transparent;
+  --pele-fg: var(--om-text);
+  --pele-line: var(--om-text-muted);
+  margin-bottom: 16px;
+  overflow-x: auto;
 }
 
-.om-outline-item--l1 {
-  padding-left: var(--om-space-2);
-  font-weight: var(--om-weight-medium);
-  color: var(--om-text);
+.onemark-mermaid > svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
 }
 
-.om-outline-item--l2 {
-  padding-left: var(--om-space-4);
-}
-
-.om-outline-item--l3 {
-  padding-left: var(--om-space-6);
-}
-
-.om-outline-item--l4,
-.om-outline-item--l5,
-.om-outline-item--l6 {
-  padding-left: var(--om-space-8);
-}
-
-/* ── Status bar (onemark-4mr.6) — Notes-only app chrome ───────────────── */
-.om-statusbar {
-  display: none;
-}
-
-[data-mode='notes'] .om-statusbar {
-  grid-area: statusbar;
-  display: flex;
-  align-items: center;
-  gap: var(--om-space-4);
-  padding: var(--om-space-1) var(--om-space-4);
-  background: var(--om-surface);
-  border-top: var(--om-border-width-thin) solid var(--om-border);
-  font-size: var(--om-font-size-xs);
-  line-height: var(--om-line-height-xs);
-  color: var(--om-text-muted);
-}
-
-/* Save state (onemark-b97): quiet words at the far end of the bar. Only a
-   failed write takes a strong colour. */
-.om-save-state {
-  margin-left: auto;
-}
-
-.om-save-state[data-state='failed'] {
+.markdown-body .onemark-mermaid-error {
+  margin-bottom: 4px;
   color: var(--om-danger-text);
 }
 
-/* Text for assistive technology only. */
-.om-visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* ── Folder tree (onemark-4mr.2) — virtualised rows over a spacer ─────── */
-.om-tree {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.om-tree-viewport {
-  position: relative;
-  min-height: 100%;
-}
-
-.om-tree-spacer {
-  position: relative;
-}
-
-.om-tree-row {
-  display: flex;
-  align-items: center;
+/* ── About this note ───────────────────────────────────────────────────── */
+.om-info {
+  display: none;
+  flex: none;
+  width: 240px;
   box-sizing: border-box;
+  overflow-y: auto;
+  padding: var(--om-space-3) var(--om-space-3) var(--om-space-8);
+  border-left: 1px solid var(--om-border);
 }
 
-.om-tree-row.om-tree-label {
-  padding: var(--om-space-2) var(--om-space-2) var(--om-space-1);
-  font-size: var(--om-font-size-xs);
+.om-app[data-info='true'] .om-info {
+  display: block;
+}
+
+.om-info section + section {
+  margin-top: var(--om-space-5);
+}
+
+.om-info h2 {
+  padding: 0 var(--om-space-2) var(--om-space-1);
+  color: var(--om-text-muted);
+  font-size: var(--om-font-size-xs) !important;
   font-weight: var(--om-weight-semibold);
-  letter-spacing: var(--om-letter-spacing-wide);
-  text-transform: uppercase;
+}
+
+.om-info-row {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px var(--om-space-2) 4px calc(var(--om-space-2) + var(--depth) * 12px) !important;
+  border-radius: var(--om-radius-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+
+.om-info-empty {
+  margin: 0;
+  padding: 4px var(--om-space-2);
   color: var(--om-text-muted);
 }
 
-.om-tree-item {
+.om-info-fact {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px var(--om-space-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.om-info-fact span:first-child {
+  color: var(--om-text-muted);
+}
+
+/* ── Menus, dialogs, toasts ────────────────────────────────────────────── */
+.om-menu,
+.om-dialog,
+.om-toast {
+  --om-hover: color-mix(in srgb, var(--om-text) 6%, transparent);
+  --om-selected: color-mix(in srgb, var(--om-primary) 14%, transparent);
+  background: var(--om-surface-raised);
+  color: var(--om-text);
+  border: 1px solid var(--om-border);
+  box-shadow: var(--om-shadow-md);
+}
+
+.om-menu {
+  position: fixed;
+  z-index: var(--om-z-dropdown);
+  min-width: 200px;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: var(--om-space-1);
+  border-radius: var(--om-radius-md);
+  animation: om-grow var(--om-duration-instant) var(--om-ease-decelerate);
+}
+
+.om-menu hr {
+  margin: var(--om-space-1) var(--om-space-2);
+  border: 0;
+  border-top: 1px solid var(--om-border);
+}
+
+.om-menu-item {
   display: flex;
   align-items: center;
-  gap: var(--om-space-1);
+  gap: var(--om-space-2);
   width: 100%;
-  height: var(--om-control-sm);
-  padding: 0 var(--om-space-2);
-  border: none;
+  min-height: 32px;
+  padding: 0 var(--om-space-3) 0 var(--om-space-2) !important;
   border-radius: var(--om-radius-sm);
-  background: transparent;
-  color: var(--om-text);
-  font:
-    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
   text-align: left;
-  cursor: pointer;
-  overflow: hidden;
-  white-space: nowrap;
-  transition: var(--om-transition-colors);
 }
 
-.om-tree-item:hover {
-  background: var(--om-surface-raised);
+.om-menu-item .om-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--om-text-muted);
 }
 
-.om-tree-item--active {
-  background: var(--om-surface);
-  font-weight: var(--om-weight-medium);
-}
-
-.om-tree-item--fav .om-tree-name::before {
-  content: '★ ';
-  color: var(--om-primary);
-}
-
-.om-tree-arrow {
+.om-menu-item[aria-checked]::before {
+  content: '';
   flex: none;
-  color: var(--om-text-subtle);
-  font-size: 10px;
+  width: 6px;
+  height: 6px;
+  margin: 0 5px;
+  border-radius: 50%;
 }
 
-.om-tree-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.om-menu-item[aria-checked='true']::before {
+  background: var(--om-primary);
 }
 
-.om-tree-rename {
-  width: 100%;
-  height: var(--om-control-sm);
-  border: var(--om-border-width-thin) solid var(--om-primary);
-  border-radius: var(--om-radius-sm);
-  background: var(--om-surface-raised);
-  color: var(--om-text);
-  font:
-    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
-  padding: 0 var(--om-space-2);
+.om-menu-item:focus-visible {
+  outline: none;
+  background: var(--om-hover);
+}
+
+.om-danger,
+.om-danger .om-icon {
+  color: var(--om-danger-text) !important;
+}
+
+.om-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100dvh - 64px);
   box-sizing: border-box;
+  padding: 0;
+  border-radius: var(--om-radius-lg);
+  animation: om-grow var(--om-duration-fast) var(--om-ease-decelerate);
 }
 
-.om-tree-menu {
-  position: fixed;
-  z-index: var(--om-z-modal);
-  width: 200px;
-  padding: var(--om-space-1);
-  background: var(--om-surface-raised);
-  border: var(--om-border-width-thin) solid var(--om-border);
-  border-radius: var(--om-radius-md);
-  box-shadow: var(--om-shadow-md);
+.om-dialog::backdrop {
+  background: var(--om-backdrop);
+  animation: om-fade var(--om-duration-fast) linear;
+}
+
+.om-dialog-form {
   display: flex;
   flex-direction: column;
+  gap: var(--om-space-3);
+  padding: var(--om-space-5);
 }
 
-.om-tree-menu-item {
-  height: var(--om-control-sm);
-  border: none;
-  border-radius: var(--om-radius-sm);
-  background: transparent;
-  color: var(--om-text);
-  font:
-    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
-  text-align: left;
-  padding: 0 var(--om-space-3);
-  cursor: pointer;
-}
-
-.om-tree-menu-item:hover:not([disabled]) {
-  background: var(--om-surface);
-}
-
-.om-tree-menu-item[disabled] {
-  color: var(--om-text-subtle);
-  cursor: default;
-  opacity: var(--om-opacity-disabled);
-}
-
-/* ── Settings panel (onemark-4mr.7) — same family as the palette ──────── */
-.om-settings {
-  position: fixed;
-  top: 12vh;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(440px, calc(100vw - 32px));
-  z-index: var(--om-z-modal);
-  background: var(--om-surface-raised);
-  border: var(--om-border-width-thin) solid var(--om-border);
-  border-radius: var(--om-radius-lg);
-  box-shadow: var(--om-shadow-lg);
-  padding: var(--om-space-4) var(--om-space-5);
-}
-
-.om-settings-title {
+.om-dialog-form h2 {
   font-size: var(--om-font-size-md);
   font-weight: var(--om-weight-semibold);
-  margin-bottom: var(--om-space-3);
+}
+
+.om-dialog-form p {
+  margin: 0;
+  color: var(--om-text-muted);
+}
+
+.om-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--om-space-2);
+  margin-top: var(--om-space-2);
+}
+
+.om-input {
+  height: 36px;
+  padding: 0 var(--om-space-3);
+  border: 1px solid var(--om-border-strong);
+  border-radius: var(--om-radius-sm);
+  background: var(--om-bg);
+}
+
+.om-button {
+  height: 34px;
+  padding: 0 var(--om-space-4) !important;
+  border-radius: var(--om-radius-sm);
+  background: var(--om-hover) !important;
+  font-weight: var(--om-weight-medium) !important;
+  transition: transform var(--om-duration-instant) var(--om-ease-standard);
+}
+
+.om-button:active {
+  transform: scale(0.97);
+}
+
+.om-button--primary {
+  background: var(--om-primary) !important;
+  color: var(--om-on-primary) !important;
+}
+
+.om-button--danger {
+  background: var(--om-danger-bg) !important;
+  color: var(--om-danger-text) !important;
+  box-shadow: inset 0 0 0 1px var(--om-danger-border);
+}
+
+/* On a raised surface the muted text is under 4.5:1 in the dark. */
+.om-dialog .om-segmented button,
+.om-palette-detail {
+  color: color-mix(in srgb, var(--om-text) 82%, transparent) !important;
+}
+
+.om-settings {
+  width: min(520px, calc(100vw - 32px));
 }
 
 .om-settings-row {
   display: flex;
-  align-items: baseline;
-  gap: var(--om-space-3);
-  padding: var(--om-space-2) 0;
-  border-bottom: var(--om-border-width-thin) solid var(--om-border);
-}
-
-.om-settings-row:last-child {
-  border-bottom: none;
-}
-
-.om-settings-label {
-  width: 110px;
-  flex: none;
-  font-size: var(--om-font-size-sm);
-  color: var(--om-text-muted);
-}
-
-.om-settings-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--om-space-2) var(--om-space-4);
-}
-
-.om-settings-option {
-  display: inline-flex;
   align-items: center;
-  gap: var(--om-space-2);
-  font-size: var(--om-font-size-sm);
-  color: var(--om-text);
-  cursor: pointer;
+  justify-content: space-between;
+  gap: var(--om-space-3);
+  min-height: 36px;
 }
 
-/* Settings entry point: Notes chrome only (ADR-0025 metadata rule). */
-.onemark-toolbar button#settings-button {
-  display: none;
+.om-settings-row input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--om-primary);
 }
 
-[data-mode='notes'] .onemark-toolbar button#settings-button {
-  display: inline-flex;
-}
-
-/* ── Editor font + width settings (onemark-4mr.7) — body-dataset keyed ── */
-body[data-editor-font='serif'] .onemark-editor-pane .cm-content,
-body[data-editor-font='serif'] .onemark-preview-pane {
-  font-family: Georgia, 'Times New Roman', serif;
-}
-
-body[data-editor-font='mono'] .onemark-editor-pane .cm-content,
-body[data-editor-font='mono'] .onemark-preview-pane {
-  font-family: var(--om-font-mono);
-}
-
-body[data-editor-width='comfortable'] .onemark-editor-pane .cm-content {
-  max-width: 720px;
-  margin: 0 auto;
-}
-
-body[data-editor-width='comfortable'] .onemark-preview-pane > * {
-  max-width: 800px;
-  margin-left: auto;
-  margin-right: auto;
-}
-
-/* ── Quick-open palette ───────────────────────────────────────────────── */
 .om-palette {
-  position: fixed;
-  top: 15vh;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(480px, calc(100vw - 32px));
-  z-index: var(--om-z-modal);
-  background: var(--om-surface-raised);
-  border: var(--om-border-width-thin) solid var(--om-border);
-  border-radius: var(--om-radius-lg);
-  box-shadow: var(--om-shadow-lg);
+  width: min(560px, calc(100vw - 32px));
+  margin-top: 12vh;
   overflow: hidden;
 }
 
 .om-palette-input {
   width: 100%;
-  height: var(--om-control-lg);
-  padding: 0 var(--om-space-4);
-  border: none;
-  border-bottom: var(--om-border-width-thin) solid var(--om-border);
-  background: transparent;
-  color: var(--om-text);
-  font:
-    var(--om-weight-regular) var(--om-font-size-base) / var(--om-line-height-base)
-    var(--om-font-ui);
+  height: 48px;
   box-sizing: border-box;
-}
-
-.om-palette-input:focus {
+  padding: 0 var(--om-space-4);
+  border: 0;
+  border-bottom: 1px solid var(--om-border);
+  background: none;
   outline: none;
+  font-size: var(--om-font-size-base) !important;
 }
 
 .om-palette-list {
-  max-height: 300px;
+  max-height: min(400px, 50dvh);
   overflow-y: auto;
   padding: var(--om-space-1);
 }
 
-.om-palette-item {
+.om-palette-row {
   display: flex;
   align-items: center;
-  width: 100%;
-  height: var(--om-control-md);
+  justify-content: space-between;
+  gap: var(--om-space-4);
+  min-height: 36px;
   padding: 0 var(--om-space-3);
-  border: none;
   border-radius: var(--om-radius-sm);
-  background: transparent;
-  color: var(--om-text);
-  font:
-    var(--om-weight-regular) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
-  text-align: left;
   cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.om-palette-item:hover,
-.om-palette-item--active {
-  background: var(--om-surface);
+.om-palette-row span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.om-palette-command {
+.om-palette-row[aria-selected='true'] {
+  background: var(--om-selected);
+}
+
+.om-palette-detail {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--om-text-muted);
+  font-size: var(--om-font-size-xs);
+}
+
+.om-palette-empty {
+  margin: 0;
+  padding: var(--om-space-3);
+  color: var(--om-text-muted);
+}
+
+.om-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--om-space-6) + env(safe-area-inset-bottom));
+  z-index: var(--om-z-toast);
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-4);
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  padding: var(--om-space-2) var(--om-space-4);
+  min-height: 40px;
+  border-radius: var(--om-radius-md);
+  translate: -50% 0;
+  animation: om-rise var(--om-duration-fast) var(--om-ease-decelerate);
+}
+
+.om-toast button {
   color: var(--om-primary);
-  font-weight: var(--om-weight-medium);
-  border-bottom: var(--om-border-width-thin) solid var(--om-border);
-  border-radius: 0 0 var(--om-radius-sm) var(--om-radius-sm);
-  margin-bottom: var(--om-space-1);
+  font-weight: var(--om-weight-semibold);
 }
 
-/* ── Tablet: 768-1023 — 2 panes; sidebar becomes a drawer ─────────────── */
-@media (max-width: 1023px) {
-  [data-mode='notes'] .onemark-toolbar button#drawer-button {
-    display: inline-flex;
-  }
+.om-toast[data-tone='error'] {
+  border-color: var(--om-danger-border);
+  background: var(--om-danger-bg);
+  color: var(--om-danger-text);
+}
 
-  [data-mode='notes'] .om-sidebar {
-    position: fixed;
-    /* Slides from under the toolbar, never over it — the drawer toggle must
-       stay clickable. Height = control-sm (28px) + 2 x space-2 + border. */
-    top: 45px;
-    bottom: 0;
-    left: 0;
-    z-index: var(--om-z-overlay);
-    transform: translateX(-100%);
-    transition: var(--om-transition-transform);
-    box-shadow: var(--om-shadow-lg);
-  }
-
-  [data-mode='notes'].om-sidebar-open .om-sidebar {
-    transform: translateX(0);
+@keyframes om-grow {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
   }
 }
 
-/* ── Phone: <768 — 1 pane + drawers ───────────────────────────────────── */
-@media (max-width: 767px) {
-  /* Buttons flow to a second row instead of clipping off-screen. The drawer
-     offset is measured in JS at open time to follow the taller toolbar. */
-  .onemark-toolbar {
-    flex-wrap: wrap;
-    row-gap: var(--om-space-1);
-  }
-
-  .onemark-toolbar button.pane-toggle {
-    display: inline-flex;
-  }
-
-  .onemark-toolbar button.pane-toggle[aria-pressed='true'] {
-    background: var(--om-surface);
-    border-color: var(--om-border-strong);
-    color: var(--om-primary);
-  }
-
-  /* Default phone view: the source pane. The toggle swaps to the preview. */
-  body[data-pane='split'] .onemark-preview-pane,
-  body[data-pane='preview'] .onemark-editor-pane {
-    display: none;
-  }
-
-  body[data-pane='preview'] .onemark-preview-pane {
-    border-right: none;
-  }
-
-  [data-mode='notes'] .om-tab {
-    max-width: 120px;
-  }
-
-  .onemark-preview-pane {
-    padding: var(--om-space-4);
+@keyframes om-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
 }
 
-/* ── Formatting bar (onemark-4mr.8) — phone Notes chrome ──────────────── */
-.om-formatbar {
+@keyframes om-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Hover only where there is a pointer: on touch it would stick. */
+@media (hover: hover) {
+  :is(
+      .om-icon-button,
+      .om-library-button,
+      .om-nav-row:not([aria-current]),
+      .om-nav-chevron,
+      .om-nav-add,
+      .om-row:not([aria-current]),
+      .om-tab,
+      .om-tab-close,
+      .om-tab-new,
+      .om-info-row,
+      .om-menu-item,
+      .onemark-formatting-bar button
+    ):hover {
+    background: var(--om-hover);
+    color: var(--om-text);
+  }
+}
+
+/* ── Two columns: the library slides over the notes ────────────────────── */
+.om-scrim {
   display: none;
 }
 
-[data-mode='notes'] .om-formatbar {
-  grid-area: formatbar;
-  display: none; /* phone-only; the media query below turns it on */
-}
+.om-app[data-sidebar='false']:not([data-single='true']) {
+  grid-template-columns: minmax(0, 1fr);
 
-@media (max-width: 767px) {
-  [data-mode='notes'] .om-formatbar {
-    display: flex;
-    align-items: center;
-    gap: var(--om-space-1);
-    padding: var(--om-space-1) var(--om-space-2);
-    background: var(--om-surface);
-    border-top: var(--om-border-width-thin) solid var(--om-border);
+  > :is(.om-nav, .om-list) {
+    display: none;
   }
 }
 
-.om-formatbar-item {
-  flex: 1;
-  height: var(--om-control-md);
-  border: none;
-  border-radius: var(--om-radius-sm);
-  background: transparent;
-  color: var(--om-text);
-  font:
-    var(--om-weight-medium) var(--om-font-size-sm) / var(--om-line-height-sm) var(--om-font-ui);
-  cursor: pointer;
+@media (max-width: 1099px) {
+  .om-app:not([data-single='true']) {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+
+  .om-app[data-sidebar='false']:not([data-single='true']) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .om-show-navigation {
+    display: inline-grid;
+  }
+
+  .om-nav {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: var(--om-z-overlay);
+    width: min(280px, 84vw);
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top);
+    box-shadow: var(--om-shadow-lg);
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition:
+      transform var(--om-duration-base) var(--om-ease-decelerate),
+      visibility 0s var(--om-duration-base);
+  }
+
+  .om-app[data-drawer='open'] .om-nav {
+    visibility: visible;
+    transform: none;
+    transition: transform var(--om-duration-base) var(--om-ease-decelerate);
+  }
+
+  .om-app[data-drawer='open'] .om-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--om-z-overlay) - 1);
+    background: var(--om-backdrop);
+    animation: om-fade var(--om-duration-fast) linear;
+  }
+
+  .om-info {
+    position: absolute;
+    top: calc(var(--om-head) + env(safe-area-inset-top));
+    right: 0;
+    bottom: 0;
+    z-index: var(--om-z-raised);
+    background: var(--om-surface-raised);
+    box-shadow: var(--om-shadow-lg);
+  }
 }
 
-.om-formatbar-item:active {
-  background: var(--om-surface);
+/* ── One column ────────────────────────────────────────────────────────── */
+@media (max-width: 719px) {
+  .om-app:not([data-single='true']),
+  .om-app[data-sidebar='false']:not([data-single='true']) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .om-app[data-sidebar='false'] > .om-list {
+    display: flex;
+  }
+
+  .om-app[data-sidebar='false'] > .om-nav {
+    display: flex;
+  }
+
+  .om-app[data-column='list'] > .om-note,
+  .om-app[data-column='note'] > .om-list {
+    display: none;
+  }
+
+  .om-app:not([data-single='true']) .om-back {
+    display: inline-grid;
+  }
+
+  .om-columns-button,
+  .om-editor-switch {
+    display: none;
+  }
+
+  .om-app[data-column='note'] .om-place {
+    display: none;
+  }
+
+  .om-list-title {
+    font-size: var(--om-font-size-lg) !important;
+  }
+
+  .onemark-preview-pane {
+    padding-inline: var(--om-space-4);
+  }
+
+  .onemark-workspace[data-view='live'] .cm-content {
+    padding-inline: var(--om-space-4);
+  }
+
+  /* Side by side is too narrow here: Split stacks. */
+  .onemark-workspace[data-view='split'] .onemark-split {
+    flex-direction: column;
+  }
+
+  .onemark-workspace[data-view='split'] .onemark-editor-pane {
+    border-right: 0;
+    border-bottom: 1px solid var(--om-border);
+  }
+
+  /* The toolbar sits above the keyboard, where the thumb is. */
+  .om-editor-host {
+    flex-direction: column-reverse;
+  }
+
+  .onemark-formatting-bar {
+    border-top: 1px solid var(--om-border);
+    border-bottom: 0;
+    padding-bottom: calc(var(--om-space-1) + env(safe-area-inset-bottom));
+  }
+
+  .om-info {
+    width: 100%;
+    border-left: 0;
+  }
+
+  .om-settings-row {
+    flex-wrap: wrap;
+  }
 }
 
-/* ── Touch targets (onemark-4mr.8): 44px minimum on coarse pointers ────── */
+.om-app[data-single='true'] .om-columns-button {
+  display: none;
+}
+
+/* ── Fingers: 44 px targets, and 16 px fields so iOS does not zoom ─────── */
 @media (pointer: coarse) {
-  .onemark-toolbar button,
-  .om-tab,
-  .om-tab-new,
-  .om-sidebar-item,
-  .om-outline-item,
-  .om-palette-item,
-  .om-tree-item,
-  .om-tree-menu-item,
-  .om-formatbar-item {
+  .om-icon-button,
+  .onemark-formatting-bar button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .om-nav-row,
+  .om-menu-item,
+  .om-palette-row,
+  .om-info-row {
     min-height: 44px;
   }
 
-  .onemark-toolbar button,
+  .om-nav-chevron,
+  .om-nav-add {
+    width: 32px;
+    height: 44px;
+  }
+
+  .om-nav-line > .om-nav-chevron {
+    top: 0;
+  }
+
+  .om-nav-row {
+    padding-left: calc(var(--om-space-8) + var(--depth, 0) * 14px) !important;
+  }
+
+  .om-search,
+  .om-button,
+  .om-input,
+  .om-segmented button {
+    height: 40px;
+  }
+
+  .om-search-input,
+  .om-input,
+  .om-palette-input,
+  .cm-panel input {
+    font-size: 16px !important;
+  }
+
+  .om-tab,
   .om-tab-new {
-    min-width: 44px;
+    height: 40px;
+  }
+
+  .om-tab-close {
+    width: 32px;
+    height: 32px;
   }
 }
 
-/* Reduced motion: the drawer slide collapses to an instant jump. */
 @media (prefers-reduced-motion: reduce) {
-  .om-sidebar {
-    transition: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
   }
 }
 
-/* ── Workspaces (PRD v2 Library must #1, onemark-mw1): named OPFS folders
-   in the sidebar, above the tree. ────────────────────────────────────── */
-.om-workspaces { padding: var(--om-space-2) var(--om-space-2) var(--om-space-1); border-bottom: 1px solid var(--om-border); }
-.om-workspaces-head { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--om-space-1); }
-.om-workspaces-title { font-size: var(--om-font-size-base); font-weight: 600; color: var(--om-text); }
-.om-workspaces-list { list-style: none; margin: var(--om-space-1) 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.om-workspace-row { display: flex; align-items: center; gap: var(--om-space-1); }
-.om-workspace-open {
-  flex: 1; min-height: 32px; text-align: left;
-  border: none; background: transparent; color: inherit;
-  font: inherit; font-size: 13px; cursor: pointer; border-radius: 6px;
-  padding: 0 var(--om-space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+/* ── Paper: only the note ──────────────────────────────────────────────── */
+@media print {
+  html,
+  body,
+  .om-app,
+  .om-note,
+  .om-note-body,
+  .om-surface,
+  .onemark-split {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  .om-nav,
+  .om-list,
+  .om-note-head,
+  .om-info,
+  .om-tabstrip,
+  .om-menu,
+  .om-toast,
+  .onemark-editor-pane {
+    display: none !important;
+  }
+
+  .onemark-preview-pane {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
 }
-.om-workspace-open:hover { background: var(--om-surface-hover, var(--om-border)); }
-.om-workspace-forget {
-  flex: none; width: 24px; height: 24px;
-  border: none; background: transparent; color: var(--om-text-muted, var(--om-text-secondary, inherit));
-  font: inherit; cursor: pointer; border-radius: 6px;
-}
-.om-workspace-forget:hover { background: var(--om-surface-hover, var(--om-border)); }
-.om-workspaces-add { display: flex; gap: var(--om-space-1); padding: var(--om-space-1); }
-.om-workspaces-add input {
-  flex: 1; min-width: 0; min-height: 32px;
-  border: 1px solid var(--om-border); border-radius: 6px;
-  background: transparent; color: inherit; font: inherit; font-size: 13px; padding: 0 var(--om-space-2);
-}
-.om-workspaces-add button {
-  min-height: 32px; padding: 0 var(--om-space-2);
-  border: 1px solid var(--om-border); border-radius: 6px;
-  background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
-}
-.om-workspaces-add button:hover { border-color: var(--om-accent); }

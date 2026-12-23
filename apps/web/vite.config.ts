@@ -1,4 +1,7 @@
-import { defineConfig, type Plugin } from 'vite';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { defineConfig, transformWithEsbuild, type Plugin } from 'vite';
 
 // The policy string lives in src/csp.ts (one source of truth): the build
 // injects it as a meta tag, and test/security-pins.test.ts asserts the Tauri
@@ -32,6 +35,35 @@ function buildTimeCspMeta(): Plugin {
   };
 }
 
+/** Writes `sw.js` with the list of every built file and a version from their bytes. */
+function serviceWorker(): Plugin {
+  let out = 'dist';
+  return {
+    name: 'onemark:service-worker',
+    apply: 'build',
+    configResolved(config) {
+      out = join(config.root, config.build.outDir);
+    },
+    async closeBundle() {
+      const files = readdirSync(out, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name !== 'sw.js')
+        .map((entry) => relative(out, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+        .sort();
+      const hash = createHash('sha256');
+      for (const file of files) hash.update(file).update(readFileSync(join(out, file)));
+      const source = readFileSync(new URL('./service-worker/service-worker.ts', import.meta.url), 'utf8');
+      const { code } = await transformWithEsbuild(source, 'service-worker.ts', {
+        minify: true,
+        define: {
+          FILES: JSON.stringify(['./', ...files.filter((file) => file !== 'index.html')]),
+          VERSION: JSON.stringify(hash.digest('hex').slice(0, 12)),
+        },
+      });
+      writeFileSync(join(out, 'sw.js'), code);
+    },
+  };
+}
+
 export default defineConfig({
   // Single self-contained bundle; the WASM + worker assets are emitted by Vite.
   build: { target: 'es2022' },
@@ -40,5 +72,5 @@ export default defineConfig({
   // ONEMARK_BASE=/onemark/app/ so the app lives at that path while the site
   // root stays free for the marketing site (P8). Local dev keeps '/'.
   base: process.env.ONEMARK_BASE ?? '/',
-  plugins: [buildTimeCspMeta()],
+  plugins: [buildTimeCspMeta(), serviceWorker()],
 });

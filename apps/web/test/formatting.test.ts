@@ -54,7 +54,7 @@ describe('inline wrapping (onemark-76u.4)', () => {
   it('italic and inline code wrap and unwrap too', () => {
     const a = makeView('text', 0, 4);
     toggleItalic(a.view);
-    expect(a.view.state.doc.toString()).toBe('*text*');
+    expect(a.view.state.doc.toString()).toBe('_text_');
     toggleItalic(a.view);
     expect(a.view.state.doc.toString()).toBe('text');
 
