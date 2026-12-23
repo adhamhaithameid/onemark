@@ -229,3 +229,32 @@ fn json_is_the_same_as_the_one_of_serde() {
         assert!(onemark_engine::to_json(&tree) == expected, "{:.60}", source);
     }
 }
+
+/// Short rows in a wide table grew with the square of the text, and comrak
+/// before 1.4 never reached its own limit (onemark-j1n).
+#[test]
+fn short_rows_in_a_wide_table_stay_small_and_keep_their_text() {
+    let n = 1_200;
+    let source = format!(
+        "{}|\n{}|\n{}",
+        "|a".repeat(n),
+        "|-".repeat(n),
+        "|b\n".repeat(n)
+    );
+    let json = onemark_engine::parse_to_json(&source, &ParseOptions::gfm());
+
+    assert!(json.len() < 8_000_000, "{} bytes of JSON", json.len());
+    // comrak ends the table at its own limit, as GitHub does, and the rest is
+    // plain text. Every row must still be there in one form or the other.
+    let cells = json.matches("\"literal\":\"b\"").count();
+    let text = json.matches("\"literal\":\"|b\"").count();
+    assert_eq!(cells + text, n);
+}
+
+/// The limit must not touch a table that a person could write.
+#[test]
+fn a_short_row_is_still_filled_to_the_width_of_the_header() {
+    let doc = parse("|a|b|c|\n|-|-|-|\n|1|\n", &ParseOptions::gfm());
+    let rows = doc.kids()[0].kids();
+    assert_eq!(rows[1].kids().len(), 3);
+}

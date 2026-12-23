@@ -164,6 +164,14 @@ impl Default for ParseOptions {
 /// need its own unbounded recursion to match. Real documents do not approach it.
 pub const MAX_DEPTH: usize = 400;
 
+/// How many empty cells one document may add to fill short table rows.
+///
+/// GitHub fills a short row to the width of the header. The cells grow with the
+/// square of the text: 8 KB of short rows made 181 MB of JSON. After this many,
+/// a row keeps only the cells that the author wrote. No text is lost, and a
+/// real table does not come near the limit.
+pub const MAX_FILLED_CELLS: usize = 20_000;
+
 /// Engine identity, surfaced through the `MarkdownEngine` interface.
 pub const ENGINE_ID: &str = "comrak-native";
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -174,6 +182,7 @@ pub fn parse(source: &str, options: &ParseOptions) -> MarkdownNode {
     let comrak_options = to_comrak_options(options);
     let root = comrak::parse_document(&arena, source, &comrak_options);
     recover_swallowed_links(&arena, root, source, options);
+    limit_filled_cells(root);
     let lines = LineIndex::new(source);
     convert(root, &lines)
 }
@@ -237,6 +246,7 @@ pub fn render_to_html(source: &str, options: &ParseOptions) -> String {
     let comrak_options = to_comrak_options(options);
     let root = comrak::parse_document(&arena, source, &comrak_options);
     recover_swallowed_links(&arena, root, source, options);
+    limit_filled_cells(root);
     let mut out = String::new();
     comrak::format_html(root, &comrak_options, &mut out)
         .expect("formatting into a String cannot fail");
@@ -266,8 +276,26 @@ pub fn to_comrak_options(options: &ParseOptions) -> comrak::Options<'static> {
         o.extension.front_matter_delimiter = Some("---".to_string());
     }
     // GitHub emits heading anchors; the renderer owns that, so the parser stays quiet.
-    o.extension.header_ids = None;
+    o.extension.header_id_prefix = None;
     o
+}
+
+/// Removes the empty cells at the end of rows after [`MAX_FILLED_CELLS`].
+fn limit_filled_cells<'a>(root: &'a AstNode<'a>) {
+    let mut left = MAX_FILLED_CELLS;
+    let rows = root
+        .descendants()
+        .filter(|node| matches!(node.data.borrow().value, NodeValue::TableRow(_)));
+    for row in rows {
+        let empty: Vec<_> = row
+            .reverse_children()
+            .take_while(|cell| cell.first_child().is_none() && cell.previous_sibling().is_some())
+            .collect();
+        match left.checked_sub(empty.len()) {
+            Some(rest) => left = rest,
+            None => empty.iter().for_each(|cell| cell.detach()),
+        }
+    }
 }
 
 /// Recovers the links that comrak's math attention swallowed (onemark-czp).
@@ -525,8 +553,9 @@ type Described = (String, Option<String>, BTreeMap<String, AttrValue>);
 /// Maps a comrak node onto OneMark's vocabulary.
 ///
 /// This function is the entire ADR-0002 boundary: comrak's names and shapes stop
-/// here. The match is exhaustive on purpose — swapping the parser underneath
-/// should surface as a compile error, never as silently different output.
+/// here. The match names every node that this comrak version has. comrak marks
+/// the enum as open, so a node from a later version becomes `unknown` and its
+/// children still render.
 fn describe(value: &NodeValue) -> Described {
     let mut attrs: BTreeMap<String, AttrValue> = BTreeMap::new();
 
@@ -534,12 +563,12 @@ fn describe(value: &NodeValue) -> Described {
         NodeValue::Document => ("document", None),
         NodeValue::Paragraph => ("paragraph", None),
         NodeValue::BlockQuote => ("block_quote", None),
-        NodeValue::ThematicBreak => ("thematic_break", None),
+        NodeValue::ThematicBreak(_) => ("thematic_break", None),
         NodeValue::SoftBreak => ("soft_break", None),
         NodeValue::LineBreak => ("line_break", None),
-        NodeValue::Emph => ("emph", None),
-        NodeValue::Strong => ("strong", None),
-        NodeValue::Strikethrough => ("strikethrough", None),
+        NodeValue::Emph(_) => ("emph", None),
+        NodeValue::Strong(_) => ("strong", None),
+        NodeValue::Strikethrough(_) => ("strikethrough", None),
         NodeValue::Superscript => ("superscript", None),
         NodeValue::Escaped => ("escaped", None),
 
@@ -594,8 +623,8 @@ fn describe(value: &NodeValue) -> Described {
             attrs.insert("rows".into(), AttrValue::Int(t.num_rows as i64));
             ("table", None)
         }
-        NodeValue::TableRow(is_header) => {
-            attrs.insert("header".into(), AttrValue::Bool(*is_header));
+        NodeValue::TableRow(row) => {
+            attrs.insert("header".into(), AttrValue::Bool(row.header));
             ("table_row", None)
         }
         NodeValue::TableCell => ("table_cell", None),
@@ -675,11 +704,13 @@ fn describe(value: &NodeValue) -> Described {
         NodeValue::Subscript => ("subscript", None),
         NodeValue::SpoileredText => ("spoiler", None),
         NodeValue::Subtext => ("subtext", None),
-        NodeValue::EscapedTag(t) => ("escaped_tag", Some(t.clone())),
+        NodeValue::EscapedTag(t) => ("escaped_tag", Some(t.to_string())),
         NodeValue::WikiLink(w) => {
             attrs.insert("url".into(), AttrValue::Str(w.url.clone()));
             ("wikilink", None)
         }
+
+        _ => ("unknown", None),
     };
 
     (name.to_string(), literal, attrs)
@@ -717,10 +748,11 @@ fn alignment_name(a: &TableAlignment) -> &'static str {
 
 fn alert_name(a: &AlertType) -> &'static str {
     match a {
-        AlertType::Note => "note",
         AlertType::Tip => "tip",
         AlertType::Important => "important",
         AlertType::Warning => "warning",
         AlertType::Caution => "caution",
+        // comrak marks the enum as open. `note` is the neutral kind.
+        _ => "note",
     }
 }
