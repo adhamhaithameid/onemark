@@ -5,6 +5,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { MENU_COMMANDS, acceleratorFor } from '../src/shell/shortcuts.js';
 import { createLiveWiring } from '../src/workspace/live.js';
 import {
   foldAll, insertCodeBlock, insertDate, insertFootnote, insertRule, tickTask, toggleFoldHere, unfoldAll, writingAids, writtenDate,
@@ -187,6 +188,24 @@ describe('the keys', () => {
   // jsdom is no Mac: Mod is Ctrl.
   const press = (key: string, init: KeyboardEventInit = {}): boolean =>
     runScopeHandlers(view, new KeyboardEvent('keydown', { key, ctrlKey: true, ...init }), 'editor');
+
+  it('do not take a shortcut of the app', () => {
+    // The editor sees a key first. Only the headings may win, on purpose.
+    const taken = MENU_COMMANDS.filter(({ id }) => {
+      const parts = acceleratorFor(id, 'other').split('+');
+      const name = parts.at(-1)!;
+      const key = name === '←' ? 'ArrowLeft' : name === '→' ? 'ArrowRight' : name.toLowerCase();
+      editor('one\ntwo|\nthree');
+      const event = new KeyboardEvent('keydown', {
+        key, ctrlKey: parts.includes('Ctrl'), shiftKey: parts.includes('Shift'), altKey: parts.includes('Alt'),
+      });
+      const isTaken = runScopeHandlers(view, event, 'editor');
+      view.destroy();
+      return isTaken;
+    }).map(({ id }) => id);
+    editor('');
+    expect(taken).toEqual(['go-today']);
+  });
 
   it('run the commands', () => {
     editor('one\n|two\nthree');

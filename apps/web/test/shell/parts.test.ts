@@ -165,6 +165,18 @@ describe('the note list', () => {
       expect(hooks.onOpen).not.toHaveBeenCalled();
     });
 
+    it('stays open when the same notes come again, and closes when they change', () => {
+      const { list } = make(3);
+      const state = { title: 'All', rows: [row(0), row(1), row(2)], pinned: new Set(['n0.md']), empty: 'None' };
+      const first = list.el.querySelector('.om-row')!;
+      swipe(first, -100);
+      list.render({ ...state, current: 'n0.md' });
+      expect(first.isConnected && line(first)).toBe('open');
+      expect(first.getAttribute('aria-current')).toBe('true');
+      list.render({ ...state, current: 'n0.md', pinned: new Set() });
+      expect(first.isConnected).toBe(false);
+    });
+
     it('closes with a tap or a swipe back; the next tap opens the note', () => {
       const { list, hooks } = make(1);
       const row = list.el.querySelector<HTMLElement>('.om-row')!;

@@ -52,8 +52,10 @@ interface Binding {
   second?: true;
   shift?: boolean;
   alt?: boolean;
-  /** `KeyboardEvent.code`, for keys that a modifier rewrites. */
+  /** `KeyboardEvent.code`: on a Mac, Option rewrites the character. */
   code?: string;
+  /** Another key outside macOS, where the first one means something else. */
+  elsewhere?: Binding;
 }
 
 const BINDINGS: Readonly<Record<string, Binding>> = {
@@ -62,7 +64,8 @@ const BINDINGS: Readonly<Record<string, Binding>> = {
   save: { key: 's', mod: true },
   'toggle-theme': { key: 'd', mod: true, shift: true },
   'toggle-edit': { key: 'e', mod: true, shift: true },
-  typewriter: { key: 't', mod: true, second: true, code: 'KeyT' },
+  // Ctrl+Alt+T is a table in the editor, and a terminal on Linux.
+  typewriter: { key: 't', mod: true, second: true, code: 'KeyT', elsewhere: { key: 'y', mod: true, shift: true } },
   'toggle-sidebar': { key: '\\', mod: true },
   // Bear's keys: ^1 to ^3 for the columns, and its iPad keys for the history,
   // because ⌘[ indents in the editor.
@@ -104,15 +107,15 @@ export function detectPlatform(): Platform {
   return /mac/i.test(navigator.platform ?? navigator.userAgent) ? 'mac' : 'other';
 }
 
-function binding(id: string): Binding {
-  const binding = BINDINGS[id];
-  if (!binding) throw new Error(`unknown shortcut command: ${id}`);
-  return binding;
+function binding(id: string, platform: Platform): Binding {
+  const found = BINDINGS[id];
+  if (!found) throw new Error(`unknown shortcut command: ${id}`);
+  return (platform === 'other' && found.elsewhere) || found;
 }
 
 /** Display string for menus and tooltips: `⌘S` on macOS, `Ctrl+S` elsewhere. */
 export function acceleratorFor(id: string, platform: Platform): string {
-  const b = binding(id);
+  const b = binding(id, platform);
   const key = KEY_NAMES[b.key] ?? b.key.toUpperCase();
   const parts: string[] = [];
   if (platform === 'mac') {
@@ -139,8 +142,11 @@ export interface KeyEventLike {
 
 /** True when the event matches the command's binding on the given platform. */
 export function matchesShortcut(event: KeyEventLike, id: string, platform: Platform): boolean {
-  const b = binding(id);
-  const sameKey = event.key.toLowerCase() === b.key || (b.code !== undefined && event.code === b.code);
+  const b = binding(id, platform);
+  // Only a Mac matches the position. Windows reports AltGr as Ctrl and Alt:
+  // on a French keyboard AltGr and 3 write `#`, and that must stay text.
+  const samePlace = platform === 'mac' && b.code !== undefined && event.code === b.code;
+  const sameKey = event.key.toLowerCase() === b.key || samePlace;
   if (!sameKey) return false;
   // Every modifier is pinned: a binding without one never matches an event
   // that carries it (⌘P and ⇧⌘P are different commands).

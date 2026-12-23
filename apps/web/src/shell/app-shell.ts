@@ -97,6 +97,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   let overview = EMPTY_OVERVIEW;
   let folders: string[] = [];
   let pinned: ReadonlySet<string> = new Set();
+  /** Goes up with each pin, so that an older answer cannot undo one. */
+  let pinTurn = 0;
   /** The tab of the last plain click: the next click replaces it. */
   let passing: string | undefined;
   let destroyed = false;
@@ -428,6 +430,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   async function refresh(): Promise<void> {
     if (single) return;
     await index.refresh();
+    const turn = pinTurn;
     const [nextOverview, entries, pins] = await Promise.all([
       index.overview(),
       tree.listTree(),
@@ -436,7 +439,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     if (destroyed) return;
     overview = nextOverview;
     folders = entries.filter((e) => e.kind === 'folder' && !e.path.split('/').includes('assets')).map((e) => e.path);
-    pinned = new Set(pins.map((entry) => entry.path));
+    if (turn === pinTurn) pinned = new Set(pins.map((entry) => entry.path));
     // The scope can vanish: its last note lost the tag, or the folder moved.
     const gone =
       (scope.kind === 'folder' && !folders.includes(scope.value)) ||
@@ -658,6 +661,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     await attempt('The pin did not change.', async () => {
       await (pinned.has(path) ? markers.unpin(library.id, path) : markers.pin(library.id, path));
       pinned = new Set((await markers.listPinned(library.id)).map((entry) => entry.path));
+      pinTurn++;
       renderHeader();
       await renderList();
     });

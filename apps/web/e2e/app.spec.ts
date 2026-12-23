@@ -182,7 +182,7 @@ test('a section folds in Live and Source, and typewriter mode keeps the line in 
     await arrow.click();
     await expect(text).toContainText('hidden words');
   }
-  await page.keyboard.press(process.platform === 'darwin' ? 'Control+Meta+t' : 'Control+Alt+t');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Control+Meta+t' : 'Control+Shift+y');
   await expect(page.locator('.om-toast')).toContainText('Typewriter mode is on');
   await page.locator('.cm-line', { hasText: 'Second' }).click();
   for (let i = 0; i < 60; i++) await page.keyboard.press('ArrowDown');

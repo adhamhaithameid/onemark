@@ -47,7 +47,7 @@ command keeps the text selected afterwards, so typing replaces it.
 | Command palette | `Mod-Shift-P` |
 | Search notes | `Mod-Shift-F` |
 | Switch Read and Edit | `Mod-Shift-E` |
-| Typewriter mode | `Ctrl-Cmd-T` on macOS, `Ctrl-Alt-T` elsewhere |
+| Typewriter mode | `Ctrl-Cmd-T` on macOS, `Ctrl-Shift-Y` elsewhere |
 | Hide or show the library | `Mod-\\` |
 | Settings | `Mod-,` |
 | Follow a link or tag in the editor | `Mod-click` |
