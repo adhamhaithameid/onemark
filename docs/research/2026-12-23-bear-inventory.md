@@ -1,0 +1,79 @@
+# Bear inventory: every action and gesture, and its state in OneMark
+
+**Date:** 2026-12-23 · **Ticket:** onemark-g7q.11 · **Sources:** Bear's own help pages (`bear.app/faq/<page>`), read on this date. **State** comes from the OneMark code. Bear itself was not driven for this list, so animation timing and exact spacing are not in it.
+
+**Rule:** OneMark copies behaviour and layout. It does not copy the name, the icon, the artwork, the theme files or the tag icons of Bear.
+
+**State:** ✅ present · ◐ partly · ✗ missing · — left out, with the reason
+
+## Navigation and gestures
+
+| Bear | State | Note |
+|---|---|---|
+| Swipe a note row to pin it (left on iOS, right on macOS) | ✗ | `pin-notes-and-tags` |
+| Long press or right-click a row for its menu | ✅ | |
+| Back and forward through visited notes (⌘[ ⌘], ⌥⌘← ⌥⌘→ on iOS) | ✗ | `mac-keyboard-shortcuts` |
+| Two fingers from an edge: right is the previous note, down is the top of the note | ✗ | `quickly-navigate-notes-on-ios` |
+| Three layouts: editor; list and editor; all (^1 ^2 ^3) | ◐ | OneMark hides or shows the library as one part |
+| Trackpad swipe hides and shows the columns; swipe left on iPad | ◐ | OneMark has the drawer on small windows only |
+| Drag left on a phone or tablet opens the info panel | ✗ | info panel page |
+| Pull down on the note opens the search in it | ✗ | search page |
+| Arrow keys move in and between sidebar, list and editor | ◐ | up and down only |
+| Return edits the selected note; ⌘⌫ deletes it | ✗ | |
+| ⌥⌘1 to ⌥⌘0 choose a sidebar entry | ✗ | |
+| Quick Open | ✅ | ⌘P; Bear uses ⌘O |
+| Select several notes, then pin, delete, export, move | ✗ | |
+| Pin a tag; a pin that counts only inside one tag; a Pinned entry | ◐ | notes can be pinned everywhere only |
+| Tag as workspace: the whole app shows one tag | ✗ | |
+| Archive | ✗ | onemark-g7q.6 |
+| Trash inside the app, restore, empty | ◐ | delete goes to the trash of the system on desktop, with Undo |
+
+## Editor
+
+| Bear | State | Note |
+|---|---|---|
+| Bold, italic, link, inline code, lists, quote, task | ✅ | GitHub's shortcuts |
+| Strikethrough, code block, footnote, line, table by shortcut | ◐ | toolbar and `/` menu only |
+| Headings 1 to 6 by shortcut | ◐ | 1 to 3 |
+| Underline, highlighter | — | GitHub does not render them |
+| Fold headings and nested lists (margin arrow, ⌘') | ✗ | `how-to-fold-sections-in-bear` |
+| Move a line up or down | ✅ | editor default, ⌥↑ ⌥↓; Bear uses ⌥⌘↑ |
+| Drag a list item to another place | ✗ | |
+| Toggle a task with ⌘. | ✗ | click works |
+| ⌘↩ ends editing | ✗ | |
+| Insert date and time (⇧⌘7 to ⇧⌘0) | ✗ | |
+| Typewriter mode | ✗ | |
+| Tables drawn while editing; add and delete rows and columns; copy as CSV or HTML | ✗ | onemark-g7q.2 |
+| Images drawn while editing, with sizes | ✗ | onemark-g7q.2 |
+| Diagrams and formulas drawn while editing | ◐ | onemark-g7q.12 |
+| Find in note, next and previous, replace | ✅ | |
+| Tag and note completion | ✅ | |
+| Emoji completion | ✗ | onemark-g7q.10 |
+| Callouts, footnotes, formulas, Mermaid | ✅ | in Read |
+| Link previews | — | needs a request to each site; PRD allows images only |
+
+## Panels, view and files
+
+| Bear | State | Note |
+|---|---|---|
+| Contents, statistics, linked mentions | ✅ | one panel |
+| Paragraphs and last edit in the statistics | ✗ | |
+| Unlinked mentions | ✗ | |
+| Contents, statistics and backlinks each by shortcut | ✗ | |
+| Zoom ⌘+ ⌘- ⌘0 | ◐ | browser only; not in the desktop app |
+| Font, size, line height, width, paragraph spacing | ◐ | font and width |
+| Read-only for one note | ✗ | |
+| A note in its own window | ◐ | only for a file opened from the system |
+| Themes | ◐ | light and dark |
+| Export Markdown, HTML, PDF | ✅ | |
+| Export DOCX, JPG, EPUB | ✗ | |
+| Lock a note | ✗ | onemark-g7q.6, needs a threat model |
+| Sketch, OCR in photos, watch app, widgets, Siri | — | Apple-only services |
+
+## Build order
+
+1. Navigation and gestures: history, three layouts, row swipes, list keys, sidebar keys.
+2. Editor: folding, the missing shortcuts, typewriter mode, dates.
+3. Live editor: tables, images, diagrams (Pele).
+4. Library: several notes at once, tag pins, workspace, archive.
+5. Panels and typography: text size, line height, unlinked mentions, read-only.
