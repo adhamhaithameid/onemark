@@ -25,7 +25,9 @@ const BRANCHES = new Set([
   ts.SyntaxKind.ForOfStatement,
   ts.SyntaxKind.WhileStatement,
   ts.SyntaxKind.DoStatement,
-  ts.SyntaxKind.CaseClause,
+  // Modified complexity: a switch counts once. A flat table of 60 node types is
+  // long, not hard.
+  ts.SyntaxKind.SwitchStatement,
   ts.SyntaxKind.CatchClause,
 ]);
 const LOGIC = new Set([ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken]);

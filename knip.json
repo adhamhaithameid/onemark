@@ -20,7 +20,6 @@
     },
     "packages/*": {
       "entry": [
-        "src/index.ts",
         "test/**/*.ts"
       ]
     },
