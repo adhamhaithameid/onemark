@@ -16,6 +16,7 @@ import {
   type TreeStorageProvider,
 } from '@onemark/storage';
 
+import { createFolderMemory, createIdbFolderStore, type FolderHandle } from './folder-memory.js';
 import { createShellNoteIndex, createWebNoteIndex } from './note-index.js';
 import type { Library } from './shell/app-shell.js';
 import type { MenuItem } from './shell/overlays.js';
@@ -119,7 +120,8 @@ function browserLibrary(
   };
 }
 
-type FolderPicker = (options: { mode: 'readwrite' }) => Promise<OpfsDirectoryHandle & { name: string }>;
+type PickedFolder = OpfsDirectoryHandle & FolderHandle;
+type FolderPicker = (options: { mode: 'readwrite' }) => Promise<PickedFolder>;
 
 export async function browserHost(ask: Ask): Promise<Host> {
   // Inside the promise: some private windows have no `indexedDB` at all.
@@ -138,6 +140,15 @@ export async function browserHost(ask: Ask): Promise<Host> {
   }
   const own = library;
   const pick = (window as unknown as { showDirectoryPicker?: FolderPicker }).showDirectoryPicker;
+  const memory = await createFolderMemory<PickedFolder>(
+    // Inside the call: some private windows have no `indexedDB` at all.
+    { load: async () => createIdbFolderStore<PickedFolder>(indexedDB).load(), save: async (list) => createIdbFolderStore<PickedFolder>(indexedDB).save(list) },
+    browserKV,
+  );
+  const inFolder = (root: PickedFolder): Library =>
+    browserLibrary(`folder:${root.name}`, root.name, new FsaStorage(root), root, markers, ask);
+  const last = pick ? await memory.reopen() : undefined;
+  if (last) library = inFolder(last);
   return {
     kv: browserKV,
     library,
@@ -149,10 +160,23 @@ export async function browserHost(ask: Ask): Promise<Host> {
               icon: 'folder' as const,
               run: () =>
                 void pick.call(window, { mode: 'readwrite' }).then(
-                  (root) => use(browserLibrary(`folder:${root.name}`, root.name, new FsaStorage(root), root, markers, ask)),
+                  (root) => {
+                    void memory.remember(root);
+                    use(inFolder(root));
+                  },
                   () => undefined, // the user closed the picker
                 ),
             },
+            ...memory.folders().map((root) => ({
+              label: `Open ${root.name}`,
+              icon: 'folder' as const,
+              run: () =>
+                void memory.allow(root).then((isAllowed) => {
+                  if (!isAllowed) return;
+                  void memory.remember(root);
+                  use(inFolder(root));
+                }),
+            })),
           ]
         : []),
       {
@@ -167,7 +191,7 @@ export async function browserHost(ask: Ask): Promise<Host> {
           input.click();
         },
       },
-      { label: 'My notes', icon: 'notes', run: () => use(own) },
+      { label: 'My notes', icon: 'notes', run: () => (void memory.leave(), use(own)) },
     ],
   };
 }
