@@ -25,6 +25,7 @@ test('list, note, edit and back', async ({ page }) => {
 test('every control is big enough for a finger', async ({ page }) => {
   await start(page);
   await open(page, 'Welcome');
+  await expect(page.locator('.om-list')).toBeHidden(); // its buttons have no size now
   const small = await page.locator('button:visible').evaluateAll((all) =>
     all
       .map((el) => ({ name: el.getAttribute('aria-label') ?? el.textContent, box: el.getBoundingClientRect() }))

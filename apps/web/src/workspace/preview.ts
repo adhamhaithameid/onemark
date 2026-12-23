@@ -70,19 +70,30 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
   // The newest render wins: a slow old one must not cover a newer note.
   let turn = 0;
 
+  /** Sanitise, then typeset math: nothing else may enter the page. */
+  const makeSafe = (unsafe: string): string => hydrateMathInHtml(sanitiseHtml(unsafe));
+
   /**
-   * Sanitise, then typeset math: nothing else may enter the page. A block that
-   * the browser cannot handle (Safari gives up on 10,000 nested quotes) shows
-   * as plain text, so the rest of the note stays readable.
+   * One block. When the browser cannot handle it (Safari gives up on 10,000
+   * nested quotes) it shows as plain text, so the rest stays readable.
    */
-  const makeSafe = (unsafe: string): string => {
+  const blockOrText = (unsafe: string): string => {
     try {
-      return hydrateMathInHtml(sanitiseHtml(unsafe));
+      return makeSafe(unsafe);
     } catch (error) {
       console.warn('OneMark: a block shows as plain text', error);
       const pre = document.createElement('pre');
       pre.textContent = unsafe.replace(/<[^>]*>/g, '').trim();
       return pre.outerHTML;
+    }
+  };
+
+  /** Many blocks at once, which is faster; one by one when one of them fails. */
+  const chunkToHtml = (blocks: readonly string[]): string => {
+    try {
+      return makeSafe(joinBlocks([...blocks]));
+    } catch {
+      return joinBlocks(blocks.map(blockOrText));
     }
   };
 
@@ -93,7 +104,7 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
     virtualiser = undefined;
     if (shouldVirtualise(total, threshold) && intersectionObserverAvailable()) {
       virtualiser = mountVirtualisedBlocks(previewPane, units, {
-        render: makeSafe,
+        render: chunkToHtml,
         mounted: (slot) => {
           void hydrateMermaid(slot);
           hydrateDirection(slot);
@@ -103,7 +114,7 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
       return;
     }
     // One unit at a time: the sanitiser's cost grows faster than its input.
-    previewPane.innerHTML = joinBlocks(units.map(makeSafe));
+    previewPane.innerHTML = joinBlocks(units.map(blockOrText));
   }
 
   async function blocksOf(source: string, theme: 'light' | 'dark'): Promise<string[]> {

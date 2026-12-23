@@ -124,7 +124,11 @@ describe('two windows with the same note', () => {
 });
 
 describe('a block that the browser cannot sanitise', () => {
-  it('shows as inert text and leaves the rest of the note', async () => {
+  it.each([
+    ['a small note', undefined],
+    ['a long note, in one chunk with good blocks', 10],
+  ])('shows as inert text and leaves the rest of %s', async (_, virtualiseThresholdBytes) => {
+    vi.stubGlobal('IntersectionObserver', class { observe(): void {} disconnect(): void {} });
     const container = document.createElement('div');
     document.body.replaceChildren(container);
     const Real = window.DOMParser;
@@ -139,8 +143,18 @@ describe('a block that the browser cannot sanitise', () => {
       },
     );
     try {
-      const renderHtml = async (): Promise<string[]> => ['<h1>Title</h1>', '<p>DEEP<img src=x onerror=alert(1)></p>'];
-      ws = createWorkspace({ engine, container, renderHtml, debounceMs: 0 });
+      const renderHtml = async (): Promise<string[]> => [
+        '<h1>Title</h1>',
+        '<p>DEEP<img src=x onerror=alert(1)></p>',
+        ...Array<string>(100).fill('<p>filler</p>'), // so the first two share a chunk
+      ];
+      ws = createWorkspace({
+        engine,
+        container,
+        renderHtml,
+        debounceMs: 0,
+        ...(virtualiseThresholdBytes ? { virtualiseThresholdBytes } : {}),
+      });
       ws.setDocumentText('x');
       await new Promise((resolve) => setTimeout(resolve, 50));
       const pane = container.querySelector('.onemark-preview-pane')!;

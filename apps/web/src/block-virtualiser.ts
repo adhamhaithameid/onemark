@@ -44,21 +44,21 @@ type IntersectionObserverCtor = new (
 ) => { observe(target: Element): void; disconnect(): void };
 
 /** Joins units into chunks. A small note still gets enough chunks to test. */
-function chunk(units: readonly string[]): string[] {
+function chunk(units: readonly string[]): string[][] {
   const total = units.reduce((sum, unit) => sum + unit.length, 0);
   const size = Math.min(CHUNK_BYTES, total / 40);
-  const chunks: string[] = [];
+  const chunks: string[][] = [];
   let current: string[] = [];
   let length = 0;
   for (const unit of units) {
     current.push(unit);
     length += unit.length;
     if (length < size) continue;
-    chunks.push(joinBlocks(current));
+    chunks.push(current);
     current = [];
     length = 0;
   }
-  if (current.length > 0) chunks.push(joinBlocks(current));
+  if (current.length > 0) chunks.push(current);
   return chunks;
 }
 
@@ -66,8 +66,8 @@ export function mountVirtualisedBlocks(
   pane: HTMLElement,
   units: readonly string[],
   hooks: {
-    /** Unsafe HTML in, HTML that may enter the page out. */
-    render(unsafe: string): string;
+    /** Unsafe blocks in, HTML that may enter the page out. */
+    render(unsafe: readonly string[]): string;
     mounted?: (slot: HTMLElement) => void;
   },
 ): BlockVirtualiser {
@@ -76,7 +76,7 @@ export function mountVirtualisedBlocks(
   const htmlOf = (index: number): string => {
     let html = rendered.get(index);
     if (html === undefined) {
-      html = hooks.render(chunks[index] as string);
+      html = hooks.render(chunks[index] as string[]);
       rendered.set(index, html);
     }
     return html;
@@ -100,9 +100,10 @@ export function mountVirtualisedBlocks(
   if (first) mount(first);
   pane.replaceChildren(...slots);
   const measured = first ? first.getBoundingClientRect().height : 0;
-  const perByte = measured > 0 && chunks[0] ? measured / chunks[0].length : GUESSED_HEIGHT_PER_BYTE;
+  const bytes = chunks.map((blocks) => blocks.reduce((sum, block) => sum + block.length, 0));
+  const perByte = measured > 0 && bytes[0] ? measured / bytes[0] : GUESSED_HEIGHT_PER_BYTE;
   slots.forEach((slot, index) => {
-    if (index > 0) slot.style.minHeight = `${Math.round((chunks[index] as string).length * perByte)}px`;
+    if (index > 0) slot.style.minHeight = `${Math.round((bytes[index] as number) * perByte)}px`;
   });
 
   const Observer = (globalThis as { IntersectionObserver?: IntersectionObserverCtor }).IntersectionObserver;

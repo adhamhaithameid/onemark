@@ -38,7 +38,7 @@ const slots = (): HTMLElement[] => [...pane.children] as HTMLElement[];
 
 describe('mountVirtualisedBlocks', () => {
   it('renders the first chunk only, and gives the others a height from it', () => {
-    const render = vi.fn((html: string) => html);
+    const render = vi.fn((blocks: readonly string[]) => blocks.join(''));
     mountVirtualisedBlocks(pane, units, { render });
     expect(render).toHaveBeenCalledTimes(1);
     expect(slots()).toHaveLength(34); // 10,000 bytes / 40, in steps of 100
@@ -53,7 +53,7 @@ describe('mountVirtualisedBlocks', () => {
   });
 
   it('mounts a slot that comes near, once, and keeps its height when it leaves', () => {
-    const render = vi.fn((html: string) => html);
+    const render = vi.fn((blocks: readonly string[]) => blocks.join(''));
     const mounted = vi.fn();
     mountVirtualisedBlocks(pane, units, { render, mounted });
     const slot = slots()[5]!;
@@ -71,13 +71,13 @@ describe('mountVirtualisedBlocks', () => {
   });
 
   it('gives the whole note, each block once and in order', () => {
-    const all = mountVirtualisedBlocks(pane, units, { render: (html) => html }).fullHtml();
+    const all = mountVirtualisedBlocks(pane, units, { render: (blocks) => blocks.join('') }).fullHtml();
     expect(all.replace(/\n/g, '')).toBe(units.join(''));
   });
 
   it('guesses a height when the page has no layout', () => {
     vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue({ height: 0 } as DOMRect);
-    mountVirtualisedBlocks(pane, units, { render: (html) => html });
+    mountVirtualisedBlocks(pane, units, { render: (blocks) => blocks.join('') });
     expect(parseFloat(slots()[1]!.style.minHeight)).toBeCloseTo(60, -1);
   });
 
@@ -87,6 +87,6 @@ describe('mountVirtualisedBlocks', () => {
 
   it('says what is missing in an old browser', () => {
     vi.stubGlobal('IntersectionObserver', undefined);
-    expect(() => mountVirtualisedBlocks(pane, units, { render: (html) => html })).toThrow('requires IntersectionObserver');
+    expect(() => mountVirtualisedBlocks(pane, units, { render: (blocks) => blocks.join('') })).toThrow('requires IntersectionObserver');
   });
 });
