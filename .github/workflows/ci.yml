@@ -177,8 +177,9 @@ jobs:
             packages/renderer/test/__screenshots__
           if-no-files-found: ignore
 
+      # Not after a cancel: a newer push has its own report.
       - name: PR report
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/ci/pr-report.mjs
