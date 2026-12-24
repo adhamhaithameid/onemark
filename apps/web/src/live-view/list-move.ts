@@ -6,7 +6,7 @@
  * result is not certain, nothing moves (ADR-0027: a wrong guess may never
  * change the file).
  */
-import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, type syntaxTree } from '@codemirror/language';
 import { ChangeSet, type ChangeSpec, type EditorState, type TransactionSpec } from '@codemirror/state';
 
 type Node = ReturnType<ReturnType<typeof syntaxTree>['resolveInner']>;
@@ -21,11 +21,15 @@ export interface Drop {
 /** The time that the parser may take for a drop, in milliseconds. */
 const PARSE_TIME = 500;
 
-const treeTo = (state: EditorState, position: number) => ensureSyntaxTree(state, Math.min(position, state.doc.length), PARSE_TIME) ?? syntaxTree(state);
+/**
+ * The tree of the whole note, or null when the parser needs longer. In a tree
+ * that stops early an item ends too early, and a part of it would stay behind.
+ */
+const wholeTree = (state: EditorState) => ensureSyntaxTree(state, state.doc.length, PARSE_TIME);
 
 /** The innermost list item at the position, or undefined. */
 export function itemAt(state: EditorState, position: number): Node | undefined {
-  for (let node: Node | null = treeTo(state, position).resolveInner(position, 1); node; node = node.parent) {
+  for (let node: Node | null = wholeTree(state)?.resolveInner(position, 1) ?? null; node; node = node.parent) {
     if (node.name === 'ListItem') return node;
   }
   return undefined;
@@ -136,7 +140,7 @@ function isLoose(state: EditorState, item: Node): boolean {
 
 function countItems(state: EditorState, from: number, to: number): number {
   let count = 0;
-  treeTo(state, to).iterate({ from, to, enter: (node) => void (node.name === 'ListItem' && count++) });
+  wholeTree(state)?.iterate({ from, to, enter: (node) => void (node.name === 'ListItem' && count++) });
   return count;
 }
 

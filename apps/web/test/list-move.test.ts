@@ -2,7 +2,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { itemAt, moveItem, type Drop } from '../src/live-view/list-move.js';
 
@@ -61,6 +61,24 @@ describe('moving a list item', () => {
     // In a bullet list, `9.` right after text is no list for GitHub.
     const doc = '- a\n  1. b\n     - c\n       9. d\n       10. e';
     expect(move(doc, 'b', 'before', 'a')).toBeNull();
+  });
+  it('moves all of a long item, also when the parser has read only its start', () => {
+    const kids = Array.from({ length: 20_000 }, (_, i) => `  - kid ${i}`).join('\n');
+    // Not through `move`: that reads the whole note first.
+    const state = stateOf(`- c\n- a\n${kids}\n- b`);
+    const change = moveItem(state, 4, { side: 'before', item: 0 });
+    expect(state.update(change!).state.doc.toString() === `- a\n${kids}\n- c\n- b`).toBe(true);
+  });
+  it('stays when the parser needs too long', () => {
+    const state = stateOf(`- a\n- b\n\n${'text *a* `b` [c](d)\n\n'.repeat(20_000)}`);
+    let time = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (time += 1000));
+    try {
+      expect(moveItem(state, 0, { side: 'after', item: 4 })).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+    expect(moveItem(state, 0, { side: 'after', item: 4 })).not.toBeNull();
   });
   it('takes the cursor with it', () => {
     const state = stateOf('- a\n- b\n- c', 3);
