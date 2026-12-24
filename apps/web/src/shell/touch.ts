@@ -125,6 +125,54 @@ export function wireTwoFingerSwipe(target: HTMLElement, onSwipe: (swipe: Exclude
   };
 }
 
+/** Travel of a finger that pulls the search down. */
+const PULL = 96;
+
+/**
+ * One finger pulls the note down when it is at its top already. `onPull`
+ * gets the way, from 0 to 1; `onRelease` runs when the finger lifts after
+ * the whole way.
+ */
+export function wirePullDown(
+  target: HTMLElement,
+  isAtTop: () => boolean,
+  onPull: (part: number) => void,
+  onRelease: () => void,
+): () => void {
+  let start: Point | undefined;
+  let part = 0;
+  const onStart = (e: TouchEvent): void => {
+    const touch = e.touches[0];
+    start = touch && e.touches.length === 1 && isAtTop() ? { x: touch.clientX, y: touch.clientY } : undefined;
+  };
+  const set = (next: number): void => {
+    if (next === part) return;
+    part = next;
+    onPull(part);
+  };
+  const onMove = (e: TouchEvent): void => {
+    const touch = e.touches[0];
+    if (!start || !touch) return;
+    const down = touch.clientY - start.y;
+    // Up, sideways, or a scroll that has begun: another gesture.
+    if (e.touches.length > 1 || down < 0 || Math.abs(touch.clientX - start.x) > Math.max(24, down) || !isAtTop()) {
+      start = undefined;
+      set(0);
+    } else set(Math.min(1, down / PULL));
+  };
+  const onEnd = (e: TouchEvent): void => {
+    const isDone = start !== undefined && part === 1 && e.type === 'touchend';
+    start = undefined;
+    set(0);
+    if (isDone) onRelease();
+  };
+  const events = [['touchstart', onStart], ['touchmove', onMove], ['touchend', onEnd], ['touchcancel', onEnd]] as const;
+  for (const [type, listener] of events) target.addEventListener(type, listener, { passive: true });
+  return () => {
+    for (const [type, listener] of events) target.removeEventListener(type, listener);
+  };
+}
+
 /** Travel of one finger that moves the columns, and the longest time for it (ms). */
 const COLUMN_MIN = 80;
 const COLUMN_TIME = 600;

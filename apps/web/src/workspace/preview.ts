@@ -25,6 +25,7 @@ import {
   VIRTUALISE_THRESHOLD_BYTES,
   type BlockVirtualiser,
 } from '../block-virtualiser.js';
+import type { FindPart } from '../find-text.js';
 import { hydrateDirection } from '../editing.js';
 import { applyPictureTheme } from '../note-preview.js';
 
@@ -47,6 +48,8 @@ export interface PreviewRenderer {
   drawBlock(source: string, mounted?: (root: HTMLElement) => void | Promise<void>): Promise<HTMLElement>;
   /** The whole document's HTML even when the pane virtualises a window. */
   previewHtml(): string;
+  /** The note in parts, for a search. */
+  findParts(): FindPart[];
   destroy(): void;
 }
 
@@ -191,6 +194,9 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
       // the contract promises the document (export, integration tests).
       return virtualiser ? virtualiser.fullHtml() : previewPane.innerHTML;
     },
+
+    findParts: () =>
+      virtualiser?.parts() ?? [{ element: () => previewPane, inert: () => previewPane, reveal: () => previewPane }],
 
     destroy(): void {
       virtualiser?.destroy();

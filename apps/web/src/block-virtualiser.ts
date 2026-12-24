@@ -19,6 +19,8 @@
 
 import { joinBlocks } from '@onemark/renderer';
 
+import type { FindPart } from './find-text.js';
+
 export const VIRTUALISE_THRESHOLD_BYTES = 200_000;
 
 /** HTML per slot: a few screens of text. */
@@ -27,6 +29,8 @@ const CHUNK_BYTES = 16_000;
 const GUESSED_HEIGHT_PER_BYTE = 0.2;
 
 export interface BlockVirtualiser {
+  /** The chunks of the note, for a search. */
+  parts(): FindPart[];
   /** The HTML of the whole note. Sanitises what was never on screen. */
   fullHtml(): string;
   destroy(): void;
@@ -126,7 +130,31 @@ export function mountVirtualisedBlocks(
   );
   for (const slot of slots) observer.observe(slot);
 
+  const isMounted = (slot: HTMLElement): boolean => slot.hasAttribute('data-onemark-mounted');
+  const inert = new Map<number, HTMLElement>();
+  const parts = slots.map((slot, index): FindPart => ({
+    element: () => (isMounted(slot) ? slot : undefined),
+    inert() {
+      let body = inert.get(index);
+      if (!body) {
+        // The HTML from before the sanitiser, only to read its text: a
+        // document of its own runs nothing and loads nothing.
+        body = new DOMParser().parseFromString(joinBlocks(chunks[index] as string[]), 'text/html').body;
+        inert.set(index, body);
+      }
+      return body;
+    },
+    reveal() {
+      if (!isMounted(slot)) {
+        mount(slot);
+        slot.scrollIntoView({ block: 'nearest' });
+      }
+      return slot;
+    },
+  }));
+
   return {
+    parts: () => parts,
     fullHtml: () => joinBlocks(chunks.map((_, index) => htmlOf(index))),
     destroy: () => observer.disconnect(),
   };

@@ -437,6 +437,46 @@ test('a picture gets a width by its corner or the keys, Read shows it, and Undo 
   await expect.poll(() => stored(page, 'Pic.md')).toBe(markdown);
 });
 
+test('find in Read: a small note, a word over two marks, and the far end of a big one', async ({ page }) => {
+  const far = Array.from({ length: 4000 }, (_, i) => `Paragraph ${i} of a long note with some words in it.\n\n`).join('');
+  await seed(page, { 'Small.md': '# Small\n\nOne gar**den**, two Gardens.\n\n```\ngarden()\n```\n', 'Big.md': `# Big\n\nneedle\n\n${far}The last needle.\n` });
+  await open(page, 'Small');
+  await expect(page.locator('.markdown-body h1')).toHaveText('Small');
+  await page.keyboard.press(`${mod}+f`);
+  const field = page.getByRole('searchbox', { name: 'Find in this note' });
+  await field.fill('garden');
+  const state = page.locator('.om-find-state');
+  await expect(state).toHaveText('1 of 3');
+  await page.keyboard.press('Enter');
+  await expect(state).toHaveText('2 of 3');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.press('Shift+Enter');
+  await expect(state).toHaveText('3 of 3');
+  const marked = () => page.evaluate(() => {
+    const now = (CSS as unknown as { highlights?: Map<string, Set<Range>> }).highlights?.get('om-find-now');
+    return String([...(now ?? [getSelection()!.getRangeAt(0)])][0]);
+  });
+  expect(await marked()).toBe('garden');
+  await field.fill('nowhere');
+  await expect(state).toHaveText('Nothing found');
+  await page.keyboard.press('Escape');
+  await expect(field).toBeHidden();
+
+  await open(page, 'Big');
+  await expect(page.locator('.markdown-body h1')).toHaveText('Big');
+  await page.keyboard.press(`${mod}+f`);
+  await field.fill('needle');
+  await expect(state).toHaveText('1 of 2');
+  await page.getByRole('button', { name: 'Next match' }).click();
+  await expect(state).toHaveText('2 of 2');
+  await expect(page.getByText('The last needle.')).toBeInViewport();
+  await expect.poll(marked).toBe('needle');
+  // In the editor the same command opens the panel with Replace.
+  await edit(page);
+  await page.keyboard.press(`${mod}+f`);
+  await expect(page.locator('.cm-search')).toBeVisible();
+});
+
 test('a note downloads as a page', async ({ page }) => {
   await seed(page, { 'a.md': '# Alpha\n\n**bold**' });
   await page.locator('.om-row[data-path="a.md"]').click({ modifiers: [mod] });

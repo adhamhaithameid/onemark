@@ -2,7 +2,7 @@
 // Touch UX (onemark-4mr.8): swipe classifier math + the GFM insert seam the
 // bottom formatting bar drives.
 
-import { wireColumnSwipe } from '../../src/shell/touch.js';
+import { wireColumnSwipe, wirePullDown } from '../../src/shell/touch.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { classifySwipe, classifyTwoFingers, wireTrackpadSwipe, wireTwoFingerSwipe } from '../../src/shell/touch.js';
@@ -166,5 +166,42 @@ describe('one finger moves the columns', () => {
     isActive = true;
     stop();
     expect(drag(text, 400, 300)).toBeUndefined();
+  });
+});
+
+describe('a finger pulls the search down', () => {
+  const root = document.createElement('div');
+  let isAtTop = true;
+  const seen: number[] = [];
+  const release = vi.fn();
+  wirePullDown(root, () => isAtTop, (part) => seen.push(part), release);
+  const send = (type: string, x: number, y: number, fingers = 1): void => {
+    const event = new Event(type);
+    Object.defineProperty(event, 'touches', { value: Array(fingers).fill({ clientX: x, clientY: y }) });
+    root.dispatchEvent(event);
+  };
+  const drag = (toX: number, toY: number, end = 'touchend', fingers = 1): number => {
+    seen.length = 0;
+    release.mockClear();
+    send('touchstart', 100, 100);
+    send('touchmove', (100 + toX) / 2, (100 + toY) / 2, fingers);
+    send('touchmove', toX, toY, fingers);
+    send(end, toX, toY, 0);
+    return release.mock.calls.length;
+  };
+
+  it('shows the way and opens it at the end', () => {
+    expect(drag(100, 220)).toBe(1);
+    expect(seen).toEqual([0.625, 1, 0]);
+  });
+
+  it('but not a short, sideways, upward or cancelled one, with two fingers, or inside a note', () => {
+    expect(drag(100, 150)).toBe(0);
+    expect(drag(300, 200)).toBe(0);
+    expect(drag(100, 0)).toBe(0);
+    expect(drag(100, 220, 'touchcancel')).toBe(0);
+    expect(drag(100, 220, 'touchend', 2)).toBe(0);
+    isAtTop = false;
+    expect(drag(100, 220)).toBe(0);
   });
 });

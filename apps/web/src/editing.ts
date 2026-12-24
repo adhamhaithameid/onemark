@@ -24,10 +24,13 @@
  * never corrupts the document.
  */
 
-import { Compartment, type Extension } from '@codemirror/state';
+import { Compartment, StateEffect, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 
 import { pasteInto, type AssetSink } from './assets.js';
+
+/** Opens the search panel, as Mod-F does. */
+export const openFind = StateEffect.define<null>();
 
 /** The first image file in a clipboard/DataTransfer, if any. */
 function firstImageFile(items: DataTransferItemList | undefined): { file: File; mime: string } | null {
@@ -61,7 +64,25 @@ export function editingExtensions(assets?: AssetSink): Extension[] {
   const blocksCompartment = new Compartment();
   let search: typeof import('@codemirror/search') | undefined;
   let blocks: typeof import('./slash.js') | undefined;
+  function openPanel(view: EditorView): boolean {
+    if (search) {
+      if (!search.searchPanelOpen(view.state)) search.openSearchPanel(view);
+      return true;
+    }
+    void import('@codemirror/search').then((m) => {
+      search = m;
+      // The panel commands need the search state extension in place.
+      view.dispatch({ effects: searchCompartment.reconfigure(m.search()) });
+      m.openSearchPanel(view);
+    });
+    return true;
+  }
   return [
+    EditorView.updateListener.of(({ transactions, view }) => {
+      const isAsked = transactions.some((tr) => tr.effects.some((effect) => effect.is(openFind)));
+      // Not inside the update that asks for it.
+      if (isAsked) queueMicrotask(() => openPanel(view));
+    }),
     writingA11y(),
     searchCompartment.of([]),
     blocksCompartment.of([]),
@@ -111,19 +132,7 @@ export function editingExtensions(assets?: AssetSink): Extension[] {
     keymap.of([
       {
         key: 'Mod-f',
-        run(view) {
-          if (search) {
-            if (!search.searchPanelOpen(view.state)) search.openSearchPanel(view);
-            return true;
-          }
-          void import('@codemirror/search').then((m) => {
-            search = m;
-            // The panel commands need the search state extension in place.
-            view.dispatch({ effects: searchCompartment.reconfigure(m.search()) });
-            m.openSearchPanel(view);
-          });
-          return true;
-        },
+        run: openPanel,
       },
       {
         key: 'Escape',
