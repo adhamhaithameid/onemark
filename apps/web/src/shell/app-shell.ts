@@ -32,7 +32,7 @@ import { createNavigation, sameScope, scopeTitle, type Scope } from './navigatio
 import { createNoteList } from './note-list.js';
 import { attempt, confirmDialog, openMenu, promptDialog, toast, type MenuItem } from './overlays.js';
 import { noteEntry, openPalette, type PaletteEntry } from './palette.js';
-import { openPluginsPanel } from './plugins-panel.js';
+import { openPluginPage, openPluginsPanel } from './plugins-panel.js';
 import { openSettingsPanel } from './settings-panel.js';
 import { createReadOnlyNotes } from './read-only.js';
 import { loadSettings, nextTextSize, saveSettings, type KV, type Settings } from './settings.js';
@@ -1268,6 +1268,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     say: (text, tone) => toast(text, undefined, tone),
     ask: (question) => confirmDialog(question),
     choose: (title, find) => openPalette(title, find),
+    window: (title, on) => openPluginPage(title, on),
   };
   /** A plugin can change many notes at once: read the library after the last one. */
   function afterPluginChange(): void {

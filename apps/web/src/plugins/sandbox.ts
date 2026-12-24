@@ -5,6 +5,9 @@
  */
 import type { QuickJSContext, QuickJSHandle, QuickJSWASMModule } from 'quickjs-emscripten-core';
 
+import moment from 'moment/min/moment.min.js?raw';
+
+import { createIntlBridge } from './intl-bridge.js';
 import api from './obsidian-api.js?raw';
 
 const MEMORY_BYTES = 64 * 1024 * 1024;
@@ -90,12 +93,17 @@ export function createSandbox(quickjs: QuickJSWASMModule, { send, onCrash, turnM
     }, wait);
     timers.add(timer);
   });
+  const libraryHandle = context.newFunction('library', () => context.newString(moment));
+  const answerIntl = createIntlBridge();
+  const intlHandle = context.newFunction('intl', (request) => context.newString(answerIntl(context.getString(request))));
   deadline = Date.now() + turnMs;
   const make = context.unwrapResult(context.evalCode(api, 'obsidian-api.js'));
-  const guest = context.unwrapResult(context.callFunction(make, context.undefined, sendHandle, timerHandle));
+  const guest = context.unwrapResult(context.callFunction(make, context.undefined, sendHandle, timerHandle, libraryHandle, intlHandle));
   make.dispose();
   sendHandle.dispose();
   timerHandle.dispose();
+  libraryHandle.dispose();
+  intlHandle.dispose();
 
   return {
     receive: (json) => turn('receive', context.newString(json)),

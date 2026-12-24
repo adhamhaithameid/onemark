@@ -3,7 +3,7 @@ import variant from '@jitl/quickjs-wasmfile-release-sync';
 import { newQuickJSWASMModuleFromVariant, type QuickJSWASMModule } from 'quickjs-emscripten-core';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createPlugins, type PluginApp, type Plugins, type PluginWorker, type SettingRow } from '../src/plugins/plugin-host.js';
+import { createPlugins, type PageEvents, type PluginApp, type Plugins, type PluginWorker, type SettingRow } from '../src/plugins/plugin-host.js';
 import { isSafePath, parseManifest, readPlugin, wantedGrants, type StoredPlugin } from '../src/plugins/plugin-files.js';
 import { createSandbox } from '../src/plugins/sandbox.js';
 
@@ -35,6 +35,7 @@ let allow: boolean;
 let asked: string[];
 let sites: string[];
 let plugins: Plugins | undefined;
+let shownWindow: { title: string; on: PageEvents; rows: SettingRow[]; isOpen: boolean } | undefined;
 let palette: ((text: string) => Promise<Array<{ label: string; run(): void }>>) | undefined;
 beforeEach(() => {
   notes = { 'a.md': 'one', 'b.md': 'two' };
@@ -60,6 +61,11 @@ const app: PluginApp = {
   say: (text) => void said.push(text),
   ask: async ({ title }) => (asked.push(title), allow),
   choose: (_title, find) => void (palette = find),
+  window(title, on) {
+    shownWindow = { title, on, rows: [], isOpen: true };
+    const mine = shownWindow;
+    return { title: (next) => void (mine.title = next), show: (rows) => void (mine.rows = rows), close: () => ((mine.isOpen = false), on.onClose()) };
+  },
 };
 const create = async (start: () => PluginWorker = boxWorker, libraryId = 'lib', startMs = 20_000): Promise<Plugins> =>
   (plugins = await createPlugins({ libraryId, app, start, startMs, onChange: () => undefined, store: { load: async () => saved, save: async (next) => void (saved = structuredClone(next)) } }));
@@ -171,6 +177,31 @@ describe('a plugin', () => {
     await vi.waitFor(() => expect(said).toEqual(['X: new', 'X: q1']));
   });
 
+  it('shows a window with fields, and takes the answer', async () => {
+    const host = await started(`
+      class Ask extends o.Modal {
+        onOpen() {
+          this.titleEl.setText('Which?');
+          new o.Setting(this.contentEl).setName('Word').addText((t) => t.onChange((v) => { this.word = v; }));
+          this.contentEl.createEl('button', { text: 'Go' }).addEventListener('click', () => { new o.Notice('got ' + this.word); this.close(); });
+        }
+        onClose() { new o.Notice('closed'); }
+      }
+      this.addCommand({ id: 'w', name: 'W', callback: () => new Ask(this.app).open() })`);
+    runNamed(host, 'W');
+    await vi.waitFor(() => expect(shownWindow?.rows).toHaveLength(2));
+    expect(shownWindow?.title).toBe('X: Which?');
+    shownWindow?.on.set(0, 'this');
+    shownWindow?.on.set(1, null);
+    await vi.waitFor(() => expect(said).toEqual(['X: got this', 'X: closed']));
+    expect(shownWindow?.isOpen).toBe(false);
+    // The user closes the next one: the plugin hears of it once.
+    runNamed(host, 'W');
+    await vi.waitFor(() => expect(shownWindow?.isOpen).toBe(true));
+    shownWindow?.on.onClose();
+    await vi.waitFor(() => expect(said).toHaveLength(3));
+  });
+
   it('hears of notes only with the right to read', async () => {
     const listen = `this.registerEvent(workspace.on('file-open', (f) => new o.Notice(f.path)))`;
     const blind = await started(listen);
@@ -255,11 +286,11 @@ describe('a worker that lies', () => {
 
   it('cannot break the page with odd messages', async () => {
     const { host, say } = await liar();
-    for (const odd of ['{', 'null', '5', {}, { type: 'started', commands: 5, ignored: {} }, { type: 'commands', commands: [null, { id: 1, name: {} }] }, { type: 'found' }, { type: 'settings', rows: 1 }]) say(odd);
+    for (const odd of ['{', 'null', '5', {}, { type: 'started', commands: 5, ignored: {} }, { type: 'commands', commands: [null, { id: 1, name: {} }] }, { type: 'found' }, { type: 'rows', rows: 1 }, { type: 'rows', surface: 'window', rows: [] }]) say(odd);
     expect(host.commands()).toHaveLength(2);
     const rows: SettingRow[][] = [];
     host.settings('x', (next) => rows.push(next));
-    say({ type: 'settings', rows: [null, { kind: 'setting', text: 5, controls: [null, { id: 1, kind: 'script' }, { id: 1, kind: 'text', value: {} }] }] });
+    say({ type: 'rows', surface: 'settings', rows: [null, { kind: 'setting', text: 5, controls: [null, { id: 1, kind: 'script' }, { id: 1, kind: 'text', value: {} }] }] });
     expect(rows[0]?.[1]?.controls).toMatchObject([{ id: 1, kind: 'text', value: '' }]);
   });
 

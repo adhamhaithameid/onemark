@@ -1,6 +1,6 @@
 /** The dialog with the plugins: add, turn on, settings, remove. */
 import type { Grant } from '../plugins/plugin-files.js';
-import type { PluginInfo, Plugins, SettingControl, SettingRow } from '../plugins/plugin-host.js';
+import type { PageEvents, PluginInfo, PluginPage, Plugins, SettingControl, SettingRow } from '../plugins/plugin-host.js';
 import { el } from './dom.js';
 import { attempt, confirmDialog, showDialog } from './overlays.js';
 
@@ -159,23 +159,42 @@ function controlOf(control: SettingControl, label: string, set: (value: unknown)
   return input;
 }
 
-function openPluginSettings(plugins: Plugins, { manifest }: PluginInfo): void {
+/** A dialog that shows the rows of a plugin: its settings, or a window of it. */
+export function openPluginPage(title: string, on: PageEvents): PluginPage {
   const rows = el('div', 'om-plugin-list');
-  const done = el('button', 'om-button om-button--primary', 'Done');
+  const heading = el('h2', '', title);
+  const done = el('button', 'om-button', 'Close');
   done.type = 'submit';
-  const form = el('form', 'om-dialog-form', el('h2', '', `Settings of ${manifest.name}`), rows, el('div', 'om-dialog-actions', done));
+  const form = el('form', 'om-dialog-form', heading, rows, el('div', 'om-dialog-actions', done));
   form.method = 'dialog';
-  const { closed } = showDialog(form, 'om-settings');
-  const session = plugins.settings(manifest.id, (next) =>
-    rows.replaceChildren(
-      ...next.map((row: SettingRow) => {
-        if (row.kind === 'text') return el('p', 'om-plugin-about', row.text);
-        if (row.kind === 'heading' && row.controls.length === 0) return el('h3', '', row.text);
-        const words = el('span', '', row.text);
-        if (row.detail) words.append(el('small', 'om-plugin-about', row.detail));
-        return el('div', 'om-settings-row', words, ...row.controls.map((c) => controlOf(c, row.text, (value) => session.set(c.id, value))));
-      }),
-    ),
-  );
-  void closed.then(() => session.close());
+  const { dialog, closed } = showDialog(form, 'om-settings');
+  void closed.then(() => on.onClose());
+  const draw = (row: SettingRow): HTMLElement => {
+    if (row.kind === 'text') return el('p', 'om-plugin-about', row.text);
+    if (row.kind === 'heading' && row.controls.length === 0) return el('h3', '', row.text);
+    const words = el('span', '', row.text);
+    if (row.detail) words.append(el('small', 'om-plugin-about', row.detail));
+    const controls = row.controls.map((control) =>
+      controlOf(control, row.text || control.label || control.placeholder || title, (value) => on.set(control.id, value)),
+    );
+    return el('div', 'om-settings-row', words, ...controls);
+  };
+  return {
+    title: (text) => void (heading.textContent = text),
+    show(next) {
+      // The plugin can draw its rows again while the user writes in one.
+      const at = [...rows.querySelectorAll<HTMLElement>('button, input, select, textarea')].indexOf(document.activeElement as HTMLElement);
+      rows.replaceChildren(...next.map(draw));
+      if (at >= 0) rows.querySelectorAll<HTMLElement>('button, input, select, textarea')[at]?.focus();
+    },
+    close: () => dialog.close(),
+  };
+}
+
+function openPluginSettings(plugins: Plugins, { manifest }: PluginInfo): void {
+  const page = openPluginPage(`Settings of ${manifest.name}`, {
+    set: (control, value) => session.set(control, value),
+    onClose: () => session.close(),
+  });
+  const session = plugins.settings(manifest.id, (rows) => page.show(rows));
 }

@@ -36,6 +36,8 @@ export interface PluginApp {
   newPictures(before: string, after: string): Promise<string[]>;
   say(text: string, tone?: 'info' | 'error'): void;
   ask(question: { title: string; detail: string; action: string; danger?: boolean }): Promise<boolean>;
+  /** Shows a window of a plugin. The answer changes it. */
+  window(title: string, on: PageEvents): PluginPage;
   choose(title: string, find: (text: string) => Promise<Array<{ label: string; run(): void }>>): void;
 }
 
@@ -66,6 +68,17 @@ export interface SettingRow {
   text: string;
   detail: string;
   controls: SettingControl[];
+}
+
+/** What the user does on a page of rows. */
+export interface PageEvents {
+  set(control: number, value: unknown): void;
+  onClose(): void;
+}
+export interface PluginPage {
+  title(text: string): void;
+  show(rows: SettingRow[]): void;
+  close(): void;
 }
 
 export interface PluginInfo {
@@ -105,6 +118,7 @@ interface Running {
   /** Changes run one after the other. */
   edits: Promise<void>;
   show?: (rows: SettingRow[]) => void;
+  window?: PluginPage;
   lists: Map<number, (labels: string[]) => void>;
   /** Fires when the worker does not answer at all. */
   silence?: ReturnType<typeof setTimeout>;
@@ -198,6 +212,7 @@ export async function createPlugins(options: PluginHostOptions): Promise<Plugins
     clearTimeout(run.silence);
     run.worker.terminate();
     delete run.show;
+    run.window?.close();
     if (problem === undefined) running.delete(id);
     else {
       run.problem = problem;
@@ -264,7 +279,13 @@ export async function createPlugins(options: PluginHostOptions): Promise<Plugins
         break;
       case 'call': void answer(manifest, run, message); break;
       case 'edit': run.edits = run.edits.then(() => edit(manifest, run, message)).catch((error: unknown) => say(reasonOf(error), 'error')); break;
-      case 'settings': run.show?.(readRows(message['rows'])); break;
+      case 'rows':
+        if (message['surface'] === 'window') run.window?.show(readRows(message['rows']));
+        else run.show?.(readRows(message['rows']));
+        break;
+      case 'window': openWindow(name, run); break;
+      case 'window-title': run.window?.title(`${name}: ${text(message['title'], 80)}`); break;
+      case 'window-close': run.window?.close(); break;
       case 'list': choose(manifest, run, text(message['placeholder'], 80)); break;
       case 'found': {
         const at = Number(message['id']);
@@ -274,6 +295,19 @@ export async function createPlugins(options: PluginHostOptions): Promise<Plugins
       }
       default: break;
     }
+  }
+
+  function openWindow(name: string, run: Running): void {
+    run.window?.close();
+    const page = app.window(name, {
+      set: (control, value) => tell(run, { type: 'set', surface: 'window', control, value }),
+      onClose() {
+        if (run.window !== page) return;
+        delete run.window;
+        tell(run, { type: 'window-closed' });
+      },
+    });
+    run.window = page;
   }
 
   let nextList = 1;
@@ -453,7 +487,7 @@ export async function createPlugins(options: PluginHostOptions): Promise<Plugins
         tell(run, { type: 'open-settings' });
       }
       return {
-        set: (control, value) => run && tell(run, { type: 'set', control, value }),
+        set: (control, value) => run && tell(run, { type: 'set', surface: 'settings', control, value }),
         close() {
           if (!run) return;
           delete run.show;
