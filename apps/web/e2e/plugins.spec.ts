@@ -78,12 +78,25 @@ test('settings stay after a reload, and the plugin starts again', async ({ page 
   await page.getByRole('button', { name: 'Settings…' }).click();
   await page.getByLabel('Mark').fill('?');
   await page.waitForTimeout(300);
+  // A slow start: the first palette opens before the plugin has its commands.
+  await page.addInitScript(() => {
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function late(this: Worker, ...args: unknown[]) {
+      const send = (): void => Reflect.apply(postMessage, this, args) as void;
+      if (typeof args[0] === 'string' && args[0].startsWith('{"type":"start"')) setTimeout(send, 2000);
+      else send();
+    };
+  });
   await page.reload();
   await expect(page.locator('.om-row').first()).toBeVisible();
   await expect(async () => {
     await page.keyboard.press('Escape');
-    await command(page, 'Tools: Count notes');
+    await page.keyboard.press(`${mod}+Shift+P`);
+    await page.getByRole('combobox').fill('Tools: Count notes');
+    // An open palette keeps its list, so a missing command needs a new one.
+    await expect(page.getByRole('option', { name: 'Tools: Count notes' })).toBeVisible({ timeout: 500 });
   }).toPass();
+  await page.getByRole('option', { name: 'Tools: Count notes' }).click();
   await expect(page.locator('.om-toast')).toHaveText('Tools: 2 notes?');
 });
 
