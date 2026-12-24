@@ -7,6 +7,7 @@ import {
   parentSegments,
   parseTreePath,
 } from './path.js';
+import { isHiddenFolder } from './watch-core.js';
 
 type FileNode = { kind: 'file'; content: string; modifiedAt: number };
 type DirNode = { kind: 'dir'; children: Map<string, Node> };
@@ -77,7 +78,10 @@ export class MemoryStorage implements TreeStorageProvider, StorageProvider {
 
   // --- v2 tree surface (onemark-g61.1) ---
 
-  async listTree(): Promise<TreeEntry[]> {
+  async listTree(folder = ''): Promise<TreeEntry[]> {
+    const start = parseTreePath(folder).segments;
+    const top = this.resolveDir(start);
+    if (!top) throw new Error(`no such folder: ${folder}`);
     const entries: TreeEntry[] = [];
     const walk = (dir: DirNode, parent: string[]): void => {
       const folders: Array<[string, DirNode]> = [];
@@ -86,6 +90,7 @@ export class MemoryStorage implements TreeStorageProvider, StorageProvider {
       folders.sort(byName);
       files.sort(byName);
       for (const [name, node] of folders) {
+        if (start.length === 0 && isHiddenFolder(name)) continue;
         const path = joinSegments(parent, name);
         entries.push({ kind: 'folder', name, path, size: 0, modifiedAt: 0 });
         walk(node, [...parent, name]);
@@ -95,7 +100,7 @@ export class MemoryStorage implements TreeStorageProvider, StorageProvider {
         entries.push({ kind: 'file', name, path, size: node.content.length, modifiedAt: node.modifiedAt });
       }
     };
-    walk(this.root, []);
+    walk(top, [...start]);
     return entries;
   }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { storageContract, treeContract } from '@onemark/storage/test/contract.js';
+import { createTrash } from '../src/trash.js';
 import { TauriFolderTree, type DirEntry, type FolderTreeAdapter } from '../src/tauri-folder-tree.js';
 
 /**
@@ -177,7 +178,7 @@ function fakeAdapter(seed: Record<string, Node> = {}) {
   return Object.assign(adapter, { trashed, veto, nativeRows });
 }
 
-const make = async (seed?: Record<string, Node>, options?: { markdownOnly?: boolean }) => {
+const make = async (seed?: Record<string, Node>, options?: { markdownOnly?: boolean; systemTrash?: boolean }) => {
   const adapter = fakeAdapter(seed);
   const provider = new TauriFolderTree(adapter, options);
   await provider.openFolder();
@@ -193,6 +194,20 @@ storageContract('folder-tree (fake adapter)', async () => (await make()).provide
 treeContract('folder-tree (fake adapter)', async () => (await make()).provider);
 
 describe('TauriFolderTree specifics', () => {
+  it('on a phone: a delete is final, and the app keeps its own trash', async () => {
+    const { provider, adapter } = await make({ 'a.md': node('x'), docs: { kind: 'dir' }, 'docs/b.md': node('y'), 'docs/pic.png': node('p') }, { systemTrash: false });
+    expect(provider.capabilities.canTrash).toBe(false);
+    await provider.deleteToTrash('a.md');
+    expect(adapter.trashed).toEqual([]);
+    const trash = createTrash(provider, () => 1_700_000_000_000);
+    const id = await trash.put('docs');
+    expect(await provider.listTree()).toEqual([]);
+    // Everything of a folder comes back, also what no list shows.
+    expect((await trash.restore(id)).sort()).toEqual(['docs/b.md', 'docs/pic.png']);
+    expect(await readAt(provider, 'docs/pic.png')).toBe('p');
+    expect(await trash.list()).toEqual([]);
+  });
+
   it('renameReplace replaces the target and leaves the OS trash alone', async () => {
     const { provider, adapter } = await make({ 'notes.md': node('old') });
     await provider.createFile('notes.md.onemark-tmp', 'new');

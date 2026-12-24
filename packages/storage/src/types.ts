@@ -62,9 +62,9 @@ export interface TreeEntry {
  * Capabilities that vary per operation (onemark-g61.1). Write-family ops
  * (create/rename/move/duplicate) hang off `canWrite`; `canTrash` is the one
  * operation with a genuinely different semantic per provider — trash-capable
- * providers (the Tauri folder provider) move to the OS trash, everything else
- * deletes permanently. The UI warns before a permanent delete and must not
- * offer "restore" unless `canTrash` is true.
+ * providers (the Tauri folder provider on a computer) move to the OS trash,
+ * everything else deletes permanently. For those the app keeps a trash of its
+ * own in the library (`apps/web/src/trash.ts`).
  */
 export interface TreeStorageCapabilities extends StorageCapabilities {
   /** `deleteToTrash` moves to the OS trash; `false` means deletes are permanent. */
@@ -88,8 +88,11 @@ export interface TreeStorageProvider extends StorageProvider {
    * The whole tree in one deterministic walk: depth-first, per directory
    * folders before files, each group in UTF-16 code-unit order of `name`.
    * Empty folders appear. The root itself is not an entry.
+   *
+   * Hidden folders (`.git`, `.obsidian`, `.trash`) and `node_modules` are not
+   * in it. With `folder`, the walk starts there and shows everything below.
    */
-  listTree(): Promise<TreeEntry[]>;
+  listTree(folder?: string): Promise<TreeEntry[]>;
 
   /** Metadata for one entry. Rejects for an unknown path (the root is not an entry). */
   stat(path: string): Promise<TreeEntry>;

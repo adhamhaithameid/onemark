@@ -1856,6 +1856,33 @@
   padding: var(--om-space-2) var(--om-space-3);
 }
 
+.om-trash-list {
+  display: grid;
+  gap: var(--om-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.om-trash-row {
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-2);
+}
+
+.om-trash-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  small {
+    display: block;
+    color: var(--om-text-muted);
+  }
+}
+
 .om-plugin-list {
   display: grid;
   gap: var(--om-space-3);

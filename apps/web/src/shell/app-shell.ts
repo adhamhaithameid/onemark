@@ -19,6 +19,7 @@ import { DAILY_FOLDER, DAILY_TEMPLATE, fillTemplate, isoDate, TEMPLATE_FOLDER } 
 import { foldAll, unfoldAll, writingAids } from '../writing-aids.js';
 import { openLink } from '../link-policy.js';
 import { buildExport, EXPORT_FORMATS } from '../export/index.js';
+import { createTrash, type Trash } from '../trash.js';
 import { newPictures } from '../plugins/new-pictures.js';
 import { createPlugins, type PluginApp, type PluginHostOptions, type Plugins } from '../plugins/plugin-host.js';
 import { isNotePath, type NoteIndex, type NoteOverview, type NoteQuery, type NoteRow } from '../note-index.js';
@@ -40,6 +41,7 @@ import { createReadOnlyNotes } from './read-only.js';
 import { fontFamily, loadSettings, nextTextSize, saveSettings, type KV, type Settings } from './settings.js';
 import { MENU_COMMANDS, acceleratorFor, detectPlatform } from './shortcuts.js';
 import { createTagMarks } from './tag-marks.js';
+import { openTrashPanel } from './trash-panel.js';
 import { wireColumnSwipe, wirePullDown, wireSwipeDrawer, wireTrackpadSwipe, wireTwoFingerSwipe } from './touch.js';
 import { createVisits } from './visits.js';
 
@@ -125,6 +127,9 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   let folders: string[] = [];
   let canvases: string[] = [];
   let hasArchive = false;
+  /** Storage without a trash of the system: then the library has its own. */
+  const trash = tree.capabilities.canTrash ? undefined : createTrash(tree);
+  let trashed = 0;
   let pinned: ReadonlySet<string> = new Set();
   /** Goes up with each pin, so that an older answer cannot undo one. */
   let pinTurn = 0;
@@ -202,6 +207,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         { label: 'Delete', icon: 'trash', danger: true, run: () => void removeNotes([path]) },
       ]),
     onNewCanvas: () => void newCanvas(),
+    onOpenTrash: () => void showTrash(),
     onDropNote: (path, folder) => void moveNotes([{ path, folder }]),
     onLeave: () => list.focusRow(),
   });
@@ -546,6 +552,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       canvases,
       // The entry has its own place; the folder shows its folders only.
       archive: hasArchive ? ARCHIVE : undefined,
+      trashed,
       scope,
       pinnedNotes: [...pinned].filter((path) => !isArchived(path)).length,
       pinnedTags: tagMarks.pinned(),
@@ -591,12 +598,14 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     if (single) return;
     await index.refresh();
     const turn = pinTurn;
-    const [nextOverview, entries, pins] = await Promise.all([
+    const [nextOverview, entries, pins, thrown] = await Promise.all([
       index.overview({ ...limits(), hidden: ARCHIVE }),
       tree.listTree(),
       markers.listPinned(library.id).catch(() => []),
+      trash?.list().catch(() => []) ?? [],
     ]);
     if (destroyed) return;
+    trashed = thrown.length;
     overview = nextOverview;
     folders = entries.filter((e) => e.kind === 'folder' && !e.path.split('/').includes('assets')).map((e) => e.path);
     hasArchive = entries.some((e) => e.kind === 'file' && isArchived(e.path) && isNotePath(e.path));
@@ -896,13 +905,32 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     );
   }
 
+  /** To the trash of the system, or to the one of the library: then with its id there. */
+  async function throwAway(path: string): Promise<string | undefined> {
+    if (trash) return trash.put(path);
+    await tree.deleteToTrash(path);
+    return undefined;
+  }
+  async function putBack(id: string): Promise<void> {
+    await attempt('It was not put back.', async () => {
+      const paths = await (trash as Trash).restore(id);
+      await refresh();
+      const [first] = paths;
+      if (paths.length === 1 && first !== undefined && isNotePath(first)) await openNote(first);
+      else toast(`${paths.length} files are back`);
+    });
+  }
+  async function showTrash(): Promise<void> {
+    if (trash) await openTrashPanel({ trash, restore: ({ id }) => putBack(id), onErase: () => void refresh() });
+  }
+
   async function removeNotes(paths: string[]): Promise<void> {
     await workspace.flushSaves();
-    const removed: Array<{ path: string; content: string }> = [];
+    const removed: Array<{ path: string; content: string; id: string | undefined }> = [];
     await eachNote(paths, 'Not deleted:', async (path) => {
       const content = await tree.read(refOf(path));
-      await tree.deleteToTrash(path);
-      removed.push({ path, content });
+      const id = await throwAway(path);
+      removed.push({ path, content, id });
       workspace.closePath(path);
       visits.forget(path);
       readOnly.forget(path);
@@ -917,8 +945,13 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       run: () => void restoreNotes(removed),
     });
   }
-  async function restoreNotes(notes: Array<{ path: string; content: string }>): Promise<void> {
+  async function restoreNotes(notes: Array<{ path: string; content: string; id: string | undefined }>): Promise<void> {
     await eachNote(notes.map(({ path }) => path), 'Not restored:', async (path) => {
+      const id = notes.find((note) => note.path === path)?.id;
+      if (trash && id !== undefined) {
+        await trash.restore(id);
+        return;
+      }
       if (folderOf(path) !== '') await tree.createFolder(folderOf(path));
       await tree.createFile(path, (notes.find((note) => note.path === path) as { content: string }).content);
     });
@@ -957,20 +990,20 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   }
   async function removeFolder(path: string): Promise<void> {
     const { length } = await index.query({ folder: path });
-    const where = tree.capabilities.canTrash ? 'The folder goes to the trash.' : 'You cannot undo this.';
     const sure = await confirmDialog({
       title: `Delete the folder ${baseName(path)}?`,
-      detail: `${length === 1 ? 'It holds 1 note.' : `It holds ${length} notes.`} ${where}`,
+      detail: `${length === 1 ? 'It holds 1 note.' : `It holds ${length} notes.`} The folder goes to the trash.`,
       action: 'Delete folder',
       danger: true,
     });
     if (!sure) return;
     await attempt('The folder was not deleted.', async () => {
       await workspace.flushSaves();
-      await tree.deleteToTrash(path);
+      const id = await throwAway(path);
       workspace.closePath(path);
       await markers.deletePath(library.id, path).catch(() => undefined);
       await refresh();
+      if (id !== undefined) toast(`Deleted ${baseName(path)}`, { label: 'Undo', run: () => void putBack(id) });
     });
   }
 
@@ -1173,6 +1206,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     return [
       ...commands,
       ...actions.map((item) => ({ label: item.label, run: item.run })),
+      ...(trash ? [{ label: 'Trash', run: () => void showTrash() }] : []),
       ...(plugins ? [{ label: 'Plugins', run: () => void run('plugins') }, ...plugins.commands()] : []),
     ];
   }

@@ -33,6 +33,7 @@
  */
 import {
   assertSafeFileName,
+  isHiddenFolder,
   isSelfOrDescendant,
   lastSegment,
   parentSegments,
@@ -111,18 +112,22 @@ const MD_RE = /\.(md|markdown|canvas)$/i;
 export interface TauriFolderTreeOptions {
   /** `true` (default): file listings show markdown files only. */
   markdownOnly?: boolean;
+  /** False on phones: the system has no trash, and a delete is final. */
+  systemTrash?: boolean;
 }
 
 export class TauriFolderTree implements TreeStorageProvider {
   readonly id = 'folder' as const;
 
   private readonly markdownOnly: boolean;
+  private readonly systemTrash: boolean;
 
   constructor(
     private readonly adapter: FolderTreeAdapter,
     options: TauriFolderTreeOptions = {},
   ) {
     this.markdownOnly = options.markdownOnly ?? true;
+    this.systemTrash = options.systemTrash ?? true;
   }
 
   get capabilities(): TreeStorageCapabilities {
@@ -130,7 +135,7 @@ export class TauriFolderTree implements TreeStorageProvider {
       canOpenFolder: true,
       canWrite: true,
       canWatch: typeof this.adapter.watchFile === 'function',
-      canTrash: true, // the adapter's trash maps to the verified Rust command
+      canTrash: this.systemTrash, // the adapter's trash maps to the verified Rust command
     };
   }
 
@@ -179,19 +184,21 @@ export class TauriFolderTree implements TreeStorageProvider {
 
   // --- v2 tree surface (onemark-g61.1) ---
 
-  async listTree(): Promise<TreeEntry[]> {
+  async listTree(folder = ''): Promise<TreeEntry[]> {
+    const start = parseTreePath(folder).segments;
+    const isAll = start.length > 0;
     const root = this.requireRoot();
     // Fast path: one symlink-loop-safe walk in the shell (Rust `list_tree`).
-    if (this.adapter.listTreeNative) {
+    if (this.adapter.listTreeNative && !isAll) {
       return orderNativeRows(await this.adapter.listTreeNative(root), this.isFileVisible.bind(this));
     }
     const entries: TreeEntry[] = [];
     const walk = async (absDir: string, prefix: readonly string[]): Promise<void> => {
       const children = await this.adapter.readDirEntries(absDir);
-      const dirs = children.filter((c) => c.kind === 'dir').sort(byName);
+      const dirs = children.filter((c) => c.kind === 'dir' && (isAll || !isHiddenFolder(c.name))).sort(byName);
       const files = children
         .filter((c) => c.kind !== 'dir')
-        .filter((c) => this.isFileVisible(c.name))
+        .filter((c) => isAll || this.isFileVisible(c.name))
         .sort(byName);
       for (const dir of dirs) {
         const path = [...prefix, dir.name].join('/');
@@ -204,7 +211,7 @@ export class TauriFolderTree implements TreeStorageProvider {
         entries.push({ kind: 'file', name: file.name, path, size: stat.size, modifiedAt: stat.modifiedAt });
       }
     };
-    await walk(root, []);
+    await walk(isAll ? this.abs(start.join('/')) : root, start);
     return entries;
   }
 
@@ -308,7 +315,8 @@ export class TauriFolderTree implements TreeStorageProvider {
       throw new Error(`no such entry: ${parsed.normalized}`);
     }
     await this.verify(parsed.normalized);
-    await this.adapter.trash(this.abs(parsed.normalized));
+    const target = this.abs(parsed.normalized);
+    await (this.systemTrash ? this.adapter.trash(target) : this.adapter.remove(target));
   }
 
   /**

@@ -8,6 +8,7 @@ import {
   parseTreePath,
   type ParsedPath,
 } from './path.js';
+import { isHiddenFolder } from './watch-core.js';
 import type { OpfsDirectoryHandle } from './opfs.js';
 
 /**
@@ -127,7 +128,8 @@ export abstract class HandleTreeStorage implements TreeStorageProvider, StorageP
 
   // --- v2 tree surface (onemark-g61.1) ---
 
-  async listTree(): Promise<TreeEntry[]> {
+  async listTree(folder = ''): Promise<TreeEntry[]> {
+    const start = parseTreePath(folder).segments;
     const entries: TreeEntry[] = [];
     const walk = async (dir: OpfsDirectoryHandle, parent: readonly string[]): Promise<void> => {
       const files: Array<{ name: string; size: number; modifiedAt: number }> = [];
@@ -136,7 +138,7 @@ export abstract class HandleTreeStorage implements TreeStorageProvider, StorageP
         if (entry.kind === 'file') {
           const file = await dir.getFileHandle(entry.name).then((h) => h.getFile());
           files.push({ name: entry.name, size: file.size, modifiedAt: file.lastModified });
-        } else {
+        } else if (start.length > 0 || !isHiddenFolder(entry.name)) {
           folders.push({ name: entry.name, handle: await dir.getDirectoryHandle(entry.name) });
         }
       }
@@ -152,7 +154,7 @@ export abstract class HandleTreeStorage implements TreeStorageProvider, StorageP
         entries.push({ kind: 'file', name: file.name, path, size: file.size, modifiedAt: file.modifiedAt });
       }
     };
-    await walk(this.root, []);
+    await walk(await this.dirAt(start, false), start);
     return entries;
   }
 

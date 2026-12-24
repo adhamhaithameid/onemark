@@ -2,6 +2,7 @@
  * The built app in a real browser, with real browser storage. Each flow ends
  * with what the user would check: the page, or the file.
  */
+import AxeBuilder from '@axe-core/playwright';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -489,6 +490,31 @@ test('folders that are there already: a second note in the archive, and a folder
   await page.getByRole('dialog').locator('input').fill('papers');
   await page.keyboard.press('Enter');
   await expect.poll(() => stored(page, 'papers/c.md')).toBe('# C');
+});
+
+test('a deleted note waits in the trash, also after a reload, and goes back to its folder', async ({ page }) => {
+  await seed(page, { 'docs/Plan.md': '# Plan\n\nkeep me' });
+  await page.locator('.om-row[data-path="docs/Plan.md"]').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+  await expect(page.locator('.om-row[data-path="docs/Plan.md"]')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('.om-row').first()).toBeVisible();
+  await page.getByRole('button', { name: /^Trash/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('from docs');
+  const { violations } = await new AxeBuilder({ page }).include('.om-trash').analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  await dialog.getByRole('button', { name: 'Put back Plan' }).click();
+  await expect(page.locator('.markdown-body h1')).toHaveText('Plan');
+  expect(await stored(page, 'docs/Plan.md')).toBe('# Plan\n\nkeep me');
+  await expect(page.getByRole('button', { name: /^Trash/ })).toHaveCount(0);
+  // A whole folder, and back with Undo.
+  await page.locator('.om-nav-row', { hasText: 'docs' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete…' }).click();
+  await page.getByRole('button', { name: 'Delete folder' }).click();
+  await expect.poll(() => stored(page, 'docs/Plan.md')).toBeNull();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => stored(page, 'docs/Plan.md')).toBe('# Plan\n\nkeep me');
 });
 
 test('a note downloads as a page', async ({ page }) => {

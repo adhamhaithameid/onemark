@@ -26,7 +26,7 @@
 | Pin a tag; a pin that counts only inside one tag; a Pinned entry | ✅ | |
 | Tag as workspace: the whole app shows one tag | ✅ | the graph still shows all notes |
 | Archive | ✅ | the notes are plain files in the folder `Archive` |
-| Trash inside the app, restore, empty | ◐ | delete goes to the trash of the system on desktop, with Undo |
+| Trash inside the app, restore, empty | ✅ | in the browser and on phones; on a computer the trash of the system |
 
 ## Editor
 
