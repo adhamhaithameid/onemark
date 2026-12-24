@@ -26,6 +26,8 @@ enum Request {
     Overview {
         #[serde(default)]
         workspace: Option<String>,
+        #[serde(default)]
+        hidden: Option<String>,
     },
     Resolve {
         target: String,
@@ -71,7 +73,9 @@ pub fn handle(index: &mut NoteIndex, request: &str) -> Result<String, String> {
             Value::Null
         }
         Request::Query { query } => json!(index.query(&query)),
-        Request::Overview { workspace } => json!(index.overview(workspace.as_deref())),
+        Request::Overview { workspace, hidden } => {
+            json!(index.overview(workspace.as_deref(), hidden.as_deref()))
+        }
         Request::Resolve { target, from } => json!(index.resolve(&target, &from)),
         Request::Backlinks { path } => json!(index.backlinks(&path)),
         Request::Mentions { path } => json!(index.mentions(&path)),

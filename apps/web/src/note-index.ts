@@ -22,6 +22,8 @@ export interface NoteQuery {
   /** Every note must have this tag too. */
   workspace?: string;
   folder?: string;
+  /** Notes in this folder do not show. */
+  hidden?: string;
   openTasks?: boolean;
   untagged?: boolean;
   since?: number;
@@ -62,7 +64,7 @@ export interface NoteIndex {
   /** Reads the notes that changed since the last call. */
   refresh(): Promise<void>;
   query(query: NoteQuery): Promise<NoteRow[]>;
-  overview(workspace?: string): Promise<NoteOverview>;
+  overview(limits?: { workspace?: string; hidden?: string }): Promise<NoteOverview>;
   /** The note that a link in `from` means, or null. */
   resolve(target: string, from: string): Promise<string | null>;
   backlinks(path: string): Promise<NoteRow[]>;
@@ -98,7 +100,7 @@ function client(ask: Ask, refresh: () => Promise<void>): NoteIndex {
       return running;
     },
     query: (query) => send({ op: 'query', query }),
-    overview: (workspace) => send({ op: 'overview', ...(workspace === undefined ? {} : { workspace }) }),
+    overview: (limits) => send({ op: 'overview', ...limits }),
     resolve: (target, from) => send({ op: 'resolve', target, from }),
     backlinks: (path) => send({ op: 'backlinks', path }),
     mentions: (path) => send({ op: 'mentions', path }),

@@ -25,7 +25,7 @@
 | Select several notes, then pin, delete, export, move | ◐ | all but export |
 | Pin a tag; a pin that counts only inside one tag; a Pinned entry | ◐ | a pin counts everywhere, not inside one tag only |
 | Tag as workspace: the whole app shows one tag | ✅ | the graph still shows all notes |
-| Archive | ✗ | onemark-g7q.6 |
+| Archive | ✅ | the notes are plain files in the folder `Archive` |
 | Trash inside the app, restore, empty | ◐ | delete goes to the trash of the system on desktop, with Undo |
 
 ## Editor

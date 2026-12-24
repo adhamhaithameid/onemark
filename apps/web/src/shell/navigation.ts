@@ -49,6 +49,8 @@ export interface NavigationState {
   scope: Scope;
   pinnedNotes: number;
   pinnedTags: ReadonlySet<string>;
+  /** The folder with the archive, when it has notes. */
+  archive: string | undefined;
   /** Only the notes with this tag show. */
   workspace: string | undefined;
 }
@@ -184,6 +186,7 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
         row({ kind: 'tasks' }, 'To do', 'todo', overview.openTasks),
         // In a workspace every note has a tag, and its folders are not the point.
         ...(workspace === undefined ? [row({ kind: 'untagged' }, 'Untagged', 'untagged', overview.untagged)] : []),
+        ...(state.archive !== undefined ? [row({ kind: 'folder', value: state.archive }, 'Archive', 'archive', undefined)] : []),
         ...(state.pinnedNotes > 0 ? [row({ kind: 'pinned' }, 'Pinned', 'pin', workspace === undefined ? state.pinnedNotes : undefined)] : []),
       ),
       ...(workspace === undefined

@@ -15,6 +15,7 @@ export interface NoteListHooks {
   onPin(paths: string[]): void;
   onDelete(paths: string[]): void;
   onMove(paths: string[]): void;
+  onArchive(paths: string[]): void;
   /** An arrow key leaves the list for the library or the note. */
   onLeave(to: 'library' | 'note'): void;
   onMenu(note: NoteRow, x: number, y: number): void;
@@ -99,6 +100,7 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
     pickedCount,
     pinPicked,
     iconButton('folder', 'Move to folder', withPicked((paths) => hooks.onMove(paths))),
+    iconButton('archive', 'Archive', withPicked((paths) => hooks.onArchive(paths))),
     iconButton('trash', 'Delete', withPicked((paths) => hooks.onDelete(paths))),
     iconButton('close', 'Stop selecting', () => setPicked([])),
   );
