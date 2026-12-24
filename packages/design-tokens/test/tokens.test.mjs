@@ -16,9 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const PKG_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-beforeAll(() => {
-  execFileSync(process.execPath, [join(PKG_ROOT, 'src', 'build.mjs')], { stdio: 'pipe' });
-});
+beforeAll(() => import('../src/build.mjs'));
 
 const tokens = JSON.parse(readFileSync(join(PKG_ROOT, 'tokens.json'), 'utf8'));
 const cssPath = join(PKG_ROOT, 'css', 'tokens.css');
@@ -275,6 +273,13 @@ describe('generated css/tokens.css', () => {
 });
 
 describe('generated src/tokens.ts', () => {
+  it('holds the values of tokens.json', async () => {
+    const built = await import('../src/tokens.ts');
+    const { meta: _meta, ...values } = tokens;
+    expect(built.tokens).toEqual(values);
+    expect(built.palette).toEqual(tokens.palette);
+  });
+
   it('exports typed token constants', () => {
     const ts = readFileSync(join(PKG_ROOT, 'src', 'tokens.ts'), 'utf8');
     for (const name of ['color', 'semantic', 'theme', 'space', 'typography', 'zIndex', 'tokens']) {

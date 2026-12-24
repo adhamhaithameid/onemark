@@ -427,6 +427,27 @@ describe('managing files', () => {
     expect(document.documentElement.dataset).not.toHaveProperty('palette');
   });
 
+  it('says when the device does not have the font', async () => {
+    const pen = { font: '', measureText: () => ({ width: pen.font.includes('Real') ? 9 : pen.font.includes('monospace') ? 5 : 4 }) };
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(pen as never);
+    try {
+      const app = await start();
+      app.run('settings');
+      const dialog = document.querySelector<HTMLDialogElement>('.om-settings')!;
+      const name = dialog.querySelector<HTMLInputElement>('input[type="text"]')!;
+      const typed = (font: string): string | null | undefined => {
+        name.value = font;
+        name.dispatchEvent(new Event('input'));
+        return dialog.querySelector('small')?.textContent;
+      };
+      expect(typed('Gone')).toContain('does not find this font');
+      expect(typed('Real')).toBe('');
+      expect(typed('')).toBe('');
+    } finally {
+      context.mockRestore();
+    }
+  });
+
   it('opens a canvas, saves a change, and follows a renamed note', async () => {
     const text = JSON.stringify({ nodes: [{ id: 'n', type: 'file', file: 'docs/Plan.md', x: 0, y: 0, width: 200, height: 200 }], edges: [], own: 1 });
     await tree.createFile('Board.canvas', text);
