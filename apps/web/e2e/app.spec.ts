@@ -502,6 +502,8 @@ test('a deleted note waits in the trash, also after a reload, and goes back to i
   await page.getByRole('button', { name: /^Trash/ }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('from docs');
+  // The dialog fades in, and a colour on the way is none that a user reads.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
   const { violations } = await new AxeBuilder({ page }).include('.om-trash').analyze();
   expect(violations.map((v) => v.id)).toEqual([]);
   await dialog.getByRole('button', { name: 'Put back Plan' }).click();
