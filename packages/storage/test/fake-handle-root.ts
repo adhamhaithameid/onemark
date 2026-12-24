@@ -17,6 +17,8 @@ export function makeFakeHandleRoot(): OpfsDirectoryHandle {
   type Node = FileNode | DirNode;
   const root: DirNode = { kind: 'dir', children: new Map() };
 
+  /** As Chromium and WebKit do, measured on 2026-12-24. */
+  const wrongKind = () => new DOMException('TypeMismatchError', 'TypeMismatchError');
   const notFound = () => new DOMException('NotFoundError', 'NotFoundError');
 
   const handleFor = (dir: DirNode): OpfsDirectoryHandle => ({
@@ -27,7 +29,7 @@ export function makeFakeHandleRoot(): OpfsDirectoryHandle {
     },
     async getFileHandle(name, options) {
       const existing = dir.children.get(name);
-      if (existing?.kind === 'dir') throw notFound();
+      if (existing?.kind === 'dir') throw wrongKind();
       if (!existing) {
         if (!options?.create) throw notFound();
         dir.children.set(name, { kind: 'file', content: new Uint8Array(), lastModified: 0 });
@@ -55,7 +57,7 @@ export function makeFakeHandleRoot(): OpfsDirectoryHandle {
     },
     async getDirectoryHandle(name, options) {
       let existing = dir.children.get(name);
-      if (existing?.kind === 'file') throw notFound();
+      if (existing?.kind === 'file') throw wrongKind();
       if (!existing) {
         if (!options?.create) throw notFound();
         const fresh: DirNode = { kind: 'dir', children: new Map() };

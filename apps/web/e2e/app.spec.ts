@@ -477,6 +477,20 @@ test('find in Read: a small note, a word over two marks, and the far end of a bi
   await expect(page.locator('.cm-search')).toBeVisible();
 });
 
+test('folders that are there already: a second note in the archive, and a folder that gets a new name', async ({ page }) => {
+  await seed(page, { 'a.md': '# A', 'b.md': '# B', 'docs/c.md': '# C' });
+  for (const name of ['a.md', 'b.md']) {
+    await page.locator(`.om-row[data-path="${name}"]`).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
+    await expect.poll(() => stored(page, `Archive/${name}`)).toContain('#');
+  }
+  await page.locator('.om-nav-row', { hasText: 'docs' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  await page.getByRole('dialog').locator('input').fill('papers');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => stored(page, 'papers/c.md')).toBe('# C');
+});
+
 test('a note downloads as a page', async ({ page }) => {
   await seed(page, { 'a.md': '# Alpha\n\n**bold**' });
   await page.locator('.om-row[data-path="a.md"]').click({ modifiers: [mod] });
