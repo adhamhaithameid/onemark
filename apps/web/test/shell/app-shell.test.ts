@@ -126,6 +126,37 @@ describe('reading', () => {
 });
 
 describe('writing', () => {
+  it('copies a table as clean HTML, or says that it cannot', async () => {
+    const copied: Array<Record<string, Promise<Blob>>> = [];
+    const write = vi.fn(async (_items: unknown[]) => {});
+    vi.stubGlobal('ClipboardItem', class {
+      constructor(parts: Record<string, Promise<Blob>>) {
+        copied.push(parts);
+      }
+    });
+    Object.defineProperty(navigator, 'clipboard', { value: { write }, configurable: true });
+    try {
+      await tree.createFile('T.md', '| Name | n |\n| --- | --: |\n| **b** | 2 |\n');
+      const app = await start();
+      await app.openNote('T.md');
+      press('Edit');
+      app.workspace.editor().dispatch({ selection: { anchor: 3 } });
+      const toast = (): string => document.querySelector('.om-toast')?.textContent ?? '';
+      const button = await vi.waitFor(() => root.querySelector<HTMLElement>('[aria-label="Copy table as HTML"]')!);
+      button.click();
+      await vi.waitFor(() => expect(toast()).toContain('Table copied as HTML'));
+      const html = await (await copied[0]!['text/html'])!.text();
+      expect(html).toMatch(/^<table>[\s\S]*<strong>b<\/strong>[\s\S]*align="right"[\s\S]*<\/table>$/);
+      expect(html).not.toMatch(/class=|data-|\sid=/);
+      write.mockRejectedValueOnce(new Error('no'));
+      button.click();
+      await vi.waitFor(() => expect(toast()).toContain('Copy is not allowed here'));
+    } finally {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
   it('saves a new note, and names the file after its title when the user leaves', async () => {
     const app = await start();
     app.run('new-tab');
