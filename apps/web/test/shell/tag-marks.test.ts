@@ -31,8 +31,26 @@ describe('pinned tags and the workspace', () => {
     expect([[...marks.pinned()], marks.workspace()]).toEqual([['workshop'], undefined]);
   });
 
+  it('keep the notes that are pinned in one tag, through moves and new names', () => {
+    const kv = store();
+    const marks = createTagMarks(kv, 'lib');
+    marks.setNotePins('work', ['a.md', 'docs/b.md', 'c.md'], true);
+    marks.setNotePins('work', ['c.md'], false);
+    marks.setNotePins('job', ['d.md'], true);
+    marks.moveNote('docs', 'old');
+    const again = createTagMarks(kv, 'lib');
+    expect([...again.notesPinnedIn('work')]).toEqual(['a.md', 'old/b.md']);
+    expect(again.notesPinnedIn('home').size).toBe(0);
+    again.rename('work', 'job');
+    expect([...again.notesPinnedIn('job')].sort()).toEqual(['a.md', 'd.md', 'old/b.md']);
+    again.rename('job', null);
+    expect(again.notesPinnedIn('job').size).toBe(0);
+    marks.setNotePins('job', ['d.md'], false);
+    expect(marks.notesPinnedIn('job').size).toBe(0);
+  });
+
   it('survive a broken value', () => {
-    for (const value of ['{', 'null', '[]', '{"pinned":"x","workspace":5}', '{"pinned":[1,"ok"]}']) {
+    for (const value of ['{', 'null', '[]', '{"pinned":"x","workspace":5}', '{"pinned":[1,"ok"],"notes":{"a":5}}', '{"notes":null}']) {
       const marks = createTagMarks(store(value), 'lib');
       expect(marks.workspace()).toBeUndefined();
       expect([...marks.pinned()]).toEqual(value.includes('ok') ? ['ok'] : []);

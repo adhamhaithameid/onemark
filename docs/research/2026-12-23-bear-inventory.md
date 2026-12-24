@@ -23,7 +23,7 @@
 | ⌥⌘1 to ⌥⌘0 choose a sidebar entry | ◐ | 1 to 4; in the editor 1 to 3 make a heading |
 | Quick Open | ✅ | ⌘P; Bear uses ⌘O |
 | Select several notes, then pin, delete, export, move | ◐ | all but export |
-| Pin a tag; a pin that counts only inside one tag; a Pinned entry | ◐ | a pin counts everywhere, not inside one tag only |
+| Pin a tag; a pin that counts only inside one tag; a Pinned entry | ✅ | |
 | Tag as workspace: the whole app shows one tag | ✅ | the graph still shows all notes |
 | Archive | ✅ | the notes are plain files in the folder `Archive` |
 | Trash inside the app, restore, empty | ◐ | delete goes to the trash of the system on desktop, with Undo |

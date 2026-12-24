@@ -426,7 +426,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     const tab = activeTab();
     const path = currentPath();
     const view = workspace.view();
-    const key = JSON.stringify([path, tab?.saveState, tab?.dirty, view, settings.editor, path && pinned.has(path), readOnly.has(path)]);
+    const isPinned = path !== undefined && shownPins().has(path);
+    const key = JSON.stringify([path, tab?.saveState, tab?.dirty, view, settings.editor, isPinned, readOnly.has(path)]);
     if (key === headerKey) return; // runs on every keystroke
     headerKey = key;
     root.dataset['empty'] = String(path === undefined);
@@ -441,7 +442,6 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     readEdit.set(view === 'read' ? 'read' : 'edit');
     editor.set(settings.editor);
     lockButton.hidden = !readOnly.has(path);
-    const isPinned = path !== undefined && pinned.has(path);
     pinButton.setAttribute('aria-pressed', String(isPinned));
     setLabel(pinButton, isPinned ? 'Unpin note' : 'Pin note');
     document.title = path === undefined ? 'OneMark' : baseName(path);
@@ -473,19 +473,29 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     }
   }
 
+  /** The tag that the list shows, or undefined. */
+  const listTag = (): string | undefined => (scope.kind === 'tag' ? scope.value : scope.kind === 'all' ? tagMarks.workspace() : undefined);
+  /** The pinned notes of the list: in a tag, also those that are pinned only there. */
+  function shownPins(): ReadonlySet<string> {
+    const tag = listTag();
+    return tag === undefined ? pinned : new Set([...pinned, ...tagMarks.notesPinnedIn(tag)]);
+  }
+
   let listTurn = 0;
   async function renderList(): Promise<void> {
     if (single) return;
     const turn = ++listTurn;
     const found = await index.query(queryOf());
+    const shown = shownPins();
     const rows = scope.kind === 'pinned' ? found.filter((row) => pinned.has(row.path)) : found;
     if (turn !== listTurn || destroyed) return;
+    renderHeader(); // its pin follows the list
     const searching = list.search().trim() !== '';
-    const ordered = searching ? rows : [...rows.filter((r) => pinned.has(r.path)), ...rows.filter((r) => !pinned.has(r.path))];
+    const ordered = searching ? rows : [...rows.filter((r) => shown.has(r.path)), ...rows.filter((r) => !shown.has(r.path))];
     list.render({
       title: scope.kind === 'all' && tagMarks.workspace() !== undefined ? `#${tagMarks.workspace()}` : scopeTitle(scope),
       rows: ordered,
-      pinned,
+      pinned: shown,
       current: currentPath(),
       empty: searching
         ? 'No notes match your search.'
@@ -736,6 +746,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     workspace.relocate(path, next);
     visits.move(path, next);
     readOnly.move(path, next);
+    tagMarks.moveNote(path, next);
     await mark().catch(() => undefined);
     await repairCanvases(path, next);
     if (scope.kind === 'folder' && scope.value === path) scope = { kind: 'folder', value: next };
@@ -871,9 +882,15 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
 
   /** Pins the notes, or unpins them when all are pinned. */
   async function togglePins(paths: string[]): Promise<void> {
+    const shown = shownPins();
+    await setPins(paths, paths.every((path) => shown.has(path)) ? 'none' : 'all');
+  }
+  /** Pins notes in every list, only in the tag of this list, or not at all. */
+  async function setPins(paths: string[], where: 'all' | 'tag' | 'none'): Promise<void> {
     await attempt('The pin did not change.', async () => {
-      const areAllPinned = paths.every((path) => pinned.has(path));
-      for (const path of paths) await (areAllPinned ? markers.unpin(library.id, path) : markers.pin(library.id, path));
+      const tag = listTag();
+      for (const path of paths) await (where === 'all' ? markers.pin(library.id, path) : markers.unpin(library.id, path));
+      if (tag !== undefined) tagMarks.setNotePins(tag, paths, where === 'tag');
       pinned = new Set((await markers.listPinned(library.id)).map((entry) => entry.path));
       pinTurn++;
       if (scope.kind === 'pinned' && pinned.size === 0) scope = { kind: 'all' };
@@ -1022,9 +1039,13 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     ];
   }
   function listMenu(row: NoteRow): Array<MenuItem | '-'> {
+    const tag = listTag();
     return [
       { label: 'Open in new tab', icon: 'plus', run: () => void openNote(row.path, { keep: true }) },
-      { label: pinned.has(row.path) ? 'Unpin' : 'Pin', icon: 'pin', run: () => void togglePins([row.path]) },
+      { label: shownPins().has(row.path) ? 'Unpin' : 'Pin', icon: 'pin', run: () => void togglePins([row.path]) },
+      ...(tag === undefined || tagMarks.notesPinnedIn(tag).has(row.path)
+        ? []
+        : [{ label: `Pin in #${tag} only`, icon: 'pin' as const, run: () => void setPins([row.path], 'tag') }]),
       { label: 'Select', icon: 'tasks', run: () => list.pick(row.path) },
       ...fileItems(row.path),
     ];
