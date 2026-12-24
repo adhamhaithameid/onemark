@@ -273,7 +273,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     onNewTab: () => void newNote(),
     onConflict: () => onDiskChange(),
     onRendered: (part) => preview?.enhance(part),
-    extensions: [writingAids({ typewriter: () => settings.typewriter, done: () => setEditing(false) }), tableTools({ copy: (text, said) => copy(text, said) }), noteEditor({
+    extensions: [writingAids({ typewriter: () => settings.typewriter, done: () => setEditing(false) }), tableTools({ copy: (text, said) => copy(text, said), copyHtml: (markdown) => copyTableHtml(markdown) }), noteEditor({
       notes: (text) => index.query({ text, limit: 20 }),
       tags: async () => overview.tags.map((t) => t.tag),
       follow: (target, heading) => void follow(target, heading),
@@ -375,6 +375,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     root.dataset['font'] = settings.font;
     root.dataset['width'] = settings.width;
     root.dataset['lines'] = settings.lineHeight;
+    root.dataset['paragraphs'] = settings.paragraphs;
     root.style.setProperty('--om-note-size', `${settings.textSize}px`);
     root.dataset['typewriter'] = String(settings.typewriter);
     root.dataset['columns'] = settings.columns;
@@ -978,8 +979,24 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   }
 
   // ── Menus ───────────────────────────────────────────────────────────────
-  const copy = (text: string, said: string): void =>
-    void navigator.clipboard.writeText(text).then(() => toast(said), () => toast('Copy is not allowed here.', undefined, 'error'));
+  const sayCopied = (work: Promise<void>, said: string): void =>
+    void work.then(() => toast(said), () => toast('Copy is not allowed here.', undefined, 'error'));
+  const copy = (text: string, said: string): void => sayCopied(navigator.clipboard.writeText(text), said);
+  /** A text program gets the table, a code editor gets its HTML. */
+  function copyTableHtml(markdown: string): void {
+    const html = workspace.drawBlock(markdown, () => {}).then((block) => {
+      const table = block.querySelector('table')!;
+      for (const node of [table, ...table.querySelectorAll('*')]) {
+        for (const { name } of [...node.attributes]) if (/^(?:class|id|data-.*)$/.test(name)) node.removeAttribute(name);
+      }
+      return table.outerHTML;
+    });
+    const as = (type: string): Promise<Blob> => html.then((text) => new Blob([text], { type }));
+    // Safari allows a copy only when it starts at the click, so the work goes in as a promise.
+    const start = async (): Promise<void> =>
+      navigator.clipboard.write([new ClipboardItem({ 'text/html': as('text/html'), 'text/plain': as('text/plain') })]);
+    sayCopied(start(), 'Table copied as HTML');
+  }
 
   function fileItems(path: string): Array<MenuItem | '-'> {
     if (single) return [];

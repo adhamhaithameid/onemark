@@ -257,6 +257,12 @@ export function tableStart(state: EditorState): number | undefined {
   return table && state.doc.line(table.first).from;
 }
 
+/** The Markdown of the table of the cursor, without what is around it. */
+export function tableAsMarkdown(state: EditorState): string | undefined {
+  const table = findTable(state);
+  return table && writeRows({ ...table, indent: '' }).join('\n');
+}
+
 /** The table of the cursor for a spreadsheet. */
 export function tableAsCsv(state: EditorState): string | undefined {
   const quote = (cell: string): string => {

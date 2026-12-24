@@ -40,7 +40,7 @@ command keeps the text selected afterwards, so typing replaces it.
 
 ## In a table
 
-The buttons for rows, columns, alignment and Copy as CSV show in the toolbar while the cursor is in a table. Each change writes the table with even columns.
+The buttons for rows, columns, alignment, Copy as CSV and Copy as HTML show in the toolbar while the cursor is in a table. Each change writes the table with even columns.
 
 | Action | macOS | Elsewhere |
 |---|---|---|

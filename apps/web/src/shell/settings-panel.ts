@@ -6,7 +6,7 @@ import { nextTextSize, type Settings } from './settings.js';
 export function openSettingsPanel(current: Settings, onChange: (change: Partial<Settings>) => void): void {
   if (document.querySelector('.om-settings')) return;
 
-  function choice<K extends 'theme' | 'font' | 'lineHeight' | 'width' | 'editor' | 'liveStyle'>(
+  function choice<K extends 'theme' | 'font' | 'lineHeight' | 'paragraphs' | 'width' | 'editor' | 'liveStyle'>(
     key: K,
     label: string,
     options: ReadonlyArray<{ value: Settings[K] & string; label: string }>,
@@ -67,6 +67,11 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
       { value: 'tight', label: 'Tight' },
       { value: 'normal', label: 'Normal' },
       { value: 'loose', label: 'Loose' },
+    ]),
+    choice('paragraphs', 'Space between paragraphs', [
+      { value: 'small', label: 'Small' },
+      { value: 'medium', label: 'Medium' },
+      { value: 'large', label: 'Large' },
     ]),
     choice('width', 'Text width', [
       { value: 'comfortable', label: 'Comfortable' },

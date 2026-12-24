@@ -201,10 +201,11 @@ it('reads the cells of a line', () => {
 
 describe('the bar and the keys', () => {
   const copy = vi.fn();
+  const copyHtml = vi.fn();
   const open = (doc: string, anchor: number): EditorView => {
     const parent = document.body.appendChild(document.createElement('div'));
     parent.append(Object.assign(document.createElement('div'), { className: 'onemark-formatting-bar' }));
-    return new EditorView({ parent, doc, selection: { anchor }, extensions: [tableTools({ copy })] });
+    return new EditorView({ parent, doc, selection: { anchor }, extensions: [tableTools({ copy, copyHtml })] });
   };
   const bar = (view: EditorView): HTMLElement | null => view.dom.parentElement!.querySelector('.om-table-buttons');
 
@@ -229,6 +230,8 @@ describe('the bar and the keys', () => {
     expect(view.state.doc.lines).toBe(3);
     press('Copy table as CSV');
     expect(copy).toHaveBeenCalledWith('Name,Value\nb,22', 'Table copied as CSV');
+    press('Copy table as HTML');
+    expect(copyHtml).toHaveBeenCalledWith('| Name | Value |\n| ---- | ----- |\n| b    | 22    |');
     const key = (name: string, init: KeyboardEventInit = {}): boolean =>
       runScopeHandlers(view, new KeyboardEvent('keydown', { key: name, ...init }), 'editor');
     expect(key('ArrowDown', { altKey: true, shiftKey: true })).toBe(true);

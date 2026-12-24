@@ -12,12 +12,15 @@ import {
   nextTableCell,
   previousTableCell,
   tableAsCsv,
+  tableAsMarkdown,
   tableRowBelow,
   tableStart,
 } from './table.js';
 
 export interface TableToolsHooks {
   copy(text: string, said: string): void;
+  /** Copies a table as HTML, made from its Markdown. */
+  copyHtml(markdown: string): void;
 }
 
 export function tableTools(hooks: TableToolsHooks): Extension {
@@ -25,6 +28,12 @@ export function tableTools(hooks: TableToolsHooks): Extension {
     const csv = tableAsCsv(view.state);
     if (csv === undefined) return false;
     hooks.copy(csv, 'Table copied as CSV');
+    return true;
+  };
+  const copyHtml: Command = (view) => {
+    const markdown = tableAsMarkdown(view.state);
+    if (markdown === undefined) return false;
+    hooks.copyHtml(markdown);
     return true;
   };
   const buttons: ReadonlyArray<readonly [IconName, string, Command]> = [
@@ -36,6 +45,7 @@ export function tableTools(hooks: TableToolsHooks): Extension {
     ['alignCenter', 'Align column to the centre', alignTableColumn('center')],
     ['alignRight', 'Align column right', alignTableColumn('right')],
     ['copy', 'Copy table as CSV', copyCsv],
+    ['code', 'Copy table as HTML', copyHtml],
   ];
 
   function group(view: EditorView): HTMLElement {

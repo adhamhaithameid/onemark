@@ -261,7 +261,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-test('a table is written with the keyboard and changed with its bar', async ({ page }) => {
+test('a table is written with the keyboard and changed with its bar', async ({ page, context, browserName }) => {
   await seed(page, { 'T.md': '# T\n\nintro\n' });
   await page.locator('.om-row[data-path="T.md"]').click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -285,6 +285,17 @@ test('a table is written with the keyboard and changed with its bar', async ({ p
   await page.keyboard.press('Enter');
   await page.keyboard.type('3');
   await expect.poll(() => stored(page, 'T.md')).toBe('# T\n\nintro\n\n| A    |   B |\n| ---- | --: |\n| Pens |  12 |\n|      | 3    |\n');
+  if (browserName === 'chromium') {
+    // Only Chromium lets a test read the clipboard.
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await bar.getByRole('button', { name: 'Copy table as HTML' }).click();
+    await expect(page.getByText('Table copied as HTML')).toBeVisible();
+    const html = await page.evaluate(async () => (await (await navigator.clipboard.read())[0]!.getType('text/html')).text());
+    expect(html).toMatch(/<table[\s\S]*Pens[\s\S]*align="right"[\s\S]*12/);
+    expect(html).not.toMatch(/class=|data-/);
+    await page.locator('.cm-line', { hasText: '| 3' }).click();
+    await page.keyboard.press('End');
+  }
   // An empty row ends the table, and then the table is drawn.
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
@@ -408,13 +419,20 @@ test('text size and line height change Read and Live alike', async ({ page }) =>
   await page.getByRole('button', { name: 'Bigger text' }).click();
   await page.getByRole('button', { name: 'Loose', exact: true }).click();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
-  expect(await size('.markdown-body p')).toEqual(['18px', '1.8']);
+  await expect.poll(() => size('.markdown-body p')).toEqual(['18px', '1.8']);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(page.locator('.om-drawn-table')).toBeVisible();
   expect(await size('.cm-line:has-text("Your notes are")')).toEqual(['18px', '1.8']);
+  const gap = () => page.locator('.cm-line:has(> br:only-child)').first().evaluate((node) => node.getBoundingClientRect().height);
+  const medium = await gap();
+  await page.keyboard.press(`${mod}+,`);
+  await page.getByRole('button', { name: 'Small', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  expect(await gap()).toBeLessThan(medium * 0.6);
   await page.reload();
   await open(page, 'Welcome');
-  expect(await size('.markdown-body p')).toEqual(['18px', '1.8']);
+  await expect.poll(() => size('.markdown-body p')).toEqual(['18px', '1.8']);
+  await expect(page.locator('.markdown-body p').first()).toHaveCSS('margin-bottom', '9px');
 });
 
 test('a canvas: cards, lines, a note, and all of it is there after a reload', async ({ page }) => {

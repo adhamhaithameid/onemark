@@ -43,7 +43,7 @@
 | ⌘↩ ends editing | ✅ | |
 | Insert date and time (⇧⌘7 to ⇧⌘0) | ◐ | `/` menu only: GitHub uses ⇧⌘7 and ⇧⌘8 for lists |
 | Typewriter mode | ✅ | |
-| Tables drawn while editing; add and delete rows and columns; copy as CSV or HTML | ◐ | all but copy as HTML |
+| Tables drawn while editing; add and delete rows and columns; copy as CSV or HTML | ✅ | |
 | Images drawn while editing, with sizes | ◐ | drawn when the paragraph holds only images; no sizes |
 | Diagrams and formulas drawn while editing | ✅ | Pele, with Mermaid for what it cannot draw; a formula inside a sentence stays text |
 | Find in note, next and previous, replace | ✅ | |
@@ -61,7 +61,7 @@
 | Unlinked mentions | ✅ | shown as "Named in"; also counts words inside code |
 | Contents, statistics and backlinks each by shortcut | ◐ | one key for the one panel |
 | Zoom ⌘+ ⌘- ⌘0 | ✅ | size of the text in the app; the browser zooms the page |
-| Font, size, line height, width, paragraph spacing | ◐ | no paragraph spacing, and three fonts instead of any font |
+| Font, size, line height, width, paragraph spacing | ◐ | three fonts instead of any font |
 | Read-only for one note | ✅ | a rename of a tag or of a linked note still changes its text |
 | A note in its own window | ◐ | only for a file opened from the system |
 | Themes | ◐ | light and dark |
