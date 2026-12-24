@@ -125,6 +125,42 @@ export function wireTwoFingerSwipe(target: HTMLElement, onSwipe: (swipe: Exclude
   };
 }
 
+/** Travel of one finger that moves the columns, and the longest time for it (ms). */
+const COLUMN_MIN = 80;
+const COLUMN_TIME = 600;
+
+/**
+ * One quick finger over the note or a list, on a screen with columns. What
+ * moves sideways itself keeps its swipe: a row, a wide table, the editor's
+ * selection. The edges of the screen have their own gestures.
+ */
+export function wireColumnSwipe(target: HTMLElement, isActive: () => boolean, onSwipe: (direction: 'left' | 'right') => void): () => void {
+  let start: (Point & { at: number }) | undefined;
+  const onStart = (e: TouchEvent): void => {
+    const touch = e.touches[0];
+    start = undefined;
+    if (!touch || e.touches.length !== 1 || !isActive()) return;
+    if (touch.clientX <= EDGE_ZONE || touch.clientX >= innerWidth - EDGE_ZONE) return;
+    if ((e.target as Element).closest('.om-row, input, .om-size-handle') || scrollsSideways(e.target, target)) return;
+    start = { x: touch.clientX, y: touch.clientY, at: e.timeStamp };
+  };
+  const onEnd = (e: TouchEvent): void => {
+    const touch = e.changedTouches[0];
+    const from = start;
+    start = undefined;
+    if (!from || !touch || e.type === 'touchcancel' || e.timeStamp - from.at > COLUMN_TIME) return;
+    const dx = touch.clientX - from.x;
+    if (Math.abs(dx) < COLUMN_MIN || Math.abs(touch.clientY - from.y) > Math.abs(dx) / 2) return;
+    if (getSelection()?.isCollapsed === false) return; // the finger marked text
+    onSwipe(dx > 0 ? 'right' : 'left');
+  };
+  const events = [['touchstart', onStart], ['touchend', onEnd], ['touchcancel', onEnd]] as const;
+  for (const [type, listener] of events) target.addEventListener(type, listener, { passive: true });
+  return () => {
+    for (const [type, listener] of events) target.removeEventListener(type, listener);
+  };
+}
+
 /** Sideways movement of a trackpad that counts as a swipe. */
 const TRACKPAD_MIN = 120;
 /** A pause this long (ms) ends a gesture; its momentum has no pause. */

@@ -15,7 +15,7 @@
 | Back and forward through visited notes (⌘[ ⌘], ⌥⌘← ⌥⌘→ on iOS) | ✅ | the iOS keys: ⌘[ indents in the editor |
 | Two fingers from an edge: right is the previous note, down is the top of the note | ✅ | |
 | Three layouts: editor; list and editor; all (^1 ^2 ^3) | ✅ | Alt+1 to Alt+3 outside macOS |
-| Trackpad swipe hides and shows the columns; swipe left on iPad | ◐ | trackpad yes, finger on a tablet no |
+| Trackpad swipe hides and shows the columns; swipe left on iPad | ✅ | not from the edges, which have their own gestures |
 | Drag left on a phone or tablet opens the info panel | ✅ | from the right edge |
 | Pull down on the note opens the search in it | ✗ | search page |
 | Arrow keys move in and between sidebar, list and editor | ✅ | not from the editor back |
@@ -44,7 +44,7 @@
 | Insert date and time (⇧⌘7 to ⇧⌘0) | ◐ | `/` menu only: GitHub uses ⇧⌘7 and ⇧⌘8 for lists |
 | Typewriter mode | ✅ | |
 | Tables drawn while editing; add and delete rows and columns; copy as CSV or HTML | ✅ | |
-| Images drawn while editing, with sizes | ◐ | drawn when the paragraph holds only images; no sizes |
+| Images drawn while editing, with sizes | ✅ | drawn when the paragraph holds only images; the corner of a single one changes its width |
 | Diagrams and formulas drawn while editing | ✅ | Pele, with Mermaid for what it cannot draw; a formula inside a sentence stays text |
 | Find in note, next and previous, replace | ✅ | |
 | Tag and note completion | ✅ | |

@@ -39,7 +39,7 @@ import { createReadOnlyNotes } from './read-only.js';
 import { fontFamily, loadSettings, nextTextSize, saveSettings, type KV, type Settings } from './settings.js';
 import { MENU_COMMANDS, acceleratorFor, detectPlatform } from './shortcuts.js';
 import { createTagMarks } from './tag-marks.js';
-import { wireSwipeDrawer, wireTrackpadSwipe, wireTwoFingerSwipe } from './touch.js';
+import { wireColumnSwipe, wireSwipeDrawer, wireTrackpadSwipe, wireTwoFingerSwipe } from './touch.js';
 import { createVisits } from './visits.js';
 
 /** One open library and everything the platform knows about it. */
@@ -1501,6 +1501,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     else scrollNote(swipe === 'down' ? 'top' : 'bottom');
   });
   const stopTrackpad = single ? () => {} : wireTrackpadSwipe(root, (swipe) => stepColumns(swipe === 'right' ? 1 : -1));
+  const hasColumns = (): boolean => typeof matchMedia === 'function' && matchMedia('(min-width: 720px)').matches;
+  const stopColumnSwipe = single ? () => {} : wireColumnSwipe(root, hasColumns, (swipe) => stepColumns(swipe === 'right' ? 1 : -1));
   const onEscape = (e: KeyboardEvent): void => {
     if (e.key === 'Escape' && root.dataset['drawer'] === 'open') toggleDrawer(false);
   };
@@ -1545,6 +1547,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       stopSwipe();
       stopFingers();
       stopTrackpad();
+      stopColumnSwipe();
       clearTimeout(infoTimer);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);

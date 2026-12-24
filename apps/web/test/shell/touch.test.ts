@@ -2,6 +2,7 @@
 // Touch UX (onemark-4mr.8): swipe classifier math + the GFM insert seam the
 // bottom formatting bar drives.
 
+import { wireColumnSwipe } from '../../src/shell/touch.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { classifySwipe, classifyTwoFingers, wireTrackpadSwipe, wireTwoFingerSwipe } from '../../src/shell/touch.js';
@@ -119,5 +120,51 @@ describe('the trackpad', () => {
     Object.defineProperties(table, { scrollWidth: { value: 900 }, clientWidth: { value: 300 } });
     wheel(500, 0, 500, table);
     expect(onSwipe).not.toHaveBeenCalled();
+  });
+});
+
+describe('one finger moves the columns', () => {
+  const touch = (type: string, x: number, y: number, at: number, fingers = 1): Event => {
+    const event = new Event(type, { bubbles: true });
+    const point = { clientX: x, clientY: y };
+    Object.defineProperties(event, {
+      touches: { value: type === 'touchstart' ? Array(fingers).fill(point) : [] },
+      changedTouches: { value: [point] },
+      timeStamp: { value: at },
+    });
+    return event;
+  };
+  const root = document.createElement('div');
+  root.innerHTML = '<p>note</p><div class="om-row">row</div>';
+  document.body.append(root);
+  let isActive = true;
+  const swipes: string[] = [];
+  const stop = wireColumnSwipe(root, () => isActive, (swipe) => swipes.push(swipe));
+  const drag = (from: Element, x: number, toX: number, { toY = 100, time = 200, fingers = 1, end = 'touchend' } = {}): string | undefined => {
+    swipes.length = 0;
+    from.dispatchEvent(touch('touchstart', x, 100, 0, fingers));
+    from.dispatchEvent(touch(end, toX, toY, time));
+    return swipes[0];
+  };
+  const text = root.querySelector('p')!;
+
+  it('to the left and to the right', () => {
+    expect(drag(text, 400, 300)).toBe('left');
+    expect(drag(text, 400, 500)).toBe('right');
+  });
+
+  it('but not short, slow, steep, from an edge, on a row, with two fingers or on a phone', () => {
+    expect(drag(text, 400, 340)).toBeUndefined();
+    expect(drag(text, 400, 300, { time: 900 })).toBeUndefined();
+    expect(drag(text, 400, 300, { toY: 190 })).toBeUndefined();
+    expect(drag(text, 10, 300)).toBeUndefined();
+    expect(drag(root.querySelector('.om-row')!, 400, 300)).toBeUndefined();
+    expect(drag(text, 400, 300, { fingers: 2 })).toBeUndefined();
+    expect(drag(text, 400, 300, { end: 'touchcancel' })).toBeUndefined();
+    isActive = false;
+    expect(drag(text, 400, 300)).toBeUndefined();
+    isActive = true;
+    stop();
+    expect(drag(text, 400, 300)).toBeUndefined();
   });
 });

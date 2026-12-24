@@ -555,7 +555,9 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       // The system is asked each time: it can change while the app runs.
       const prefersDark =
         options.prefersDark ?? (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches);
-      applyTheme(document, choice, prefersDark, palette);
+      const before = document.documentElement.dataset['theme'];
+      // Another setting changed: the same colours need no new drawing.
+      if (applyTheme(document, choice, prefersDark, palette) === before) return;
       // Token colours are rendered into the spans at render time, so the
       // preview must re-render for existing code blocks to switch themes.
       if (activeDoc().length > 0) void scheduleRendered(activeDoc());

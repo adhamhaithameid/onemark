@@ -407,6 +407,36 @@ test('a list item moves with the mouse, its sub-items go with it, and its box do
   await expect.poll(text).toMatch(/first[\s\S]*second/);
 });
 
+test('a picture gets a width by its corner or the keys, Read shows it, and Undo takes it back', async ({ page }) => {
+  const red = 'iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAMAAAC7IEhfAAAAA1BMVEX/AAAZ4gk3AAAAFUlEQVQ4y2NgGAWjYBSMglEwCmgHAAZoAAE5et71AAAAAElFTkSuQmCC';
+  const markdown = `# Pic\n\n![red](data:image/png;base64,${red})\n\nend`;
+  await seed(page, { 'Pic.md': markdown });
+  await open(page, 'Pic');
+  await edit(page);
+  await page.locator('.cm-line', { hasText: 'end' }).last().click();
+  const handle = page.getByRole('slider', { name: 'Width of the picture' });
+  await expect(handle).toHaveAttribute('aria-valuenow', '40');
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + 14, box.y + 14);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 60, box.y + 20, { steps: 4 });
+  await page.mouse.move(box.x + 94, box.y + 30, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => stored(page, 'Pic.md')).toContain(`<img src="data:image/png;base64,${red}" alt="red" width="200">`);
+  await handle.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => stored(page, 'Pic.md')).toContain('width="220"');
+  await expect(handle).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => stored(page, 'Pic.md')).toContain('width="200"');
+  await page.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect.poll(async () => (await page.locator('.onemark-preview-pane img').boundingBox())?.width).toBe(200);
+  await edit(page);
+  await page.locator('.cm-line', { hasText: 'end' }).last().click();
+  for (let i = 0; i < 3; i++) await page.keyboard.press(`${mod}+z`);
+  await expect.poll(() => stored(page, 'Pic.md')).toBe(markdown);
+});
+
 test('a note downloads as a page', async ({ page }) => {
   await seed(page, { 'a.md': '# Alpha\n\n**bold**' });
   await page.locator('.om-row[data-path="a.md"]').click({ modifiers: [mod] });
