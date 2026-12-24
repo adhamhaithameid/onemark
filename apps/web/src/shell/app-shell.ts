@@ -18,8 +18,11 @@ import { tableTools } from '../table-tools.js';
 import { DAILY_FOLDER, DAILY_TEMPLATE, fillTemplate, isoDate, TEMPLATE_FOLDER } from '../templates.js';
 import { foldAll, unfoldAll, writingAids } from '../writing-aids.js';
 import { openLink } from '../link-policy.js';
+import { newPictures } from '../plugins/new-pictures.js';
+import { createPlugins, type PluginApp, type PluginHostOptions, type Plugins } from '../plugins/plugin-host.js';
 import { isNotePath, type NoteIndex, type NoteOverview, type NoteQuery, type NoteRow } from '../note-index.js';
 import { createNotePreview, resolveRelative, scrollToHeading, toggleTask, type NotePreview } from '../note-preview.js';
+import { replaceText } from '../replace-text.js';
 import { createWorkspace, type DocumentView, type SaveState, type SessionTab, type Workspace } from '../workspace.js';
 import { el, iconButton, segmented, setLabel } from './dom.js';
 import { openGraph } from './graph-view.js';
@@ -29,6 +32,7 @@ import { createNavigation, sameScope, scopeTitle, type Scope } from './navigatio
 import { createNoteList } from './note-list.js';
 import { attempt, confirmDialog, openMenu, promptDialog, toast, type MenuItem } from './overlays.js';
 import { noteEntry, openPalette, type PaletteEntry } from './palette.js';
+import { openPluginsPanel } from './plugins-panel.js';
 import { openSettingsPanel } from './settings-panel.js';
 import { createReadOnlyNotes } from './read-only.js';
 import { loadSettings, nextTextSize, saveSettings, type KV, type Settings } from './settings.js';
@@ -72,6 +76,8 @@ export interface AppShellOptions {
   kv: KV;
   engine: MarkdownEngine;
   renderHtml: (source: string, theme: 'light' | 'dark') => Promise<string[]>;
+  /** Where the plugins are, and what runs one. */
+  plugins?: Pick<PluginHostOptions, 'store' | 'start'>;
   /** What the library menu offers on this platform. */
   libraryMenu(): MenuItem[];
 }
@@ -579,6 +585,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     }
     renderNavigation();
     renderHeader();
+    plugins?.filesChanged();
     await renderList();
     await renderInfo();
   }
@@ -612,6 +619,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       }
       if (readOnly.has(path) && workspace.view() !== 'read') setView('read');
       visits.add(path);
+      plugins?.noteOpened(path);
       renderHeader();
       showColumn('note');
       if (how.heading !== undefined) scrollToHeading(pane, how.heading);
@@ -1127,7 +1135,11 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       ({ id, label }) => ({ label, detail: acceleratorFor(id, platform), run: () => void run(id) }),
     );
     const actions = noteMenu().filter((item): item is MenuItem => item !== '-');
-    return [...commands, ...actions.map((item) => ({ label: item.label, run: item.run }))];
+    return [
+      ...commands,
+      ...actions.map((item) => ({ label: item.label, run: item.run })),
+      ...(plugins ? [{ label: 'Plugins', run: () => void run('plugins') }, ...plugins.commands()] : []),
+    ];
   }
   const canOpenFolder = (): boolean => options.libraryMenu().some((item) => item.label === 'Open folder…');
 
@@ -1158,6 +1170,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       case 'insert-template': insertTemplate(); return true;
       case 'graph': void showGraph(); return true;
       case 'new-canvas': void newCanvas(); return true;
+      case 'plugins': if (plugins) pluginsPanel = openPluginsPanel(plugins); return true;
       default: return false;
     }
   }
@@ -1192,13 +1205,88 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         toast(`Theme: ${theme}`);
         return true;
       }
-      case 'settings': openSettingsPanel(settings, change); return true;
+      case 'settings': openSettingsPanel(settings, change, plugins && (() => void run('plugins'))); return true;
       case 'bold': case 'italic': case 'code': case 'heading': case 'list': case 'quote':
         if (currentPath() === undefined || workspace.view() === 'read') return false;
         workspace.insertGfm(command);
         return true;
       default: return (!single && runLibrary(command)) || runView(command);
     }
+  }
+
+  // ── Plugins ─────────────────────────────────────────────────────────────
+  let plugins: Plugins | undefined;
+  let pluginsPanel: { refresh(): void } | undefined;
+  let pluginRefresh: ReturnType<typeof setTimeout> | undefined;
+  /** What a plugin may ask for. The host has checked its rights already. */
+  const pluginApp: PluginApp = {
+    async files() {
+      const entries = await tree.listTree();
+      return {
+        files: entries
+          .filter((e) => e.kind === 'file' && isNotePath(e.path))
+          .map(({ path, size, modifiedAt }) => ({ path, size: size ?? 0, modifiedAt: modifiedAt ?? 0 })),
+        folders: entries.filter((e) => e.kind === 'folder').map((e) => e.path),
+      };
+    },
+    async read(path) {
+      await workspace.flushSaves();
+      return tree.read(refOf(path));
+    },
+    async write(path, content, before) {
+      if (readOnly.has(path)) throw new Error('this note is protected from changes');
+      await workspace.flushSaves();
+      if ((await tree.read(refOf(path))) !== before) throw new Error('the note changed in the meantime');
+      await storage.put({ name: path, content });
+      afterPluginChange();
+    },
+    async create(path, content) {
+      const { size, modifiedAt } = await tree.createFile(path, content);
+      afterPluginChange();
+      return { path, size: size ?? 0, modifiedAt: modifiedAt ?? 0 };
+    },
+    async createFolder(path) {
+      await tree.createFolder(path);
+      afterPluginChange();
+    },
+    trash: (path) => removeNotes([path]),
+    open: (path) => openNote(path),
+    note() {
+      const path = currentPath();
+      if (path === undefined) return undefined;
+      const { doc, selection } = workspace.editor().state;
+      return { path, text: doc.toString(), ranges: selection.ranges.map(({ anchor, head }) => [anchor, head]) };
+    },
+    edit(before, text, ranges) {
+      if (currentPath() !== before.path || workspace.editor().state.doc.toString() !== before.text) return false;
+      if (!mayEdit()) return true; // it has told the user why
+      if (workspace.view() === 'read') setEditing(true);
+      replaceText(workspace.editor(), text, ranges);
+      return true;
+    },
+    newPictures: (before, after) => newPictures(before, after, (markdown) => options.renderHtml(markdown, 'light')),
+    say: (text, tone) => toast(text, undefined, tone),
+    ask: (question) => confirmDialog(question),
+    choose: (title, find) => openPalette(title, find),
+  };
+  /** A plugin can change many notes at once: read the library after the last one. */
+  function afterPluginChange(): void {
+    clearTimeout(pluginRefresh);
+    pluginRefresh = setTimeout(() => {
+      library.announce?.();
+      onDiskChange();
+    }, 200);
+  }
+  async function startPlugins(): Promise<void> {
+    if (!options.plugins) return;
+    const started = await createPlugins({
+      ...options.plugins,
+      libraryId: library.id,
+      app: pluginApp,
+      onChange: () => pluginsPanel?.refresh(),
+    });
+    if (destroyed) started.destroy();
+    else plugins = started;
   }
 
   // ── Canvas ──────────────────────────────────────────────────────────────
@@ -1392,6 +1480,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     await Promise.all([refresh(), restoreSession()]);
     renderHeader();
     void renderList();
+    void startPlugins();
     stopWatch = await library.watch?.(onDiskChange).catch((error: unknown) => {
       console.warn('OneMark: changes by other programs will not show', error);
       return undefined;
@@ -1412,6 +1501,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     async destroy() {
       await workspace.flushSaves();
       destroyed = true;
+      plugins?.destroy();
+      clearTimeout(pluginRefresh);
       stopWatch?.();
       stopTabs();
       stopSwipe();

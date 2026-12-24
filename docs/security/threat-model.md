@@ -266,3 +266,20 @@ macOS and iOS are not affected. WKWebView carries IPC through `postMessage`, not
 **TM-003 — remote image policy (5bw.7).** Every `img` the renderer emits and every `img` that survives the sanitiser now carries `referrerpolicy="no-referrer"` (value space closed: the attribute is not in the sanitiser allowlist, so a document cannot choose its own). New render option `remoteImages: 'block'` drops the `src` of http(s) images, keeps alt text, leaves `data:` and relative images alone. Default stays `'allow'` because Q-C is still open; wiring the default per untrusted Notes folder is `onemark-ejm`. CSP `img-src https:` unchanged. The M5 parity harness compares images with this attribute removed on both sides (rule R31 in `fidelity/src/normalize.mjs`, added 2026-12-18), so the privacy choice does not count as a fidelity gap.
 
 **Residual risk.** A sanitiser bypass still reads files inside the picked folder on desktop (the write side is narrower now). Q-C decides whether remote images stay loadable by default.
+
+## 16. Plugins (`onemark-g7q.7`, ADR-0037, 2026-12-24)
+
+**New attacker.** The author of a plugin, or someone who took over a plugin. The user installs the code on purpose, so the code is hostile and it always runs.
+
+**New boundary.** The box around the plugin. Inside: QuickJS in WebAssembly, `obsidian-api.js` and the plugin. Outside: `sandbox.ts`, `plugin.worker.ts` and the page. Only JSON text crosses it.
+
+| ID | Threat | Control | What stays open |
+|---|---|---|---|
+| TM-011 | The plugin leaves the box: a bug in QuickJS or in WebAssembly. | The worker has no Tauri bridge in our code. The content policy limits its network to our own origin. The page checks every message as hostile. | On the web, a worker can read the storage of the origin, which holds the notes. A leak then still needs a way out. |
+| TM-012 | The plugin sends notes away. It has no network, but a note can show `![](https://site/?text)`. | `new-pictures.ts` draws the old and the new text and compares the addresses that load without a click, also in diagrams. A new address asks the user. | The user can say yes. A normal link can hold text too, but it needs a click. |
+| TM-013 | The plugin destroys notes. | `write` is a right for one library. Each delete asks. A write needs the text that the page read last. Protected notes refuse. | A plugin with `write` can fill notes with nonsense. The files need a backup, as they do for any editor. |
+| TM-014 | The plugin acts as the app: a false message or question. | Every message, list and question starts with the plugin's name, on one line, as text. | The name itself is free: a plugin can be called "OneMark". |
+| TM-015 | The plugin blocks or fills the device. | 5 s for a turn, 64 MB, 200 timers, one worker each, size limits on data. A worker that does not start in 20 s ends. | Many plugins together use much memory. |
+| TM-016 | A path leaves the library: `../x.md`. | New paths follow a strict form. All other calls only take paths from the current list of notes. The storage checks again. | Nothing known. |
+
+**Tests.** `plugin-sandbox.test.ts` runs hostile code in the real engine. `plugin-host.test.ts` speaks as a worker that lies. `e2e/plugins.spec.ts` checks the same in a browser with the real content policy.

@@ -22,6 +22,7 @@
     "@codemirror/search": "6.5.11",
     "@codemirror/state": "^6.5.2",
     "@codemirror/view": "^6.36.4",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@lezer/markdown": "1.7.2",
     "@onemark/design-tokens": "workspace:*",
     "@onemark/engine": "workspace:*",
@@ -31,6 +32,7 @@
     "@tauri-apps/plugin-dialog": "^2.7.3",
     "@tauri-apps/plugin-fs": "^2.5.2",
     "@tauri-apps/plugin-opener": "2.5.5",
+    "quickjs-emscripten-core": "0.32.0",
     "turndown": "7.2.1"
   },
   "devDependencies": {

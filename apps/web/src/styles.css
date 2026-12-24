@@ -1650,6 +1650,51 @@
   accent-color: var(--om-primary);
 }
 
+.om-settings-row small {
+  display: block;
+}
+
+.om-settings-row .om-input {
+  min-width: 0;
+  max-width: 60%;
+  color: inherit;
+}
+
+.om-settings-row textarea.om-input {
+  height: 96px;
+  padding: var(--om-space-2) var(--om-space-3);
+}
+
+.om-plugin-list {
+  display: grid;
+  gap: var(--om-space-3);
+}
+
+.om-plugin {
+  padding: var(--om-space-3);
+  border: 1px solid var(--om-border);
+  border-radius: var(--om-radius-sm);
+}
+
+.om-plugin p {
+  margin: 0 0 var(--om-space-2);
+  overflow-wrap: anywhere;
+}
+
+.om-plugin-about {
+  color: color-mix(in srgb, var(--om-text) 82%, transparent);
+  font-size: 13px;
+}
+
+.om-plugin-problem {
+  color: var(--om-danger-text);
+}
+
+.om-plugin-actions {
+  display: flex;
+  gap: var(--om-space-2);
+}
+
 .om-palette {
   width: min(560px, calc(100vw - 32px));
   margin-top: 12vh;
