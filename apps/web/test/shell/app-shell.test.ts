@@ -459,6 +459,30 @@ describe('managing files', () => {
     await vi.waitFor(() => expect(app.workspace.editor().state.doc.toString()).toContain('About Home'));
   });
 
+  it('pins a note inside one tag only', async () => {
+    await tree.createFile('A.md', '# A\n\n#work\n');
+    await tree.createFile('B.md', '# B\n\n#work\n');
+    const app = await start();
+    const isPinned = (path: string): boolean =>
+      root.querySelector(`.om-row[data-path="${path}"]`)?.getAttribute('aria-description') === 'Pinned';
+    label('work')!.click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    const last = [...root.querySelectorAll<HTMLElement>('.om-row')].at(-1)!.dataset['path']!;
+    menuOf(last, 'Pin in #work only');
+    await vi.waitFor(() => expect(root.querySelector<HTMLElement>('.om-row')!.dataset['path']).toBe(last));
+    expect(isPinned(last)).toBe(true);
+    await app.openNote(last);
+    await vi.waitFor(() => expect(root.querySelector('[aria-label="Unpin note"]')).toBeTruthy());
+    label('All notes')!.click();
+    await vi.waitFor(() => expect(rows()).toHaveLength(4));
+    expect(isPinned(last)).toBe(false);
+    expect(root.querySelector('[aria-label="Pin note"]')).toBeTruthy();
+    label('work')!.click();
+    await vi.waitFor(() => expect(isPinned(last)).toBe(true));
+    menuOf(last, 'Unpin');
+    await vi.waitFor(() => expect(isPinned(last)).toBe(false));
+  });
+
   it('puts a note in the archive: no list or search shows it, its links work, and it comes back', async () => {
     const app = await start();
     menuOf('docs/Plan.md', 'Archive');
