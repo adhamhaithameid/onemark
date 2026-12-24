@@ -22,6 +22,9 @@ final class ExportTests: XCTestCase {
     see("Exported Welcome.docx")
 
     export("Book (EPUB)")
+    // On a narrow phone, Cancel is inside the More menu of the dialog.
+    let more = app.buttons["OverflowBarButtonItem"]
+    if more.waitForExistence(timeout: 30) { more.tap() }
     tapInDialog(["Cancel", "Close"])
     tap("More actions")
     see("Export…")

@@ -19,7 +19,8 @@ const REPORT = 'device-report';
 const apk = process.argv[2];
 assert(apk, 'give the path of the APK');
 
-const adb = (...args) => execFileSync('adb', args, { maxBuffer: 64 * 1024 * 1024 });
+const adb = (...args) => execFileSync('adb', args, { maxBuffer: 64 * 1024 * 1024, timeout: 120_000 });
+const say = (text) => console.log(`${new Date().toISOString().slice(11, 19)} ${text}`);
 const shell = (command) => adb('shell', command).toString().trim();
 
 /** Waits until `look` gives something. */
@@ -49,6 +50,7 @@ const saveButton = () => until('the Save button of the system', () => buttonOnSc
 const exported = (name) => shell(`find /sdcard/ -name '${name}' 2>/dev/null || true`).split('\n').filter(Boolean);
 
 async function chooseExport(page, kind) {
+  say(`export: ${kind}`);
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Export…' }).click();
   await page.getByRole('button', { name: kind }).click();
@@ -66,12 +68,16 @@ async function save(page, kind, name) {
 }
 
 async function main() {
+  say('install');
   adb('install', '-r', apk);
+  say('start');
   shell(`am start -W -n ${APP}/.MainActivity`);
+  say('connect');
   const [device] = await _android.devices();
   assert(device, 'no device');
   try {
     const page = await (await device.webView({ pkg: APP }, { timeout: 120_000 })).page();
+    say('open the note');
     await page.locator('.om-row', { hasText: 'Welcome' }).click({ timeout: 60_000 });
 
     const web = (await save(page, 'Web page (HTML)', 'Welcome.html')).toString();
@@ -94,13 +100,22 @@ async function main() {
     assert.deepEqual(exported('Welcome.epub'), [], 'a cancelled export leaves no file');
     console.log('Android: saved a web page and a Word file, and cancelled a book.');
   } catch (error) {
+    say('failed');
     mkdirSync(REPORT, { recursive: true });
     writeFileSync(`${REPORT}/screen.png`, adb('exec-out', 'screencap -p'));
     writeFileSync(`${REPORT}/log.txt`, adb('logcat', '-d'));
     throw error;
-  } finally {
-    await device.close();
   }
 }
 
-await main();
+// A lost connection to the web view waits without an end.
+const limit = sleep(8 * 60_000).then(() => {
+  throw new Error('the export took more than 8 minutes');
+});
+try {
+  await Promise.race([main(), limit]);
+  process.exit(0);
+} catch (error) {
+  console.error(error);
+  process.exit(1);
+}
