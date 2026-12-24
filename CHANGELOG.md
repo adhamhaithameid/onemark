@@ -38,6 +38,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `<picture>` with a light and a dark version. The app never changes the pixels of an image.
 
 ### Fixed
+- In the browser, a second note goes to the archive, and a folder can be renamed, moved and duplicated. OneMark took a folder that was there for an error.
 - A change of the columns or another setting no longer draws the open note again.
 - An exported page keeps the colours of its code.
 - The command palette, Quick Open and Settings open again right after they closed. A press in that moment was lost.

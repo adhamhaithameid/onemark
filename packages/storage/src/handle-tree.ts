@@ -23,7 +23,12 @@ import type { OpfsDirectoryHandle } from './opfs.js';
  * contract suites run outside a browser.
  */
 
-const notFound = (e: unknown): boolean => e instanceof DOMException && e.name === 'NotFoundError';
+/**
+ * No entry of the wanted kind. A browser says `TypeMismatchError` when a folder
+ * has the name of the wanted file, or a file the name of the wanted folder.
+ */
+const notFound = (e: unknown): boolean =>
+  e instanceof DOMException && (e.name === 'NotFoundError' || e.name === 'TypeMismatchError');
 
 /** UTF-16 code-unit order: deterministic across machines (no locale). */
 const byName = (a: { name: string }, b: { name: string }): number =>
