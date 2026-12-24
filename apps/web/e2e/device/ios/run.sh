@@ -11,8 +11,12 @@ cd "$(dirname "$0")"
 report=../../../../../device-report
 mkdir -p "$report"
 
-kind=$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.productFamily == "iPhone")] | last | .identifier')
-runtime=$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.platform == "iOS")] | last | .identifier')
+# A new phone does not run on an old system: take one that the system names.
+read -r runtime kind < <(xcrun simctl list runtimes available -j | jq -r '
+  [.runtimes[] | select(.platform == "iOS")]
+  | max_by(.version | split(".") | map(tonumber))
+  | [.identifier, (first(.supportedDeviceTypes[] | select(.productFamily == "iPhone")) | .identifier)]
+  | @tsv')
 phone=$(xcrun simctl create OneMark-export "$kind" "$runtime")
 trap 'xcrun simctl shutdown "$phone" || true; xcrun simctl delete "$phone" || true' EXIT
 echo "$kind on $runtime"
