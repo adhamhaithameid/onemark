@@ -129,7 +129,7 @@ describe('exportFile (the Safari and general export path)', () => {
   it('hands the document content to the saver under the file name', async () => {
     const tree = new OpfsStorage(makeFakeHandleRoot());
     await tree.createFile('notes.md', 'body text');
-    const saved: Array<[string, string]> = [];
+    const saved: Array<[string, string | Uint8Array]> = [];
     const saver: FileSaver = { save: async (name, content) => void saved.push([name, content]) };
     await exportFile(tree, await refByPath(tree, 'notes.md'), saver);
     expect(saved).toEqual([['notes.md', 'body text']]);
@@ -147,6 +147,7 @@ describe('exportFile (the Safari and general export path)', () => {
 describe('downloadSaver (the browser FileSaver, faked DOM)', () => {
   it('clicks an object-URL anchor and revokes it', async () => {
     const urls: string[] = [];
+    const types: string[] = [];
     const revoked: string[] = [];
     const anchors: Array<{ href: string; download: string; clicked: boolean }> = [];
     const doc = {
@@ -176,7 +177,8 @@ describe('downloadSaver (the browser FileSaver, faked DOM)', () => {
       },
     };
     const url = {
-      createObjectURL(): string {
+      createObjectURL(blob: Blob): string {
+        types.push(blob.type);
         const u = `blob:fake-${urls.length + 1}`;
         urls.push(u);
         return u;
@@ -192,6 +194,8 @@ describe('downloadSaver (the browser FileSaver, faked DOM)', () => {
     expect(anchors[0]?.clicked).toBe(true);
     expect(anchors[0]?.download).toBe('notes.md');
     expect(revoked).toEqual(['blob:fake-1']);
+    await saver.save('a.epub', new Uint8Array([1]));
+    expect(types).toEqual(['text/markdown', 'application/epub+zip']);
   });
 });
 

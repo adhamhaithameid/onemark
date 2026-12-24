@@ -412,7 +412,8 @@ test('a note downloads as a page', async ({ page }) => {
   await page.locator('.om-row[data-path="a.md"]').click({ modifiers: [mod] });
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('toolbar', { name: 'Selected notes' }).getByRole('button', { name: 'Export as HTML' }).click(),
+    page.getByRole('toolbar', { name: 'Selected notes' }).getByRole('button', { name: 'Export' }).click()
+      .then(() => page.getByRole('button', { name: 'Web page (HTML)' }).click()),
   ]);
   expect(download.suggestedFilename()).toBe('a.html');
   const chunks: Buffer[] = [];

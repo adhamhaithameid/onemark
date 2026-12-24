@@ -51,8 +51,15 @@ export async function exportFile(
 }
 
 export interface FileSaver {
-  save(name: string, content: string): Promise<void>;
+  save(name: string, content: string | Uint8Array): Promise<void>;
 }
+
+const TYPES: Readonly<Record<string, string>> = {
+  html: 'text/html',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  epub: 'application/epub+zip',
+  jpg: 'image/jpeg',
+};
 
 /** The browser surface `downloadSaver` touches, injected for tests. */
 export interface DownloadDocument {
@@ -79,8 +86,8 @@ export function downloadSaver(
   url: DownloadUrl = URL,
 ): FileSaver {
   return {
-    async save(name: string, content: string): Promise<void> {
-      const objectUrl = url.createObjectURL(new Blob([content], { type: name.endsWith('.html') ? 'text/html' : 'text/markdown' }));
+    async save(name: string, content: string | Uint8Array): Promise<void> {
+      const objectUrl = url.createObjectURL(new Blob([content as BlobPart], { type: TYPES[name.split('.').pop() ?? ''] ?? 'text/markdown' }));
       const anchor = doc.createElement('a');
       anchor.href = objectUrl;
       anchor.download = name;

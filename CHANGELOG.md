@@ -10,6 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Export as Word (DOCX), book (EPUB) and picture (JPG), for one note or several: More actions, then Export. Pictures and diagrams are inside the file. A picture from the web becomes a link.
 - Colours: GitHub, Paper, Forest, Ink and High contrast, each with a light and a dark side. The text of a note can use any font of the device, by its name.
 - Keys for each part of the panel (contents, links, details), and for Pinned, Archive and the first four tags.
 - Plugins that were made for Obsidian, in a closed box: no network, and only the notes that you allow. Commands, the editor, notes, settings, lists, menus and windows with fields work. Views of their own do not. See Settings, then Plugins.
@@ -34,6 +35,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `<picture>` with a light and a dark version. The app never changes the pixels of an image.
 
 ### Fixed
+- An exported page keeps the colours of its code.
 - The command palette, Quick Open and Settings open again right after they closed. A press in that moment was lost.
 - Android: a quick tap on Pin or Delete after a swipe works. The browser took the swipe for a scroll and ignored the tap.
 - A new table after text gets the empty line that it needs. Without it, it was part of the paragraph.

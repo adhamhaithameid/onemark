@@ -596,16 +596,17 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       return tab.view;
     },
 
-    async exportHtml(page): Promise<string> {
-      let css = '';
+    exportCss(): string {
+      const code = document.getElementById('code-colours')?.textContent ?? '';
       try {
         const link = document.getElementById('theme-active') as HTMLLinkElement | null;
-        const rules = link?.sheet?.cssRules;
-        if (rules) css = [...rules].map((r) => r.cssText).join('\n');
+        return [...[...(link?.sheet?.cssRules ?? [])].map((r) => r.cssText), code].join('\n');
       } catch {
-        // Cross-origin or unavailable sheet: export unstyled rather than fail.
+        return code; // no sheet: export unstyled rather than fail
       }
-      if (page) return buildStandaloneHtml(page.body, css, page.title);
+    },
+
+    async exportHtml(): Promise<string> {
       const firstHeading = previewPane.querySelector('h1');
       const frontmatterRows = parseFrontmatter(activeDoc());
       const title =
@@ -613,7 +614,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
         firstHeading?.textContent ??
         activeTab()?.ref?.name ??
         'export';
-      return buildStandaloneHtml(renderer.previewHtml(), css, title);
+      return buildStandaloneHtml(renderer.previewHtml(), workspace.exportCss(), title);
     },
 
     print(): void {

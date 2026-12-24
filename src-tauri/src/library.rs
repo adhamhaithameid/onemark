@@ -338,31 +338,50 @@ pub fn library_write_image(
 #[derive(Deserialize)]
 pub struct ExportFile {
     name: String,
+    /// The content in base64: a book or a picture is not text.
     #[cfg_attr(mobile, allow(dead_code))]
-    text: String,
+    data: String,
 }
 
-/// Saves pages where the user says: one with the save dialog, more of them
+#[cfg(any(desktop, test))]
+impl ExportFile {
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD
+            .decode(&self.data)
+            .map_err(|_| "the exported file is damaged".to_string())
+    }
+
+    /// The name in two parts, without the dot.
+    fn parts(&self) -> (&str, &str) {
+        self.name.rsplit_once('.').unwrap_or((&self.name, ""))
+    }
+}
+
+/// The kinds of file that a note can become.
+const EXPORT_KINDS: [&str; 4] = ["html", "docx", "epub", "jpg"];
+
+/// Saves files where the user says: one with the save dialog, more of them
 /// into a folder. Returns the place, or `None` when the user cancels. The
 /// webview gives names only, so it cannot choose where a file goes.
 #[tauri::command(async)]
 pub fn library_export(app: AppHandle, files: Vec<ExportFile>) -> Result<Option<String>, String> {
-    if !files.iter().all(|file| is_page_name(&file.name)) {
-        return Err("this is not a name for an exported page".to_string());
+    if !files.iter().all(|file| is_export_name(&file.name)) {
+        return Err("this is not a name for an exported file".to_string());
     }
     #[cfg(desktop)]
     {
         use tauri_plugin_dialog::DialogExt;
-        let dialog = app.dialog().file().set_title("Export as HTML");
+        let dialog = app.dialog().file().set_title("Export");
         let place = if let [file] = files.as_slice() {
             let picked = dialog
                 .set_file_name(&file.name)
-                .add_filter("HTML", &["html"])
+                .add_filter(file.parts().1.to_uppercase(), &[file.parts().1])
                 .blocking_save_file();
             let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
                 return Ok(None);
             };
-            std::fs::write(&path, &file.text).map_err(|e| e.to_string())?;
+            std::fs::write(&path, file.bytes()?).map_err(|e| e.to_string())?;
             path
         } else {
             let picked = dialog.blocking_pick_folder();
@@ -382,21 +401,25 @@ pub fn library_export(app: AppHandle, files: Vec<ExportFile>) -> Result<Option<S
     }
 }
 
-/// A plain file name that ends in `.html`.
-fn is_page_name(name: &str) -> bool {
+/// A plain file name that ends in a kind that OneMark exports.
+fn is_export_name(name: &str) -> bool {
     let is_plain = !name.contains(['/', '\\', ':', '\0']) && !name.starts_with('.');
-    is_plain && name.len() > 5 && name.ends_with(".html")
+    is_plain
+        && name
+            .rsplit_once('.')
+            .is_some_and(|(stem, kind)| !stem.is_empty() && EXPORT_KINDS.contains(&kind))
 }
 
-/// Writes every page. A file that is there already stays: the new one gets a
+/// Writes every file. A file that is there already stays: the new one gets a
 /// number.
 #[cfg(any(desktop, test))]
 fn export_into(folder: &Path, files: &[ExportFile]) -> Result<(), String> {
     use std::io::Write;
     for file in files {
-        let stem = file.name.trim_end_matches(".html");
+        let (stem, kind) = file.parts();
+        let bytes = file.bytes()?;
         let mut names = std::iter::once(file.name.clone())
-            .chain((2..1000).map(|number| format!("{stem} {number}.html")));
+            .chain((2..1000).map(|number| format!("{stem} {number}.{kind}")));
         // `create_new` never opens a file that exists, or a link.
         let mut page = loop {
             let name = names.next().ok_or("too many files with this name")?;
@@ -405,8 +428,7 @@ fn export_into(folder: &Path, files: &[ExportFile]) -> Result<(), String> {
                 opened => break opened.map_err(|e| e.to_string())?,
             }
         };
-        page.write_all(file.text.as_bytes())
-            .map_err(|e| e.to_string())?;
+        page.write_all(&bytes).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -529,7 +551,7 @@ mod tests {
         std::fs::write(folder.join("a.html"), "mine").unwrap();
         let page = |name: &str, text: &str| super::ExportFile {
             name: name.into(),
-            text: text.into(),
+            data: base64::Engine::encode(&base64::engine::general_purpose::STANDARD, text),
         };
         let files = [
             page("a.html", "one"),
@@ -545,19 +567,21 @@ mod tests {
 
     #[test]
     fn exports_only_plain_page_names() {
-        for name in ["Note.html", "ملاحظة.html", "a.b.html"] {
-            assert!(super::is_page_name(name), "{name}");
+        for name in ["Note.html", "ملاحظة.docx", "a.b.epub", "a.jpg"] {
+            assert!(super::is_export_name(name), "{name}");
         }
         for name in [
             "",
             ".html",
             "a.sh",
+            "a.html.app",
+            "a.HTML/../b.html",
             "../a.html",
             "a\\b.html",
             "C:a.html",
             ".a.html",
         ] {
-            assert!(!super::is_page_name(name), "{name}");
+            assert!(!super::is_export_name(name), "{name}");
         }
     }
 

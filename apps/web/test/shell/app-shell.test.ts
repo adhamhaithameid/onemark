@@ -56,7 +56,7 @@ beforeEach(async () => {
     markers: new InMemoryLibraryStore(),
     image: async () => null,
     saveImage: async () => {},
-    exportPages: async () => null,
+    exportFiles: async () => null,
   };
 });
 
@@ -529,22 +529,24 @@ describe('managing files', () => {
 
   it('exports notes as pages that work alone, and says where they are', async () => {
     await tree.createFile('Pic.md', '# A picture\n\n![](x.png) [[Plan]]\n');
-    const exportPages = vi.fn(async (_pages: Array<{ name: string; text: string }>): Promise<string | null> => 'Desktop');
-    const app = await start({ exportPages, image: async () => 'data:image/png;base64,AA' });
+    const exportFiles = vi.fn(async (_files: Array<{ name: string; bytes: Uint8Array }>): Promise<string | null> => 'Desktop');
+    const app = await start({ exportFiles, image: async () => 'data:image/png;base64,AA' });
     const toast = (): string => document.querySelector('.om-toast')?.textContent ?? '';
     await app.openNote('Home.md');
     chosen('Pic.md'); // the open note is chosen with it
-    barButton('Export as HTML');
+    barButton('Export');
+    press('Web page (HTML)');
     await vi.waitFor(() => expect(toast()).toContain('Exported 2 notes to Desktop'));
-    const pages = exportPages.mock.calls[0]![0];
+    const pages = exportFiles.mock.calls[0]![0];
     expect(pages.map(({ name }) => name).sort()).toEqual(['Home.html', 'Pic.html']);
-    const page = pages.find(({ name }) => name === 'Pic.html')!.text;
+    const page = new TextDecoder().decode(pages.find(({ name }) => name === 'Pic.html')!.bytes);
     expect(page).toContain('<title>A picture</title>');
     expect(page).toContain('src="data:image/png;base64,AA"');
     expect(app.workspace.currentRef()?.path).toBe('Home.md'); // the open note stays
-    exportPages.mockRejectedValueOnce(new Error('disk full'));
+    exportFiles.mockRejectedValueOnce(new Error('disk full'));
     chosen('Pic.md');
-    barButton('Export as HTML');
+    barButton('Export');
+    press('Web page (HTML)');
     await vi.waitFor(() => expect(toast()).toContain('The export did not work'));
   });
 

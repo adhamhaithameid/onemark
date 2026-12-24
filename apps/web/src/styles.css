@@ -1698,6 +1698,11 @@
   color: color-mix(in srgb, var(--om-text) 82%, transparent) !important;
 }
 
+.om-choices {
+  display: grid;
+  gap: var(--om-space-2);
+}
+
 .om-settings {
   width: min(520px, calc(100vw - 32px));
 }

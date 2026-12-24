@@ -133,6 +133,27 @@ export async function confirmDialog(options: {
   return (await closed) === 'ok';
 }
 
+/** Asks for one of a few things. Null when cancelled. */
+export async function chooseDialog<T extends string>(options: {
+  title: string;
+  options: ReadonlyArray<{ value: T; label: string }>;
+}): Promise<T | null> {
+  const buttons = options.options.map(({ value, label }) => {
+    const button = el('button', 'om-button', label);
+    button.type = 'button';
+    button.addEventListener('click', () => dialog.close(value));
+    return button;
+  });
+  const cancel = el('button', 'om-button', 'Cancel');
+  cancel.type = 'submit';
+  const node = el('form', 'om-dialog-form', el('h2', '', options.title), el('div', 'om-choices', ...buttons), el('div', 'om-dialog-actions', cancel));
+  node.method = 'dialog';
+  const { dialog, closed } = showDialog(node);
+  buttons[0]?.focus();
+  const answer = await closed;
+  return options.options.find(({ value }) => value === answer)?.value ?? null;
+}
+
 /** Asks for one line of text. Null when cancelled or empty. */
 export async function promptDialog(options: {
   title: string;
