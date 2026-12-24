@@ -17,6 +17,8 @@ const CHOICES = {
   /** Size of the text in the note, in pixels. */
   textSize: ['13', '14', '15', '16', '17', '18', '20', '22', '26'],
   lineHeight: ['tight', 'normal', 'loose'],
+  /** Space between paragraphs. */
+  paragraphs: ['small', 'medium', 'large'],
   /** Width of the text column. */
   width: ['comfortable', 'wide'],
   /** The editor that Edit opens. */
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   font: 'system',
   textSize: '16',
   lineHeight: 'normal',
+  paragraphs: 'medium',
   width: 'comfortable',
   editor: 'live',
   liveStyle: 'element',

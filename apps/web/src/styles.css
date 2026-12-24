@@ -1129,6 +1129,25 @@
   --om-note-line: 1.8;
 }
 
+/* Medium is GitHub's own space. In Live the empty line is the space. */
+.om-app[data-paragraphs='small'] {
+  --om-note-gap: 0.5;
+}
+
+.om-app[data-paragraphs='large'] {
+  --om-note-gap: 1.75;
+}
+
+.om-app:is([data-paragraphs='small'], [data-paragraphs='large']) {
+  .onemark-preview-pane.markdown-body p {
+    margin-bottom: calc(1em * var(--om-note-gap));
+  }
+
+  .onemark-workspace[data-view='live'] .cm-line:has(> br:only-child) {
+    line-height: calc(var(--om-note-line, 1.5) * var(--om-note-gap));
+  }
+}
+
 .om-app .onemark-preview-pane.markdown-body,
 .om-app .om-drawn.markdown-body {
   font-size: var(--om-note-size, 16px);
