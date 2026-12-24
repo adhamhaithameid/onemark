@@ -10,6 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Trash inside the app, in the browser and on phones: a deleted note or folder waits there until you empty it, and goes back to its place. In the browser a delete was final after a few seconds. On a computer the trash of the system stays in use.
 - Find in a note in Read: Cmd+F or Ctrl+F, or pull the note down with a finger. It also finds text at the far end of a big note. Press the keys twice for the search of the browser.
 - Drag the corner of a picture in Live to change its width, or use the arrow keys on the corner. The note gets `<img width>`, which GitHub shows too; an Obsidian embed keeps its own form.
 - On a tablet, a swipe with one finger hides and shows the columns.
@@ -39,6 +40,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - In the browser, a second note goes to the archive, and a folder can be renamed, moved and duplicated. OneMark took a folder that was there for an error.
+- A folder opened in the browser no longer shows hidden folders, such as `.obsidian`.
 - A change of the columns or another setting no longer draws the open note again.
 - An exported page keeps the colours of its code.
 - The command palette, Quick Open and Settings open again right after they closed. A press in that moment was lost.

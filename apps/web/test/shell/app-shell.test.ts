@@ -661,6 +661,45 @@ describe('managing files', () => {
     expect(await read('docs/Plan.md')).toContain('#work/launch');
   });
 
+  it('keeps deleted notes in the trash: back to their place, or gone for good', async () => {
+    const app = await start();
+    const trashRow = (): HTMLElement | undefined => label('Trash') ?? undefined;
+    expect(trashRow()).toBeUndefined();
+    menuOf('docs/Plan.md', 'Delete');
+    await vi.waitFor(() => expect(trashRow()?.textContent).toBe('Trash1'));
+    expect(rows()).not.toContain('Plan');
+    trashRow()!.click();
+    const dialog = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLElement>('.om-trash');
+      expect(found?.textContent).toMatch(/Plan.*from docs/);
+      return found!;
+    });
+    press('Put back', dialog);
+    await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe('docs/Plan.md'));
+    await vi.waitFor(() => expect(trashRow()).toBeUndefined());
+
+    menuOf('docs/Plan.md', 'Delete');
+    await vi.waitFor(() => expect(trashRow()).toBeTruthy());
+    trashRow()!.click();
+    await vi.waitFor(() => expect(document.querySelector('.om-trash')).toBeTruthy());
+    press('Empty the trash…', document.querySelector<HTMLElement>('.om-trash')!);
+    [...document.querySelectorAll('dialog')].at(-1)!.close('ok');
+    await vi.waitFor(() => expect(document.querySelector('.om-trash')?.textContent).toContain('The trash is empty'));
+    expect(await tree.listTree('.trash')).toEqual([]);
+  });
+
+  it('deletes a folder with an Undo', async () => {
+    await start();
+    label('docs')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    press('Delete…');
+    await vi.waitFor(() => expect(document.querySelector('dialog')?.textContent).toContain('goes to the trash'));
+    document.querySelector('dialog')!.close('ok');
+    await vi.waitFor(() => expect(document.querySelector('.om-toast')?.textContent).toContain('Deleted docs'));
+    expect(await files()).not.toContain('docs/Plan.md');
+    press('Undo');
+    await vi.waitFor(async () => expect(await files()).toContain('docs/Plan.md'));
+  });
+
   it('deletes a note and brings it back with Undo', async () => {
     const app = await start();
     await app.openNote('docs/Plan.md');

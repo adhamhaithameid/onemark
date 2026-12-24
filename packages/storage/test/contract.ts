@@ -130,6 +130,20 @@ export function storageContract(name: string, makeStorage: () => Promise<Storage
  */
 export function treeContract(name: string, makeStorage: () => Promise<TreeStorageProvider>): void {
   describe(`tree contract: ${name}`, () => {
+    it('lists no hidden folder, and lists one folder with everything in it', async () => {
+      const storage = await makeStorage();
+      await storage.createFolder('.trash/1/docs');
+      await storage.createFile('.trash/1/docs/a.md', 'x');
+      await storage.createFolder('node_modules');
+      await storage.createFolder('docs/deep');
+      await storage.createFile('docs/deep/b.md', 'y');
+      const paths = async (folder?: string) => (await storage.listTree(folder)).map((e) => `${e.kind}:${e.path}`);
+      expect(await paths()).toEqual(['folder:docs', 'folder:docs/deep', 'file:docs/deep/b.md']);
+      expect(await paths('.trash')).toEqual(['folder:.trash/1', 'folder:.trash/1/docs', 'file:.trash/1/docs/a.md']);
+      expect(await paths('docs/deep')).toEqual(['file:docs/deep/b.md']);
+      await expect(storage.listTree('gone')).rejects.toThrow();
+    });
+
     it('lists an empty tree', async () => {
       const storage = await makeStorage();
       expect(await storage.listTree()).toEqual([]);

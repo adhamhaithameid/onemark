@@ -231,7 +231,7 @@ export async function shellHost(ask: Ask): Promise<Host> {
 
   async function open(root: string, singleFile?: string): Promise<Library> {
     adapter.useRoot(root);
-    const tree = new TauriFolderTree(adapter);
+    const tree = new TauriFolderTree(adapter, { systemTrash: launch.canPickFolder });
     const storage = new AtomicStorageProvider(
       tree,
       // A file window keeps its own journal: the journal of the library must

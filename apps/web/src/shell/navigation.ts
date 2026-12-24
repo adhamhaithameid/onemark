@@ -33,6 +33,7 @@ export interface NavigationHooks {
   onOpenCanvas(path: string): void;
   onCanvasMenu(path: string, x: number, y: number): void;
   onNewCanvas(): void;
+  onOpenTrash(): void;
   /** The right arrow on a row without anything to open. */
   onLeave(): void;
   /** A note was dropped on a folder; the empty path is the library itself. */
@@ -51,6 +52,8 @@ export interface NavigationState {
   pinnedTags: ReadonlySet<string>;
   /** The folder with the archive, when it has notes. */
   archive: string | undefined;
+  /** Items in the trash of the library. */
+  trashed: number;
   /** Only the notes with this tag show. */
   workspace: string | undefined;
 }
@@ -146,6 +149,13 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
     return el('div', 'om-nav-line', button);
   }
 
+  function trashRow(count: number): HTMLElement {
+    const button = el('button', 'om-nav-row', icon('trash'), el('span', 'om-nav-label', 'Trash'), el('span', 'om-nav-count', String(count)));
+    button.type = 'button';
+    button.addEventListener('click', () => hooks.onOpenTrash());
+    return button;
+  }
+
   /** The plus sign beside the name of a group. */
   function addButton(label: string, run: () => void): HTMLElement {
     const button = el('button', 'om-nav-add', icon('plus'));
@@ -188,6 +198,7 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
         ...(workspace === undefined ? [row({ kind: 'untagged' }, 'Untagged', 'untagged', overview.untagged)] : []),
         ...(state.archive !== undefined ? [row({ kind: 'folder', value: state.archive }, 'Archive', 'archive', undefined)] : []),
         ...(state.pinnedNotes > 0 ? [row({ kind: 'pinned' }, 'Pinned', 'pin', workspace === undefined ? state.pinnedNotes : undefined)] : []),
+        ...(state.trashed > 0 && workspace === undefined ? [trashRow(state.trashed)] : []),
       ),
       ...(workspace === undefined
         ? [group('folder', 'Folders', tree('folder', folders.map((value) => ({ value }))), addButton('New folder', () => hooks.onNewFolder()))]

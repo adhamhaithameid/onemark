@@ -71,6 +71,7 @@ export type { LibraryIdbOptions } from './library-idb.js';
 export { IdbLibraryStore, LIBRARY_DB_NAME, LIBRARY_SCHEMA_VERSION } from './library-idb.js';
 export {
   WatchCore,
+  isHiddenFolder,
   isIgnoredWatchEvent,
   DEBOUNCE_MS,
   MAX_WAIT_MS,

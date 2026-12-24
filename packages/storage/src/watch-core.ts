@@ -41,6 +41,9 @@ export const MAX_WAIT_MS = 1000;
 /** Segment names that are always ignored, whatever their kind. */
 const IGNORED_SEGMENTS = new Set(['.git', 'node_modules']);
 
+/** Folders that hold no notes of the user, or notes that are deleted. */
+export const isHiddenFolder = (name: string): boolean => name.startsWith('.') || IGNORED_SEGMENTS.has(name);
+
 /**
  * The ignore rules (onemark-g61.5): `.git`, `node_modules`, and every
  * dot-directory — at any depth, with their whole subtrees. A dot-FILE at the
