@@ -259,7 +259,9 @@ export interface Workspace {
    * Standalone HTML (onemark-76u.9): a sanitised body plus the theme CSS, in
    * one file. Without a page it is the current preview.
    */
-  exportHtml(page?: { body: string; title: string }): Promise<string>;
+  exportHtml(): Promise<string>;
+  /** The rules that a drawn note needs outside the app. */
+  exportCss(): string;
   /** Print the preview (PDF via the browser's print dialog, print CSS). */
   print(): void;
   destroy(): void;

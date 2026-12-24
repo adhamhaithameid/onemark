@@ -102,7 +102,7 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
     pinPicked,
     iconButton('folder', 'Move to folder', withPicked((paths) => hooks.onMove(paths))),
     iconButton('archive', 'Archive', withPicked((paths) => hooks.onArchive(paths))),
-    iconButton('export', 'Export as HTML', withPicked((paths) => hooks.onExport(paths))),
+    iconButton('export', 'Export', withPicked((paths) => hooks.onExport(paths))),
     iconButton('trash', 'Delete', withPicked((paths) => hooks.onDelete(paths))),
     iconButton('close', 'Stop selecting', () => setPicked([])),
   );

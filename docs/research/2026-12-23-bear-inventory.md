@@ -22,7 +22,7 @@
 | Return edits the selected note; ⌘⌫ deletes it | ✅ | |
 | ⌥⌘1 to ⌥⌘0 choose a sidebar entry | ✅ | All notes, Untagged, To do, Today, Pinned, Archive and four tags; in the editor 1 to 6 make a heading |
 | Quick Open | ✅ | ⌘P; Bear uses ⌘O |
-| Select several notes, then pin, delete, export, move | ✅ | export as HTML |
+| Select several notes, then pin, delete, export, move | ✅ | |
 | Pin a tag; a pin that counts only inside one tag; a Pinned entry | ✅ | |
 | Tag as workspace: the whole app shows one tag | ✅ | the graph still shows all notes |
 | Archive | ✅ | the notes are plain files in the folder `Archive` |
@@ -66,7 +66,7 @@
 | A note in its own window | ◐ | only for a file opened from the system |
 | Themes | ✅ | five sets of colours of our own, each light and dark |
 | Export Markdown, HTML, PDF | ✅ | |
-| Export DOCX, JPG, EPUB | ✗ | |
+| Export DOCX, JPG, EPUB | ✅ | not on phones yet; a formula in Word is its TeX text; one JPG holds about 16,000 pixels of height |
 | Lock a note with a password | — | left out by the author, 2026-12-24 (onemark-g7q.6) |
 | Sketch, OCR in photos, watch app, widgets, Siri | — | Apple-only services |
 

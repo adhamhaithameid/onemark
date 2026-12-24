@@ -18,6 +18,7 @@ import { tableTools } from '../table-tools.js';
 import { DAILY_FOLDER, DAILY_TEMPLATE, fillTemplate, isoDate, TEMPLATE_FOLDER } from '../templates.js';
 import { foldAll, unfoldAll, writingAids } from '../writing-aids.js';
 import { openLink } from '../link-policy.js';
+import { buildExport, EXPORT_FORMATS } from '../export/index.js';
 import { newPictures } from '../plugins/new-pictures.js';
 import { createPlugins, type PluginApp, type PluginHostOptions, type Plugins } from '../plugins/plugin-host.js';
 import { isNotePath, type NoteIndex, type NoteOverview, type NoteQuery, type NoteRow } from '../note-index.js';
@@ -30,7 +31,7 @@ import { icon } from './icons.js';
 import { createInfoPanel, type InfoPart } from './info-panel.js';
 import { byPin, createNavigation, sameScope, scopeTitle, type Scope } from './navigation.js';
 import { createNoteList } from './note-list.js';
-import { attempt, confirmDialog, openMenu, promptDialog, toast, type MenuItem } from './overlays.js';
+import { attempt, chooseDialog, confirmDialog, openMenu, promptDialog, toast, type MenuItem } from './overlays.js';
 import { noteEntry, openPalette, type PaletteEntry } from './palette.js';
 import { openPluginPage, openPluginsPanel } from './plugins-panel.js';
 import { openSettingsPanel } from './settings-panel.js';
@@ -42,9 +43,9 @@ import { wireSwipeDrawer, wireTrackpadSwipe, wireTwoFingerSwipe } from './touch.
 import { createVisits } from './visits.js';
 
 /** One open library and everything the platform knows about it. */
-export interface ExportedPage {
+export interface ExportedFile {
   name: string;
-  text: string;
+  bytes: Uint8Array;
 }
 
 export interface Library {
@@ -59,8 +60,8 @@ export interface Library {
   /** A URL for an image of the library. */
   image(path: string): Promise<string | null>;
   saveImage(path: string, bytes: Uint8Array): Promise<void>;
-  /** Gives pages to the user. The answer is their place, when there is one to name; null means cancelled. */
-  exportPages(files: ExportedPage[]): Promise<string | null>;
+  /** Gives files to the user. The answer is their place, when there is one to name; null means cancelled. */
+  exportFiles(files: ExportedFile[]): Promise<string | null>;
   /** Reports changes that other programs make. */
   watch?(onChange: () => void): Promise<() => void>;
   /** Tells other windows of the app that a file changed. */
@@ -1109,27 +1110,32 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
           ]),
       { label: 'Protect from changes', icon: 'lock', checked: readOnly.has(path), run: () => toggleReadOnly() },
       { label: 'Copy Markdown', icon: 'code', run: () => copy(workspace.editor().state.doc.toString(), 'Markdown copied') },
-      { label: 'Export as HTML', icon: 'note', run: () => void exportNotes([path]) },
+      { label: 'Export…', icon: 'export', run: () => void exportNotes([path]) },
       { label: 'Print or save as PDF', icon: 'note', run: () => printNote() },
       ...(single ? [] : (['-'] as const)),
       ...fileItems(path),
     ];
   }
 
-  /** One page per note. Images are inside it, so the page works alone. */
+  /** One file per note. Images are inside it, so the file works alone. */
   async function exportNotes(paths: string[]): Promise<void> {
+    const format = await chooseDialog({
+      title: paths.length === 1 ? 'Export this note' : `Export ${countNotes(paths.length)}`,
+      options: EXPORT_FORMATS,
+    });
+    if (format === null) return;
     await workspace.flushSaves();
-    const pages: ExportedPage[] = [];
+    const files: ExportedFile[] = [];
     await eachNote(paths, 'Not exported:', async (path) => {
       const block = await drawFrom(await tree.read(refOf(path)), path, [path]);
       const name = baseName(path).replace(/\.(md|markdown)$/i, '').replace(/[\\/:]/g, '-');
       const title = block.querySelector('h1')?.textContent?.trim() || name;
-      pages.push({ name: `${name}.html`, text: await workspace.exportHtml({ body: block.innerHTML, title }) });
+      files.push({ name: `${name}.${format}`, bytes: await buildExport(format, { block, title }, workspace.exportCss()) });
     });
-    if (pages.length === 0) return;
+    if (files.length === 0) return;
     await attempt('The export did not work.', async () => {
-      const place = await library.exportPages(pages);
-      if (place !== null) toast(`Exported ${pages.length === 1 ? pages[0]!.name : countNotes(pages.length)}${place && ` to ${place}`}`);
+      const place = await library.exportFiles(files);
+      if (place !== null) toast(`Exported ${files.length === 1 ? files[0]!.name : countNotes(files.length)}${place && ` to ${place}`}`);
     });
   }
   function printNote(): void {

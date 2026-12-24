@@ -47,9 +47,9 @@ describe('the Tauri host', () => {
   it('lets Rust ask where exported pages go, with and without a folder', async () => {
     for (const root of ['/notes', null]) {
       const calls = tauri({ library_launch: () => launch({ root }), library_export: () => 'Desktop' });
-      const files = [{ name: 'a.html', text: '<p>' }];
-      expect(await (await shellHost(ask)).library.exportPages(files)).toBe('Desktop');
-      expect(calls).toContainEqual(['library_export', { files }]);
+      const files = [{ name: 'a.html', bytes: new TextEncoder().encode('<p>') }];
+      expect(await (await shellHost(ask)).library.exportFiles(files)).toBe('Desktop');
+      expect(calls).toContainEqual(['library_export', { files: [{ name: 'a.html', data: 'PHA+' }] }]);
     }
   });
 

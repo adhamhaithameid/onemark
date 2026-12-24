@@ -112,8 +112,8 @@ function browserLibrary(
         return null;
       }
     },
-    async exportPages(files) {
-      for (const { name, text } of files) await downloadSaver().save(name, text);
+    async exportFiles(files) {
+      for (const { name, bytes } of files) await downloadSaver().save(name, bytes);
       return ''; // the browser says where
     },
     async saveImage(path, bytes) {
@@ -224,7 +224,10 @@ export async function shellHost(ask: Ask): Promise<Host> {
   const adapter = await adapters.createDesktopAdapter();
 
   // The web view of the desktop app starts no downloads.
-  const exportPages: Library['exportPages'] = (files) => invoke<string | null>('library_export', { files });
+  const exportFiles: Library['exportFiles'] = async (files) =>
+    invoke<string | null>('library_export', {
+      files: await Promise.all(files.map(async ({ name, bytes }) => ({ name, data: (await readAsUrl(new Blob([bytes as BlobPart]))).split(',')[1] ?? '' }))),
+    });
 
   async function open(root: string, singleFile?: string): Promise<Library> {
     adapter.useRoot(root);
@@ -251,7 +254,7 @@ export async function shellHost(ask: Ask): Promise<Host> {
       markers,
       image: (relPath) => invoke<string>('library_read_image', { root, relPath }).catch(() => null),
       saveImage: (relPath, bytes) => invoke('library_write_image', { root, relPath, bytes: [...bytes] }),
-      exportPages,
+      exportFiles,
       // Mobile systems do not report changes in an app's own folder.
       ...(mobile ? {} : { watch: (onChange: () => void) => adapter.watchFolder(onChange) }),
       ...(singleFile === undefined ? {} : { singleFile }),
@@ -261,7 +264,7 @@ export async function shellHost(ask: Ask): Promise<Host> {
   /** No folder yet: an empty library that asks for one. */
   function none(): Library {
     const library = browserLibrary('none', 'OneMark', new MemoryStorage(), undefined, new InMemoryLibraryStore(), ask);
-    library.exportPages = exportPages;
+    library.exportFiles = exportFiles;
     library.notice = 'Open a folder to keep your notes. Until then, notes are lost when you close OneMark.';
     return library;
   }

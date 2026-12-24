@@ -51,6 +51,7 @@ async function boot(): Promise<void> {
   // The rendered code carries only class names; this sheet colours them.
   void createSyntaxHighlighter().then((highlighter) => {
     const style = document.createElement('style');
+    style.id = 'code-colours'; // an exported page takes it along
     style.textContent = `${highlighter.css('light')}\n${highlighter.css('dark')}`;
     document.head.append(style);
   });
