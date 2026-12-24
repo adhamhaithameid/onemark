@@ -732,6 +732,20 @@ test('the palette opens again right after it closed', async ({ page }) => {
   }
 });
 
+test('shows the lock only on a protected note, and nothing else that is hidden', async ({ page }) => {
+  await open(page, 'Welcome');
+  const lock = page.getByRole('button', { name: 'This note is protected from changes' });
+  await expect(page.locator('.markdown-body h1')).toBeVisible();
+  await expect(lock).toBeHidden();
+  // A `display` in the sheet wins over the rule of the browser for `hidden`.
+  const shown = await page.evaluate(() => [...document.querySelectorAll('[hidden]')].filter((el) => getComputedStyle(el).display !== 'none').map((el) => el.outerHTML.slice(0, 120)));
+  expect(shown).toEqual([]);
+
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitemradio', { name: 'Protect from changes' }).click();
+  await expect(lock).toBeVisible();
+});
+
 test('a script in a note never runs', async ({ page }) => {
   await paste(page, '# X\n\n<img src=x onerror="window.hacked=1"><script>window.hacked=1</script>\n\n[[<img src=x onerror=window.hacked=1>]]\n');
   await expect(page.locator('.cm-content')).toBeVisible();
