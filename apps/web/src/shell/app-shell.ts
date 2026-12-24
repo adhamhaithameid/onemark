@@ -87,6 +87,9 @@ const SAVE_TEXT: Record<SaveState, string> = {
   failed: 'Not saved',
 };
 const isCanvas = (path: string): boolean => /\.canvas$/i.test(path);
+/** Notes here stay plain files, but no list and no search shows them. */
+const ARCHIVE = 'Archive';
+const isArchived = (path: string): boolean => path === ARCHIVE || path.startsWith(`${ARCHIVE}/`);
 const UNTITLED = /^Untitled( \d+)?\.md$/;
 const EMPTY_OVERVIEW: NoteOverview = { notes: 0, untagged: 0, openTasks: 0, tags: [] };
 
@@ -106,6 +109,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   let overview = EMPTY_OVERVIEW;
   let folders: string[] = [];
   let canvases: string[] = [];
+  let hasArchive = false;
   let pinned: ReadonlySet<string> = new Set();
   /** Goes up with each pin, so that an older answer cannot undo one. */
   let pinTurn = 0;
@@ -208,6 +212,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     onPin: (paths) => void togglePins(paths),
     onDelete: (paths) => void removeNotes(paths),
     onMove: (paths) => askMove(paths),
+    onArchive: (paths) => void archiveNotes(paths),
     onLeave: (to) => (to === 'note' ? focusNote() : focusLibrary()),
     onMenu: (note, x, y) => openMenu({ x, y }, listMenu(note)),
     onSearch: () => void renderList(),
@@ -442,12 +447,20 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     list.setCurrent(path);
   }
 
-  function queryOf(): NoteQuery {
+  /** What the workspace and the archive leave of the library. */
+  function limits(): { workspace?: string; hidden?: string } {
     const workspaceTag = tagMarks.workspace();
+    const isInArchive = scope.kind === 'folder' && isArchived(scope.value);
+    return {
+      ...(workspaceTag === undefined ? {} : { workspace: workspaceTag }),
+      ...(isInArchive ? {} : { hidden: ARCHIVE }),
+    };
+  }
+  function queryOf(): NoteQuery {
     const base: NoteQuery = {
       text: list.search(),
       byTitle: settings.sort === 'title',
-      ...(workspaceTag === undefined ? {} : { workspace: workspaceTag }),
+      ...limits(),
     };
     switch (scope.kind) {
       case 'today': return { ...base, since: new Date().setHours(0, 0, 0, 0) };
@@ -485,10 +498,12 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     libraryName.textContent = workspaceTag === undefined ? library.name : `#${workspaceTag}`;
     navigation.render({
       overview,
-      folders,
+      folders: folders.filter((folder) => !isArchived(folder)),
       canvases,
+      // The entry has its own place; the folder shows its folders only.
+      archive: hasArchive ? ARCHIVE : undefined,
       scope,
-      pinnedNotes: pinned.size,
+      pinnedNotes: [...pinned].filter((path) => !isArchived(path)).length,
       pinnedTags: tagMarks.pinned(),
       workspace: workspaceTag,
     });
@@ -522,18 +537,20 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     await index.refresh();
     const turn = pinTurn;
     const [nextOverview, entries, pins] = await Promise.all([
-      index.overview(tagMarks.workspace()),
+      index.overview({ ...limits(), hidden: ARCHIVE }),
       tree.listTree(),
       markers.listPinned(library.id).catch(() => []),
     ]);
     if (destroyed) return;
     overview = nextOverview;
     folders = entries.filter((e) => e.kind === 'folder' && !e.path.split('/').includes('assets')).map((e) => e.path);
+    hasArchive = entries.some((e) => e.kind === 'file' && isArchived(e.path) && isNotePath(e.path));
     canvases = entries.filter((e) => e.kind === 'file' && isCanvas(e.path)).map((e) => e.path);
     if (turn === pinTurn) pinned = new Set(pins.map((entry) => entry.path));
     // The scope can vanish: its last note lost the tag, or the folder moved.
     const gone =
       (scope.kind === 'folder' && !folders.includes(scope.value)) ||
+      (scope.kind === 'folder' && scope.value === ARCHIVE && !hasArchive) ||
       (scope.kind === 'tag' && !overview.tags.some((t) => 'value' in scope && t.tag === scope.value));
     if (gone) scope = { kind: 'all' };
     // The last note lost the tag: an empty app would look like lost notes.
@@ -804,6 +821,12 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     const moved = `${back.length === 1 ? 'Moved' : `Moved ${countNotes(back.length)}`} to ${target}`;
     toast(said && back.length === 1 ? `${moved}. ${said}` : moved, { label: 'Undo', run: () => void moveNotes(back) });
   }
+  async function archiveNotes(paths: string[]): Promise<void> {
+    await attempt('The archive was not created.', async () => {
+      await tree.createFolder(ARCHIVE);
+      await moveNotes(paths.map((path) => ({ path, folder: ARCHIVE })));
+    });
+  }
   function askMove(paths: string[]): void {
     openPalette('Move to folder', async (text) =>
       ['', ...folders]
@@ -963,6 +986,9 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     return [
       { label: 'Rename…', icon: 'compose', run: () => void askRename(path) },
       { label: 'Move to…', icon: 'folder', run: () => askMove([path]) },
+      isArchived(path)
+        ? { label: 'Take out of the archive', icon: 'archive', run: () => void moveNotes([{ path, folder: '' }]) }
+        : { label: 'Archive', icon: 'archive', run: () => void archiveNotes([path]) },
       {
         label: 'Duplicate',
         icon: 'note',
@@ -1040,7 +1066,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   // ── Commands ────────────────────────────────────────────────────────────
   const quickOpen = (): void =>
     openPalette('Open a note', async (text) =>
-      (await index.query({ text, limit: 40, ...(tagMarks.workspace() === undefined ? {} : { workspace: tagMarks.workspace() as string }) })).map((row) => noteEntry(row, (path) => void openNote(path))),
+      (await index.query({ text, limit: 40, ...limits() })).map((row) => noteEntry(row, (path) => void openNote(path))),
     );
   function commandEntries(): PaletteEntry[] {
     const commands = MENU_COMMANDS.filter(({ id }) => id !== 'commands' && (id !== 'open-folder' || canOpenFolder())).map(

@@ -428,6 +428,27 @@ describe('managing files', () => {
     await vi.waitFor(() => expect(app.workspace.editor().state.doc.toString()).toContain('About Home'));
   });
 
+  it('puts a note in the archive: no list or search shows it, its links work, and it comes back', async () => {
+    const app = await start();
+    menuOf('docs/Plan.md', 'Archive');
+    await vi.waitFor(async () => expect((await files()).sort()).toEqual(['Archive/Plan.md', 'Home.md']));
+    await vi.waitFor(() => expect(rows()).toEqual(['Home']));
+    expect(label('work')).toBeUndefined(); // its tag goes with it
+    app.run('quick-open');
+    await vi.waitFor(() => expect(document.querySelectorAll('.om-palette-row')).toHaveLength(1));
+    document.querySelector('dialog')!.close();
+    await app.openNote('Home.md');
+    const link = await vi.waitFor(() => pane().querySelector<HTMLElement>('a.om-wikilink:not(.om-wikilink--missing)')!);
+    link.click();
+    await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe('Archive/Plan.md'));
+    label('Archive')!.click();
+    await vi.waitFor(() => expect(rows()).toEqual(['Plan']));
+    menuOf('Archive/Plan.md', 'Take out of the archive');
+    await vi.waitFor(async () => expect((await files()).sort()).toEqual(['Home.md', 'Plan.md']));
+    await vi.waitFor(() => expect(rows()).toHaveLength(2)); // the empty archive closes
+    expect(label('Archive')).toBeUndefined();
+  });
+
   it('repairs the links of other notes after a rename', async () => {
     await tree.createFile('docs/Beta.md', '[p](Plan.md) and [[Home]]\n');
     await start();

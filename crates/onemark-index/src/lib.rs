@@ -66,6 +66,8 @@ pub struct Query {
     pub workspace: Option<String>,
     /// Notes in this folder or below it.
     pub folder: Option<String>,
+    /// Notes in this folder do not show: the archive.
+    pub hidden: Option<String>,
     /// Notes that have open tasks.
     pub open_tasks: bool,
     pub untagged: bool,
@@ -193,11 +195,13 @@ impl NoteIndex {
             .collect()
     }
 
-    /// The numbers of the library, or of the notes with the tag `workspace`.
-    pub fn overview(&self, workspace: Option<&str>) -> Overview {
+    /// The numbers of the notes with the tag `workspace` and outside `hidden`.
+    pub fn overview(&self, workspace: Option<&str>, hidden: Option<&str>) -> Overview {
         let notes: Vec<&Note> = self
             .notes
-            .values()
+            .iter()
+            .filter(|(path, _)| hidden.is_none_or(|folder| !is_nested(path, folder)))
+            .map(|(_, note)| note)
             .filter(|note| workspace.is_none_or(|tag| has_tag(note, tag)))
             .collect();
         let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
@@ -393,6 +397,10 @@ fn matches(query: &Query, path: &str, note: &Note) -> bool {
     let folder = query.folder.as_ref();
     wanted.into_iter().flatten().all(|tag| has_tag(note, tag))
         && folder.is_none_or(|folder| is_nested(path, folder))
+        && query
+            .hidden
+            .as_ref()
+            .is_none_or(|folder| !is_nested(path, folder))
         && (!query.open_tasks || has_open_tasks(note))
         && (!query.untagged || note.facts.tags.is_empty())
         && query.since.is_none_or(|time| note.modified_at >= time)
@@ -527,13 +535,33 @@ mod tests {
             ["docs/Plan.md", "docs/Beta.md", "both.md"]
         );
         assert_eq!(paths(&index, query(Some("home"))), ["both.md"]);
-        let overview = index.overview(Some("work"));
+        let overview = index.overview(Some("work"), None);
         let tags: Vec<_> = overview.tags.iter().map(|t| t.tag.as_str()).collect();
         assert_eq!(tags, ["home", "work", "work/launch"]);
         assert_eq!(
             (overview.notes, overview.untagged, overview.open_tasks),
             (3, 0, 1)
         );
+    }
+
+    #[test]
+    fn a_hidden_folder_does_not_show_or_count() {
+        let mut index = library();
+        index.upsert("Archive/old.md", "#gone plan\n- [ ] x\n", 90);
+        index.upsert("Archives.md", "plan\n", 80);
+        let hidden = Some("Archive".to_string());
+        let found = paths(
+            &index,
+            Query {
+                text: "plan".into(),
+                hidden,
+                ..Query::default()
+            },
+        );
+        assert_eq!(found, ["docs/Plan.md", "Archives.md", "Home.md"]);
+        let overview = index.overview(None, Some("Archive"));
+        assert_eq!((overview.notes, overview.open_tasks), (4, 1));
+        assert!(overview.tags.iter().all(|tag| tag.tag != "gone"));
     }
 
     #[test]
@@ -555,7 +583,7 @@ mod tests {
     fn counts_a_parent_tag_once_per_note() {
         let mut index = library();
         index.upsert("two.md", "#work/a #work/b\n", 1);
-        let overview = index.overview(None);
+        let overview = index.overview(None, None);
         let count = |tag: &str| overview.tags.iter().find(|t| t.tag == tag).map(|t| t.count);
         assert_eq!(count("work"), Some(3));
         assert_eq!(count("work/launch"), Some(1));
@@ -757,7 +785,7 @@ mod tests {
             ("new.md".to_string(), 1),
         ];
         assert_eq!(index.sync(&listing), ["docs/Plan.md", "new.md"]);
-        assert_eq!(index.overview(None).notes, 2, "Beta is gone");
+        assert_eq!(index.overview(None, None).notes, 2, "Beta is gone");
     }
 
     #[test]

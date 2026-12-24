@@ -321,6 +321,30 @@ test('several notes are chosen and deleted, and one tag fills the app', async ({
   await expect(page.locator('.om-row')).toHaveCount(4);
 });
 
+test('the archive hides a note until it is opened, and gives it back', async ({ page }) => {
+  await seed(page, { 'a.md': '# Alpha\n\n#gone', 'b.md': '# Beta\n\n[[a]]' });
+  const row = (path: string) => page.locator(`.om-row[data-path="${path}"]`);
+  const entry = page.locator('.om-nav-row', { hasText: 'Archive' });
+  await expect(entry).toHaveCount(0);
+  await row('a.md').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
+  await expect(row('a.md')).toHaveCount(0);
+  await expect.poll(() => stored(page, 'Archive/a.md')).toContain('# Alpha');
+  await expect(page.locator('.om-nav-row', { hasText: 'gone' })).toHaveCount(0);
+  await page.getByLabel('Search notes').fill('alpha');
+  await expect(page.locator('.om-row')).toHaveCount(0);
+  await page.reload();
+  await expect(row('b.md')).toBeVisible();
+  await expect(row('Archive/a.md')).toHaveCount(0);
+
+  await entry.click();
+  await row('Archive/a.md').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Take out of the archive' }).click();
+  await expect(row('a.md')).toBeVisible();
+  await expect(entry).toHaveCount(0);
+  await expect.poll(() => stored(page, 'a.md')).toContain('# Alpha');
+});
+
 test('text size and line height change Read and Live alike', async ({ page }) => {
   await open(page, 'Welcome');
   const size = (selector: string) =>
