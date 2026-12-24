@@ -99,3 +99,15 @@ level 3 have no shortcut; type `#### ` directly.
 
 - Commands and toolbar: `apps/web/src/formatting.ts`
 - Tests: `apps/web/test/formatting.test.ts`
+
+## Views and lists
+
+`^` is Control on macOS and `Alt` elsewhere.
+
+| Action | Shortcut |
+|---|---|
+| Note; list and note; all columns | `^1` / `^2` / `^3` |
+| Contents; links to this note; details | `^4` / `^5` / `^6`, and the same key again closes the panel |
+| All notes; Untagged; To do; Today | `Mod-Alt-1` to `Mod-Alt-4`, outside the editor |
+| Pinned; Archive | `Mod-Alt-5` / `Mod-Alt-6`, outside the editor |
+| The first four tags | `Mod-Alt-7` to `Mod-Alt-9`, then `Mod-Alt-0` |

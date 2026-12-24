@@ -381,6 +381,73 @@ describe('managing files', () => {
     expect(panel()).toContain('Changed');
   });
 
+  it('goes to one part of the panel, and the same key again closes it', async () => {
+    const app = await start();
+    await app.openNote('docs/Plan.md');
+    const part = (): string | undefined => document.activeElement?.closest<HTMLElement>('[data-part]')?.dataset['part'];
+    app.run('info-links');
+    await vi.waitFor(() => expect(part()).toBe('links'));
+    app.run('info-details');
+    await vi.waitFor(() => expect(part()).toBe('details'));
+    app.run('info-details');
+    await vi.waitFor(() => expect(root.dataset['info']).toBe('false'));
+  });
+
+  it('goes to pinned notes, the archive and the tags with a key', async () => {
+    const app = await start();
+    const current = (): string | undefined => root.querySelector('[aria-current="true"] .om-nav-label')?.textContent ?? undefined;
+    app.run('go-pinned');
+    expect(document.querySelector('.om-toast')?.textContent).toBe('No note is pinned');
+    app.run('go-archive');
+    expect(document.querySelector('.om-toast')?.textContent).toBe('The archive is empty');
+    app.run('go-tag-1');
+    await vi.waitFor(() => expect(current()).toBe('work'));
+    app.run('go-tag-4'); // there is none
+    expect(current()).toBe('work');
+  });
+
+  it('changes the colours and the font from the settings', async () => {
+    const app = await start();
+    app.run('settings');
+    const dialog = document.querySelector<HTMLDialogElement>('.om-settings')!;
+    const colours = dialog.querySelector('select')!;
+    colours.value = 'paper';
+    colours.dispatchEvent(new Event('change'));
+    expect(document.documentElement.dataset['palette']).toBe('paper');
+    const name = dialog.querySelector<HTMLInputElement>('input[type="text"]')!;
+    expect(name.closest('label')!.hidden).toBe(true);
+    press('Other', dialog);
+    expect(name.closest('label')!.hidden).toBe(false);
+    name.value = 'Georgia';
+    name.dispatchEvent(new Event('input'));
+    expect(root.dataset['font']).toBe('custom');
+    expect(root.style.getPropertyValue('--om-note-font')).toContain('"Georgia"');
+    colours.value = 'github';
+    colours.dispatchEvent(new Event('change'));
+    expect(document.documentElement.dataset).not.toHaveProperty('palette');
+  });
+
+  it('says when the device does not have the font', async () => {
+    const pen = { font: '', measureText: () => ({ width: pen.font.includes('Real') ? 9 : pen.font.includes('monospace') ? 5 : 4 }) };
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(pen as never);
+    try {
+      const app = await start();
+      app.run('settings');
+      const dialog = document.querySelector<HTMLDialogElement>('.om-settings')!;
+      const name = dialog.querySelector<HTMLInputElement>('input[type="text"]')!;
+      const typed = (font: string): string | null | undefined => {
+        name.value = font;
+        name.dispatchEvent(new Event('input'));
+        return dialog.querySelector('small')?.textContent;
+      };
+      expect(typed('Gone')).toContain('does not find this font');
+      expect(typed('Real')).toBe('');
+      expect(typed('')).toBe('');
+    } finally {
+      context.mockRestore();
+    }
+  });
+
   it('opens a canvas, saves a change, and follows a renamed note', async () => {
     const text = JSON.stringify({ nodes: [{ id: 'n', type: 'file', file: 'docs/Plan.md', x: 0, y: 0, width: 200, height: 200 }], edges: [], own: 1 });
     await tree.createFile('Board.canvas', text);

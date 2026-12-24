@@ -807,6 +807,72 @@
   font-family: var(--om-font-mono);
 }
 
+.om-app[data-font='custom'] :is(.onemark-preview-pane, .onemark-workspace[data-view='live'] .cm-scroller) {
+  font-family: var(--om-note-font);
+}
+
+/* ── Other colours than GitHub's, over its sheet ───────────────────────── */
+[data-palette] .markdown-body {
+  color: var(--om-text);
+  background-color: var(--om-bg);
+
+  a:not(.om-tag, .om-wikilink--missing) {
+    color: var(--om-primary);
+  }
+
+  :is(h1, h2) {
+    border-bottom-color: var(--om-border);
+  }
+
+  h6,
+  blockquote,
+  .footnotes {
+    color: var(--om-text-muted);
+  }
+
+  hr {
+    background-color: var(--om-border);
+  }
+
+  blockquote {
+    border-left-color: var(--om-border-strong);
+  }
+
+  table :is(th, td) {
+    border-color: var(--om-border);
+  }
+
+  table tr {
+    background-color: var(--om-bg);
+    border-top-color: var(--om-border);
+  }
+
+  table tr:nth-child(2n) {
+    background-color: var(--om-surface);
+  }
+
+  :is(.highlight pre, pre) {
+    color: var(--om-text);
+    background-color: var(--om-code);
+    box-shadow: inset 0 0 0 1px var(--om-border);
+  }
+
+  :not(pre) > code,
+  kbd {
+    background-color: color-mix(in srgb, var(--om-text) 9%, transparent);
+  }
+
+  kbd {
+    color: var(--om-text);
+    border-color: var(--om-border);
+    box-shadow: inset 0 -1px 0 var(--om-border);
+  }
+}
+
+[data-palette] .om-app .om-drawn.markdown-body {
+  background: none;
+}
+
 /* ── Drawn blocks of the Live editor ───────────────────────────────────── */
 .om-drawn {
   padding: var(--om-space-2) 0;
@@ -1642,6 +1708,10 @@
   justify-content: space-between;
   gap: var(--om-space-3);
   min-height: 36px;
+}
+
+.om-settings-row[hidden] {
+  display: none;
 }
 
 .om-settings-row input[type='checkbox'] {

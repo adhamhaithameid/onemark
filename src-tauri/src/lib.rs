@@ -36,6 +36,14 @@ const MENU: &[(&str, &str, &str, &str)] = &[
     ("View", "text-smaller", "Smaller Text", "CmdOrCtrl+-"),
     ("View", "text-normal", "Normal Text Size", "CmdOrCtrl+0"),
     ("View", "info", "Contents and Links", "CmdOrCtrl+Shift+A"),
+    ("View", "info-contents", "Go to Contents", "Ctrl+4"),
+    ("View", "info-links", "Go to Links to This Note", "Ctrl+5"),
+    (
+        "View",
+        "info-details",
+        "Go to Details of This Note",
+        "Ctrl+6",
+    ),
     (
         "File",
         "read-only",

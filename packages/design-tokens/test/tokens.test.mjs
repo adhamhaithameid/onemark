@@ -16,9 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const PKG_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
-beforeAll(() => {
-  execFileSync(process.execPath, [join(PKG_ROOT, 'src', 'build.mjs')], { stdio: 'pipe' });
-});
+beforeAll(() => import('../src/build.mjs'));
 
 const tokens = JSON.parse(readFileSync(join(PKG_ROOT, 'tokens.json'), 'utf8'));
 const cssPath = join(PKG_ROOT, 'css', 'tokens.css');
@@ -211,6 +209,35 @@ describe('tokens.json — WCAG 2.1 AA contrast', () => {
   });
 });
 
+describe('palettes', () => {
+  const sides = Object.entries(tokens.palette).flatMap(([name, themes]) =>
+    ['light', 'dark'].map((theme) => [name, theme, themes[theme]]),
+  );
+
+  it.each(sides)('%s, %s: has each role of the theme, and the colour below code', (_name, theme, roles) => {
+    expect(Object.keys(roles)).toEqual([...Object.keys(tokens.theme[theme]), 'code']);
+  });
+
+  it.each(sides)('%s, %s: every text is at least 4.5:1, and 7:1 in high contrast', (name, theme, roles) => {
+    const least = name === 'contrast' ? 7 : 4.5;
+    for (const text of ['text', 'text-muted', 'text-subtle', 'primary']) {
+      for (const below of ['background', 'surface', 'surface-raised', 'code']) {
+        expect(contrastRatio(roles[text], roles[below]), `${text} on ${below}`).toBeGreaterThanOrEqual(least);
+      }
+    }
+    for (const below of ['primary', 'primary-hover', 'primary-active']) {
+      expect(contrastRatio(roles['on-primary'], roles[below]), `on-primary on ${below}`).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrastRatio(roles['on-primary'], tokens.semantic.danger[theme].text)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(sides)('%s, %s: comments in code read as well as on GitHub', (_name, theme, roles) => {
+    const comment = '#6a737d'; // both GitHub themes of Shiki
+    const onGitHub = contrastRatio(comment, theme === 'light' ? '#f6f8fa' : '#151b23');
+    expect(contrastRatio(comment, roles.code)).toBeGreaterThanOrEqual(onGitHub);
+  });
+});
+
 describe('generated css/tokens.css', () => {
   it('exists with content after the beforeAll build (build exits 0)', () => {
     // The build is deterministic, so regeneration is byte-identical by design
@@ -246,6 +273,13 @@ describe('generated css/tokens.css', () => {
 });
 
 describe('generated src/tokens.ts', () => {
+  it('holds the values of tokens.json', async () => {
+    const built = await import('../src/tokens.ts');
+    const { meta: _meta, ...values } = tokens;
+    expect(built.tokens).toEqual(values);
+    expect(built.palette).toEqual(tokens.palette);
+  });
+
   it('exports typed token constants', () => {
     const ts = readFileSync(join(PKG_ROOT, 'src', 'tokens.ts'), 'utf8');
     for (const name of ['color', 'semantic', 'theme', 'space', 'typography', 'zIndex', 'tokens']) {

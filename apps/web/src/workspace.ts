@@ -551,11 +551,11 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       return tabAutosave ? tabAutosave.flushAll() : Promise.resolve(true);
     },
 
-    setTheme(choice: ThemeChoice): void {
+    setTheme(choice: ThemeChoice, palette): void {
       // The system is asked each time: it can change while the app runs.
       const prefersDark =
         options.prefersDark ?? (typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches);
-      applyTheme(document, choice, prefersDark);
+      applyTheme(document, choice, prefersDark, palette);
       // Token colours are rendered into the spans at render time, so the
       // preview must re-render for existing code blocks to switch themes.
       if (activeDoc().length > 0) void scheduleRendered(activeDoc());

@@ -584,6 +584,24 @@ test('a phone shows one column at a time and never scrolls sideways', async ({ p
   await expect(page.locator('.om-nav')).toBeInViewport();
 });
 
+test('the palette opens again right after it closed', async ({ page }) => {
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press(`${mod}+Shift+P`);
+    await expect(page.getByRole('combobox')).toBeVisible();
+    await page.waitForTimeout(150); // the same command twice in 100 ms counts once
+    const open = await page.evaluate(async () => {
+      const mac = /Mac/.test(navigator.platform);
+      document.querySelector<HTMLDialogElement>('.om-palette')!.close();
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', code: 'KeyP', shiftKey: true, metaKey: mac, ctrlKey: !mac, bubbles: true }));
+      await new Promise((r) => setTimeout(r, 200));
+      return document.querySelectorAll('.om-palette[open]').length;
+    });
+    expect(open).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('combobox')).toHaveCount(0);
+  }
+});
+
 test('a script in a note never runs', async ({ page }) => {
   await paste(page, '# X\n\n<img src=x onerror="window.hacked=1"><script>window.hacked=1</script>\n\n[[<img src=x onerror=window.hacked=1>]]\n');
   await expect(page.locator('.cm-content')).toBeVisible();

@@ -93,6 +93,16 @@ function sharedLines() {
 const rootLines = sharedLines().concat(themeScopedLines('light'));
 const darkLines = themeScopedLines('dark');
 
+/** One more set of colours, for both themes. `[data-palette]` is on <html>. */
+const paletteBlocks = Object.entries(tokens.palette)
+  .flatMap(([name, themes]) =>
+    Object.entries(themes).map(([theme, roles]) => {
+      const lines = Object.entries(roles).map(([role, value]) => `  ${role === 'code' ? '--om-code' : ROLE_VAR[role]}: ${value};`);
+      return `[data-theme="${theme}"][data-palette="${name}"] {\n${lines.join('\n')}\n}\n`;
+    }),
+  )
+  .join('\n');
+
 const css = `/*
  * ${GENERATED}
  *
@@ -113,7 +123,8 @@ ${rootLines.join('\n')}
 
 ${darkLines.join('\n')}
 }
-`;
+
+${paletteBlocks}`;
 
 /* ------------------------------------------------------------------ */
 /* TypeScript                                                          */
@@ -123,6 +134,7 @@ const SECTION_NAMES = [
   'color',
   'semantic',
   'theme',
+  'palette',
   'shadow',
   'backdrop',
   'colorScheme',

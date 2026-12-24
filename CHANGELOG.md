@@ -10,6 +10,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Colours: GitHub, Paper, Forest, Ink and High contrast, each with a light and a dark side. The text of a note can use any font of the device, by its name.
+- Keys for each part of the panel (contents, links, details), and for Pinned, Archive and the first four tags.
 - Plugins that were made for Obsidian, in a closed box: no network, and only the notes that you allow. Commands, the editor, notes, settings, lists, menus and windows with fields work. Views of their own do not. See Settings, then Plugins.
 - A rename or a move of a note or folder repairs the links to it and from it, in `[[wiki]]` and `[text](url)` form.
 - Tags can be renamed or removed in every note: right-click a tag, or press it long on a phone.
@@ -32,6 +34,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `<picture>` with a light and a dark version. The app never changes the pixels of an image.
 
 ### Fixed
+- The command palette, Quick Open and Settings open again right after they closed. A press in that moment was lost.
 - Android: a quick tap on Pin or Delete after a swipe works. The browser took the swipe for a scroll and ignored the tap.
 - A new table after text gets the empty line that it needs. Without it, it was part of the paragraph.
 - Diagrams are readable in the dark theme: their text was light on light boxes.

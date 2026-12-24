@@ -214,7 +214,7 @@ describe('the keys', () => {
       return isTaken;
     }).map(({ id }) => id);
     editor('');
-    const headings = ['go-all', 'go-untagged', 'go-tasks', 'go-today'];
+    const headings = ['go-all', 'go-untagged', 'go-tasks', 'go-today', 'go-pinned', 'go-archive'];
     const sameCommand = ['bold', 'italic', 'code'];
     expect(taken).toEqual([...headings, ...sameCommand]);
   });

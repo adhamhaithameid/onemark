@@ -11,8 +11,13 @@ export interface InfoPanelHooks {
   onOpen(path: string): void;
 }
 
+export type InfoPart = 'contents' | 'links' | 'details';
+
 export interface InfoPanel {
   el: HTMLElement;
+  /** True when the focus is in this part. */
+  isAt(part: InfoPart): boolean;
+  show(part: InfoPart): void;
   render(text: string, about: { backlinks: NoteRow[]; mentions: NoteRow[]; modifiedAt: number | undefined }): Promise<void>;
 }
 
@@ -29,8 +34,17 @@ export function createInfoPanel(hooks: InfoPanelHooks): InfoPanel {
   root.setAttribute('aria-label', 'About this note');
   let turn = 0;
 
-  const section = (title: string, rows: HTMLElement[], empty: string): HTMLElement =>
-    el('section', '', el('h2', '', title), ...(rows.length > 0 ? rows : [el('p', 'om-info-empty', empty)]));
+  function section(title: string, rows: HTMLElement[], empty: string, part?: InfoPart): HTMLElement {
+    const node = el('section', '', el('h2', '', title), ...(rows.length > 0 ? rows : [el('p', 'om-info-empty', empty)]));
+    if (part) {
+      node.dataset['part'] = part;
+      node.tabIndex = -1;
+      node.setAttribute('aria-label', title);
+    }
+    return node;
+  }
+
+  const partNode = (part: InfoPart): HTMLElement | null => root.querySelector(`[data-part="${part}"]`);
 
   function link(label: string, onClick: () => void, level = 1): HTMLButtonElement {
     const button = el('button', 'om-info-row', label || 'Untitled');
@@ -43,6 +57,12 @@ export function createInfoPanel(hooks: InfoPanelHooks): InfoPanel {
 
   return {
     el: root,
+    isAt: (part) => partNode(part)?.contains(document.activeElement) === true,
+    show(part) {
+      const node = partNode(part);
+      node?.scrollIntoView?.({ block: 'start' });
+      (node?.querySelector<HTMLElement>('button') ?? node)?.focus({ preventScroll: true });
+    },
     async render(text, { backlinks, mentions, modifiedAt }) {
       const current = ++turn;
       const headings: Array<{ level: number; text: string; line: number }> = [];
@@ -70,11 +90,13 @@ export function createInfoPanel(hooks: InfoPanelHooks): InfoPanel {
           'Contents',
           headings.map((h, i) => link(h.text, () => hooks.onHeading(i, h.line), h.level - top + 1)),
           'Headings show here.',
+          'contents',
         ),
         section(
           'Linked from',
           backlinks.map((note) => link(note.title, () => hooks.onOpen(note.path))),
           'No other note links here.',
+          'links',
         ),
         // Nothing to say is nothing to show: most notes have none.
         ...(mentions.length > 0
@@ -90,6 +112,7 @@ export function createInfoPanel(hooks: InfoPanelHooks): InfoPanel {
             ...(modifiedAt ? [fact('Changed', noteDate(modifiedAt))] : []),
           ],
           '',
+          'details',
         ),
       );
     },
