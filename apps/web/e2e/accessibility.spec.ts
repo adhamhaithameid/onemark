@@ -14,12 +14,18 @@ async function check(page: Page): Promise<void> {
 }
 
 for (const colorScheme of ['light', 'dark'] as const) {
-  test(`every screen passes WCAG 2.2 AA (${colorScheme})`, async ({ page }) => {
+  test(`every screen passes WCAG 2.2 AA (${colorScheme})`, async ({ page, isMobile }) => {
     await page.emulateMedia({ colorScheme });
     await start(page);
     await check(page);
     await open(page, 'Welcome');
     await check(page);
+    if (!isMobile) {
+      await page.keyboard.press(`${mod}+f`);
+      await page.getByRole('searchbox', { name: 'Find in this note' }).fill('note');
+      await check(page);
+      await page.keyboard.press('Escape');
+    }
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(page.locator('.ol-h1')).toBeVisible();
     await check(page);

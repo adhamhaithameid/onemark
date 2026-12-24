@@ -572,6 +572,7 @@
 }
 
 .om-surface {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -666,6 +667,74 @@
   flex: none;
   border-radius: var(--om-radius-sm);
   color: var(--om-text-muted);
+}
+
+/* ── Find in the note ──────────────────────────────────────────────────── */
+.om-find {
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-1);
+  flex: none;
+  padding: var(--om-space-2) var(--om-space-4);
+  border-bottom: 1px solid var(--om-border);
+}
+
+.om-find[hidden],
+.om-app:not([data-view='read']) .om-find,
+.om-app[data-empty='true'] .om-find {
+  display: none;
+}
+
+.om-find .om-input {
+  flex: 1;
+  min-width: 0;
+  max-width: 360px;
+}
+
+.om-find-state {
+  min-width: 72px;
+  margin-right: auto;
+  padding: 0 var(--om-space-2);
+  color: var(--om-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fixed colours: they must read on every page, also over coloured code. */
+::highlight(om-find) {
+  background-color: #ffe58f;
+  color: #1f2328;
+}
+
+::highlight(om-find-now) {
+  background-color: #ff9d47;
+  color: #1f2328;
+}
+
+/* A finger that pulls the note down sees what it will get. */
+.om-pull {
+  position: absolute;
+  z-index: var(--om-z-raised);
+  top: 0;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: var(--om-space-2);
+  padding: var(--om-space-2) var(--om-space-4);
+  border-radius: var(--om-radius-full);
+  background: var(--om-surface-raised);
+  box-shadow: var(--om-shadow-md);
+  color: var(--om-text-muted);
+  opacity: var(--pull, 0);
+  pointer-events: none;
+  transform: translate(-50%, calc(var(--pull, 0) * 64px - 48px));
+}
+
+.om-pull[hidden] {
+  display: none;
+}
+
+.om-pull[data-ready='true'] {
+  color: var(--om-primary);
 }
 
 /* ── Reading and editing ───────────────────────────────────────────────── */

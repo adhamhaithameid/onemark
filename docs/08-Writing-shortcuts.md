@@ -111,3 +111,4 @@ level 3 have no shortcut; type `#### ` directly.
 | All notes; Untagged; To do; Today | `Mod-Alt-1` to `Mod-Alt-4`, outside the editor |
 | Pinned; Archive | `Mod-Alt-5` / `Mod-Alt-6`, outside the editor |
 | The first four tags | `Mod-Alt-7` to `Mod-Alt-9`, then `Mod-Alt-0` |
+| Find in the note; next; previous | `Mod-F` / `Enter` / `Shift-Enter` |

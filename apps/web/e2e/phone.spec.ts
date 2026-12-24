@@ -116,3 +116,17 @@ test('fingers: a swipe on a row, and two fingers go back', async ({ page, browse
   await drag([[width - 5, 400]], -150, 0);
   await expect(page.getByRole('complementary', { name: 'About this note' })).toBeVisible();
 });
+
+test('a finger pulls the note down and gets the search', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium can send real touches from a test');
+  await start(page);
+  await seed(page, { 'a.md': '# Alpha\n\ntext' });
+  await page.locator('.om-row[data-path="a.md"]').tap();
+  await expect(page.locator('.markdown-body h1')).toHaveText('Alpha');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 300 }] });
+  for (let y = 320; y <= 440; y += 20) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.getByRole('searchbox', { name: 'Find in this note' }).fill('alpha');
+  await expect(page.locator('.om-find-state')).toHaveText('1 of 1');
+});

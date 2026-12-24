@@ -17,7 +17,7 @@
 | Three layouts: editor; list and editor; all (^1 ^2 ^3) | ✅ | Alt+1 to Alt+3 outside macOS |
 | Trackpad swipe hides and shows the columns; swipe left on iPad | ✅ | not from the edges, which have their own gestures |
 | Drag left on a phone or tablet opens the info panel | ✅ | from the right edge |
-| Pull down on the note opens the search in it | ✗ | search page |
+| Pull down on the note opens the search in it | ✅ | |
 | Arrow keys move in and between sidebar, list and editor | ✅ | not from the editor back |
 | Return edits the selected note; ⌘⌫ deletes it | ✅ | |
 | ⌥⌘1 to ⌥⌘0 choose a sidebar entry | ✅ | All notes, Untagged, To do, Today, Pinned, Archive and four tags; in the editor 1 to 6 make a heading |
@@ -46,7 +46,7 @@
 | Tables drawn while editing; add and delete rows and columns; copy as CSV or HTML | ✅ | |
 | Images drawn while editing, with sizes | ✅ | drawn when the paragraph holds only images; the corner of a single one changes its width |
 | Diagrams and formulas drawn while editing | ✅ | Pele, with Mermaid for what it cannot draw; a formula inside a sentence stays text |
-| Find in note, next and previous, replace | ✅ | |
+| Find in note, next and previous, replace | ✅ | Replace in the editor only |
 | Tag and note completion | ✅ | |
 | Emoji completion | ✅ | |
 | Callouts, footnotes, formulas, Mermaid | ✅ | in Read |

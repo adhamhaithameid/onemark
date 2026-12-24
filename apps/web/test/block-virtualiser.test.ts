@@ -37,6 +37,20 @@ const units = Array.from({ length: 100 }, (_, i) => `<p>${String(i).padStart(93,
 const slots = (): HTMLElement[] => [...pane.children] as HTMLElement[];
 
 describe('mountVirtualisedBlocks', () => {
+  it('gives a search the text of what is not on the page, and mounts it on demand', () => {
+    const render = vi.fn((blocks: readonly string[]) => blocks.join(''));
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    const parts = mountVirtualisedBlocks(pane, units, { render }).parts();
+    expect(parts[0]!.element()).toBe(slots()[0]);
+    expect(parts[5]!.element()).toBeUndefined();
+    expect(parts[5]!.inert().textContent).toMatch(/0015\s+0+16\s+0+17$/);
+    expect(parts[5]!.inert()).toBe(parts[5]!.inert());
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(parts[5]!.reveal()).toBe(slots()[5]);
+    expect(parts[5]!.element()!.textContent).toContain('0016');
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
   it('renders the first chunk only, and gives the others a height from it', () => {
     const render = vi.fn((blocks: readonly string[]) => blocks.join(''));
     mountVirtualisedBlocks(pane, units, { render });

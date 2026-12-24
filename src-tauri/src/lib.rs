@@ -26,6 +26,7 @@ const MENU: &[(&str, &str, &str, &str)] = &[
     ("File", "open-folder", "Open Folder…", "CmdOrCtrl+O"),
     ("File", "quick-open", "Quick Open…", "CmdOrCtrl+P"),
     ("File", "save", "Save", "CmdOrCtrl+S"),
+    ("View", "find", "Find in Note", "CmdOrCtrl+F"),
     (
         "View",
         "toggle-edit",

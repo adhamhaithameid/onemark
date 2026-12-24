@@ -27,6 +27,7 @@ import { toFile } from './workspace/file-format.js';
 import { createTabAutosave } from './workspace/autosave.js';
 import { applyView as applyViewToPanes, type ScrollBox } from './workspace/views.js';
 import { createLiveWiring } from './workspace/live.js';
+import { openFind } from './editing.js';
 import { createPreviewRenderer, type PreviewRenderer } from './workspace/preview.js';
 import {
   createFrontmatterController,
@@ -573,6 +574,14 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
 
     previewHtml(): string {
       return renderer.previewHtml();
+    },
+
+    findParts: () => renderer.findParts(),
+
+    openFind(): void {
+      const tab = activeTab();
+      tab?.view.focus();
+      tab?.view.dispatch({ effects: openFind.of(null) });
     },
 
     drawBlock: (markdown, mounted) => renderer.drawBlock(markdown, mounted),

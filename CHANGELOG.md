@@ -10,6 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Find in a note in Read: Cmd+F or Ctrl+F, or pull the note down with a finger. It also finds text at the far end of a big note. Press the keys twice for the search of the browser.
 - Drag the corner of a picture in Live to change its width, or use the arrow keys on the corner. The note gets `<img width>`, which GitHub shows too; an Obsidian embed keeps its own form.
 - On a tablet, a swipe with one finger hides and shows the columns.
 - Export as Word (DOCX), book (EPUB) and picture (JPG), for one note or several: More actions, then Export. Pictures and diagrams are inside the file. A picture from the web becomes a link.

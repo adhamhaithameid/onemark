@@ -28,6 +28,7 @@ import { createWorkspace, type DocumentView, type SaveState, type SessionTab, ty
 import { el, iconButton, segmented, setLabel } from './dom.js';
 import { openGraph } from './graph-view.js';
 import { icon } from './icons.js';
+import { createFindBar } from './find-bar.js';
 import { createInfoPanel, type InfoPart } from './info-panel.js';
 import { byPin, createNavigation, sameScope, scopeTitle, type Scope } from './navigation.js';
 import { createNoteList } from './note-list.js';
@@ -39,7 +40,7 @@ import { createReadOnlyNotes } from './read-only.js';
 import { fontFamily, loadSettings, nextTextSize, saveSettings, type KV, type Settings } from './settings.js';
 import { MENU_COMMANDS, acceleratorFor, detectPlatform } from './shortcuts.js';
 import { createTagMarks } from './tag-marks.js';
-import { wireColumnSwipe, wireSwipeDrawer, wireTrackpadSwipe, wireTwoFingerSwipe } from './touch.js';
+import { wireColumnSwipe, wirePullDown, wireSwipeDrawer, wireTrackpadSwipe, wireTwoFingerSwipe } from './touch.js';
 import { createVisits } from './visits.js';
 
 /** One open library and everything the platform knows about it. */
@@ -334,6 +335,22 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       if (text !== null) workspace.setDocumentText(text);
     });
   });
+
+  const findBar = createFindBar({
+    pane,
+    parts: () => workspace.findParts(),
+    onClose: () => pane.focus({ preventScroll: true }),
+  });
+  surface.prepend(findBar.el);
+  /** False when the key belongs to the browser. */
+  function find(): boolean {
+    if (currentPath() === undefined) return false;
+    if (workspace.view() !== 'read') workspace.openFind();
+    // The same key again gives the search of the browser.
+    else if (findBar.hasFocus()) return false;
+    else findBar.open();
+    return true;
+  }
 
   // The keyboard can scroll it, and the arrow keys can reach it.
   pane.tabIndex = 0;
@@ -1174,6 +1191,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       case 'info-contents': case 'info-links': case 'info-details':
         void showInfo(command.slice(5) as InfoPart);
         return true;
+      case 'find': return find();
       case 'read-only': toggleReadOnly(); return true;
       case 'back': void revisit(-1); return true;
       case 'forward': void revisit(1); return true;
@@ -1501,6 +1519,17 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     else scrollNote(swipe === 'down' ? 'top' : 'bottom');
   });
   const stopTrackpad = single ? () => {} : wireTrackpadSwipe(root, (swipe) => stepColumns(swipe === 'right' ? 1 : -1));
+  const pull = el('div', 'om-pull', icon('search'), 'Find in this note');
+  pull.setAttribute('aria-hidden', 'true');
+  pull.hidden = true;
+  surface.append(pull);
+  const isAtTop = (): boolean =>
+    currentPath() !== undefined && (workspace.view() === 'read' ? pane : workspace.editor().scrollDOM).scrollTop <= 0;
+  const stopPull = wirePullDown(surface, isAtTop, (part) => {
+    pull.hidden = part === 0;
+    pull.style.setProperty('--pull', String(part));
+    pull.dataset['ready'] = String(part === 1);
+  }, () => void find());
   const hasColumns = (): boolean => typeof matchMedia === 'function' && matchMedia('(min-width: 720px)').matches;
   const stopColumnSwipe = single ? () => {} : wireColumnSwipe(root, hasColumns, (swipe) => stepColumns(swipe === 'right' ? 1 : -1));
   const onEscape = (e: KeyboardEvent): void => {
@@ -1548,6 +1577,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       stopFingers();
       stopTrackpad();
       stopColumnSwipe();
+      stopPull();
+      findBar.close();
       clearTimeout(infoTimer);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);

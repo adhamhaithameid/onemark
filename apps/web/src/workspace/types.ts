@@ -11,6 +11,7 @@ import type { DocumentRef, StorageProvider } from '@onemark/storage';
 import type { SyntaxHighlighter } from '@onemark/renderer';
 
 import type { AssetSink } from '../assets.js';
+import type { FindPart } from '../find-text.js';
 import type { RevealScope } from '../live-view/liveView.js';
 import type { ThemeChoice } from '../theme.js';
 import type { FileFormat } from './file-format.js';
@@ -237,6 +238,10 @@ export interface Workspace {
   currentRef(): DocumentRef | undefined;
   isDirty(): boolean;
   previewHtml(): string;
+  /** The note in Read in parts, for a search. */
+  findParts(): FindPart[];
+  /** Opens the search panel of the editor. */
+  openFind(): void;
   /** Draws Markdown as Read does, for a place outside the note. `mounted` replaces `onRendered`. */
   drawBlock(markdown: string, mounted?: (root: HTMLElement) => void | Promise<void>): Promise<HTMLElement>;
   /** The active view of the document. */
