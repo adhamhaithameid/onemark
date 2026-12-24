@@ -407,6 +407,19 @@ test('a list item moves with the mouse, its sub-items go with it, and its box do
   await expect.poll(text).toMatch(/first[\s\S]*second/);
 });
 
+test('a note downloads as a page', async ({ page }) => {
+  await seed(page, { 'a.md': '# Alpha\n\n**bold**' });
+  await page.locator('.om-row[data-path="a.md"]').click({ modifiers: [mod] });
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('toolbar', { name: 'Selected notes' }).getByRole('button', { name: 'Export as HTML' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('a.html');
+  const chunks: Buffer[] = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk as Buffer);
+  expect(Buffer.concat(chunks).toString()).toMatch(/<!doctype html>[\s\S]*<strong>bold<\/strong>/i);
+});
+
 test('text size and line height change Read and Live alike', async ({ page }) => {
   await open(page, 'Welcome');
   const size = (selector: string) =>

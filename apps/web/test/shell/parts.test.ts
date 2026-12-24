@@ -87,7 +87,7 @@ describe('the note list', () => {
     path: `n${n}.md`, title: `Note ${n}`, snippet: '', tags: [], modifiedAt: n, tasksDone: 0, tasksTotal: 0, words: 0,
   });
   const make = (count: number) => {
-    const hooks = { onOpen: vi.fn(), onEdit: vi.fn(), onPin: vi.fn(), onDelete: vi.fn(), onMove: vi.fn(), onArchive: vi.fn(), onLeave: vi.fn(), onMenu: vi.fn(), onSearch: vi.fn(), onNew: vi.fn(), onSort: vi.fn(), onShowNavigation: vi.fn() };
+    const hooks = { onOpen: vi.fn(), onEdit: vi.fn(), onPin: vi.fn(), onDelete: vi.fn(), onMove: vi.fn(), onArchive: vi.fn(), onExport: vi.fn(), onLeave: vi.fn(), onMenu: vi.fn(), onSearch: vi.fn(), onNew: vi.fn(), onSort: vi.fn(), onShowNavigation: vi.fn() };
     const list = createNoteList(hooks);
     document.body.append(list.el);
     list.render({ title: 'All', rows: Array.from({ length: count }, (_, i) => row(i)), pinned: new Set(['n0.md']), current: 'n1.md', empty: 'None' });

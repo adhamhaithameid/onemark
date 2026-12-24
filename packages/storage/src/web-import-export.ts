@@ -80,7 +80,7 @@ export function downloadSaver(
 ): FileSaver {
   return {
     async save(name: string, content: string): Promise<void> {
-      const objectUrl = url.createObjectURL(new Blob([content], { type: 'text/markdown' }));
+      const objectUrl = url.createObjectURL(new Blob([content], { type: name.endsWith('.html') ? 'text/html' : 'text/markdown' }));
       const anchor = doc.createElement('a');
       anchor.href = objectUrl;
       anchor.download = name;

@@ -255,10 +255,10 @@ export interface Workspace {
   /** The active tab's CodeMirror view — the seam for toolbar wiring and editor-state tests. */
   editor(): EditorView;
   /**
-   * Standalone HTML of the current preview (onemark-76u.9): the sanitised
-   * body plus the theme CSS, in one file. Caller downloads it.
+   * Standalone HTML (onemark-76u.9): a sanitised body plus the theme CSS, in
+   * one file. Without a page it is the current preview.
    */
-  exportHtml(): Promise<string>;
+  exportHtml(page?: { body: string; title: string }): Promise<string>;
   /** Print the preview (PDF via the browser's print dialog, print CSS). */
   print(): void;
   destroy(): void;
