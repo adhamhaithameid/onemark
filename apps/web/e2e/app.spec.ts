@@ -519,6 +519,23 @@ test('a deleted note waits in the trash, also after a reload, and goes back to i
   await expect.poll(() => stored(page, 'docs/Plan.md')).toBe('# Plan\n\nkeep me');
 });
 
+test('a note in its own window: links work, and both windows show the same text', async ({ page, context }) => {
+  await seed(page, { 'docs/Plan.md': '# Plan\n\n[[Goal]]', 'Goal.md': '# Goal' });
+  await open(page, 'Plan');
+  await page.locator('.om-row[data-path="docs/Plan.md"]').click({ button: 'right' });
+  const [other] = await Promise.all([context.waitForEvent('page'), page.getByRole('menuitem', { name: 'Open in new window' }).click()]);
+  await expect(other.locator('.markdown-body h1')).toHaveText('Plan');
+  await expect(other.locator('.om-nav, .om-list')).toHaveCount(0);
+  await edit(other);
+  await other.locator('.cm-content').press(`${mod}+a`);
+  await other.keyboard.type('# Changed there');
+  await expect(page.locator('.markdown-body h1')).toHaveText('Changed there');
+  await other.locator('.cm-content').press(`${mod}+z`);
+  await other.getByRole('button', { name: 'Read', exact: true }).click();
+  await other.locator('.markdown-body a.om-wikilink').click();
+  await expect(other.locator('.markdown-body h1')).toHaveText('Goal');
+});
+
 test('a note downloads as a page', async ({ page }) => {
   await seed(page, { 'a.md': '# Alpha\n\n**bold**' });
   await page.locator('.om-row[data-path="a.md"]').click({ modifiers: [mod] });

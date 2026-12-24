@@ -57,8 +57,15 @@ describe('the Tauri host', () => {
     const calls = tauri({ library_launch: () => launch({ root: '/downloads', file: 'read.md' }) });
     const host = await shellHost(ask);
     expect(host.library.singleFile).toBe('read.md');
-    expect(calls).toContainEqual(['appdata_read', { name: 'drafts-file.json' }]);
+    expect(calls).toContainEqual(['appdata_read', { name: expect.stringMatching(/^drafts-file-[0-9a-f]+\.json$/) }]);
     expect(calls).not.toContainEqual(['appdata_read', { name: 'drafts.json' }]);
+  });
+
+  it('opens a note of the library in a window of its own', async () => {
+    const calls = tauri({ library_launch: () => launch({ root: '/notes' }) });
+    const { library } = await shellHost(ask);
+    await library.openWindow!('docs/Plan.md');
+    expect(calls).toContainEqual(['library_open_window', { root: '/notes', relPath: 'docs/Plan.md' }]);
   });
 
   it('on a phone: writes the welcome note, offers no folders and does not watch', async () => {
@@ -72,6 +79,7 @@ describe('the Tauri host', () => {
     const host = await shellHost(ask);
     expect(host.library.name).toBe('My notes');
     expect(host.library.watch).toBeUndefined();
+    expect(host.library.openWindow).toBeUndefined();
     expect(host.menu(() => {}, () => {})).toEqual([]);
     expect(calls.find(([name]) => name === 'library_write')?.[1]).toMatchObject({ relPath: 'Welcome.md' });
   });

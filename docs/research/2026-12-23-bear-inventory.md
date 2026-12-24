@@ -63,7 +63,7 @@
 | Zoom ⌘+ ⌘- ⌘0 | ✅ | size of the text in the app; the browser zooms the page |
 | Font, size, line height, width, paragraph spacing | ✅ | three fonts, or any font of the device by its name |
 | Read-only for one note | ✅ | a rename of a tag or of a linked note still changes its text |
-| A note in its own window | ◐ | only for a file opened from the system |
+| A note in its own window | ✅ | not on phones |
 | Themes | ✅ | five sets of colours of our own, each light and dark |
 | Export Markdown, HTML, PDF | ✅ | |
 | Export DOCX, JPG, EPUB | ✅ | not on phones yet; a formula in Word is its TeX text; one JPG holds about 16,000 pixels of height |
