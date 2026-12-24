@@ -22,6 +22,8 @@ trap 'xcrun simctl shutdown "$phone" || true; xcrun simctl delete "$phone" || tr
 echo "$kind on $runtime"
 xcrun simctl bootstatus "$phone" -b
 xcrun simctl install "$phone" "$app"
+# The first start on a new simulator can take longer than the test waits.
+xcrun simctl launch "$phone" com.adhamhaithameid.onemark
 
 xcodegen generate --quiet
 xcodebuild test -project DeviceTests.xcodeproj -scheme DeviceTests \

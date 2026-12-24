@@ -7,7 +7,7 @@ final class ExportTests: XCTestCase {
 
   override func setUp() {
     continueAfterFailure = false
-    app.launch()
+    app.activate() // `run.sh` started it
   }
 
   func testSavesAndCancels() {
