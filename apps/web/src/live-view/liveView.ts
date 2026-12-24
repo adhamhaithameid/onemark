@@ -38,6 +38,7 @@ import { type EditorState, type Range } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 
 import { drawnBlocks, type DrawBlock } from './blocks.js';
+import { dragItems } from './drag-items.js';
 import { TaskWidget, TextWidget } from './extensions.js';
 import { taskWidgetKeymap } from './widgets.js';
 
@@ -351,6 +352,7 @@ export function liveView(scope: RevealScope = 'element', drawBlock?: DrawBlock) 
     // Mod-L toggles the task state of the cursor line (ADR-0032 keyboard
     // parity with the checkbox click); falls through outside task markers.
     taskWidgetKeymap(),
+    dragItems(),
   ];
 }
 

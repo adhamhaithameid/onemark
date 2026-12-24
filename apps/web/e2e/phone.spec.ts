@@ -45,6 +45,32 @@ test('no page is wider than the screen, and fields do not zoom', async ({ page }
   expect(size).toBeGreaterThanOrEqual(16);
 });
 
+test('a finger holds a bullet and moves the item; a quick one scrolls', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium can send real touches from a test');
+  await start(page);
+  await seed(page, { 'l.md': '- one\n- two\n- three\n\nend\n' });
+  await page.locator('.om-row[data-path="l.md"]').click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).tap();
+  await page.locator('.cm-line', { hasText: 'end' }).tap();
+  const cdp = await page.context().newCDPSession(page);
+  const drag = async (hold: number): Promise<void> => {
+    const box = (await page.locator('.cm-line', { hasText: 'one' }).locator('.ol-bullet').boundingBox())!;
+    const last = (await page.locator('.cm-line', { hasText: 'three' }).boundingBox())!;
+    const [x, y, end] = [box.x + box.width / 2, box.y + box.height / 2, last.y + last.height - 3];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
+    await page.waitForTimeout(hold);
+    for (let i = 1; i <= 8; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + ((end - y) * i) / 8, id: 0 }] });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  await drag(0);
+  await expect(page.locator('.om-drop-line')).toHaveCount(0);
+  await expect(page.locator('.cm-content')).toContainText(/one.*two.*three/s);
+  await drag(500);
+  await expect.poll(() => stored(page, 'l.md')).toBe('- two\n- three\n- one\n\nend\n');
+});
+
 test('fingers: a swipe on a row, and two fingers go back', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'only Chromium can send real touches from a test');
   await start(page);

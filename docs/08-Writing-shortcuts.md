@@ -89,6 +89,7 @@ The buttons for rows, columns, alignment and Copy as CSV show in the toolbar whi
 | `Enter` on an empty item | Exits the list (clears the marker line) |
 | `Tab` inside a list item | Indents the item by two spaces |
 | `Shift-Tab` inside a list item | Outdents by two spaces, never past the margin |
+| Drag of a bullet, number or task box (Live) | Moves the item with everything in it; further left is one level up. A finger holds first. `Escape` stops |
 | `Tab` outside a list | Left to the browser, so keyboard focus can still leave the editor |
 
 Inserts use GFM syntax only (PRD v2, Writing requirements). Headings above
