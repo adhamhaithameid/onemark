@@ -51,6 +51,11 @@ tauri-plugin-opener = "=2.5.5"
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 trash = "5"
 
+# macOS sends an opened file to the app that runs. Windows and Linux start the
+# app again: this hands the file over, because two apps would write one journal.
+[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2"
+
 # Determinism (NFR-6): the engine's native tree must match the fixtures that
 # the TypeScript side checks. Only the test needs it; the app parses in WASM.
 [dev-dependencies]

@@ -48,6 +48,7 @@ describe('drawn blocks', () => {
     ['two images', '![A](a.png)\n![B](<b.png> "t")'.replace('<b.png>', 'b.png'), 'image'],
     ['a diagram', '```mermaid\ngraph TD\n```', 'diagram'],
     ['a formula', '$$\nx^2\n$$', 'math'],
+    ['an embed', '![[Plan#Goals]]', 'embed'],
     ['a formula in a fence', '~~~math\nx\n~~~', 'math'],
   ])('draws %s', async (_, text, kind) => {
     editor(`top\n\n${text}\n\nend\n`);

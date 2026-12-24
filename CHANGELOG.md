@@ -13,6 +13,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A rename or a move of a note or folder repairs the links to it and from it, in `[[wiki]]` and `[text](url)` form.
 - Tags can be renamed or removed in every note: right-click a tag, or press it long on a phone.
 - Search operators: `tag:`, `#`, `path:`, `file:`, `title:`, `content:`, `task-todo:`, `task-done:`, `"exact words"`, `-not` and `OR`.
+- The browser remembers the folders that you opened (Chrome and Edge). On Windows and Linux, a file opens in the app that already runs.
+- Embeds: `![[Note]]`, `![[Note#Heading]]` and `![[picture.png|300]]`. Daily notes, templates and emoji completion.
 - Canvas: cards with text, notes, images and links, groups, and lines between them. The files are JSON Canvas, as in Obsidian.
 - Text size and line height, notes protected from changes, and the panel shows notes that name this one without a link.
 - Several notes at once: pin, move or delete them, with Undo. Pinned tags, a Pinned list, and one tag as the workspace of the app.

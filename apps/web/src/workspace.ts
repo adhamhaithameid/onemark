@@ -504,7 +504,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     },
 
     previewHeadingElements(): HTMLElement[] {
-      return [...previewPane.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')];
+      const all = previewPane.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6');
+      return [...all].filter((heading) => !heading.closest('.om-embed'));
     },
 
     exportSession(): SessionTab[] {
@@ -572,7 +573,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       return renderer.previewHtml();
     },
 
-    drawBlock: (markdown) => renderer.drawBlock(markdown),
+    drawBlock: (markdown, mounted) => renderer.drawBlock(markdown, mounted),
 
     view(): DocumentView {
       return view;

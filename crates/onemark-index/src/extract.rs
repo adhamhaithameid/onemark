@@ -212,10 +212,19 @@ fn scan_wikilinks(text: &str, links: &mut Vec<String>) {
         let inner = &rest[..close];
         if !inner.contains(['\n', '[', ']']) {
             let target = inner.split(['|', '#']).next().unwrap_or("").trim();
-            push_unique(links, target.to_string());
+            // `![[photo.png]]` shows a picture. It is no note that is missing.
+            if !is_picture(target) {
+                push_unique(links, target.to_string());
+            }
         }
         rest = &rest[close + 2..];
     }
+}
+
+fn is_picture(target: &str) -> bool {
+    const ENDINGS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp"];
+    let ending = target.rsplit_once('.').map(|(_, ending)| ending);
+    ending.is_some_and(|ending| ENDINGS.contains(&ending.to_ascii_lowercase().as_str()))
 }
 
 /// The path of a link to another file of the library, or `None` for the web.
@@ -298,6 +307,12 @@ mod tests {
     #[test]
     fn finds_every_wikilink_of_a_line() {
         assert_eq!(extract("[[A]][[B]] x [[]] [[C]]\n").links, ["A", "B", "C"]);
+    }
+
+    #[test]
+    fn an_embedded_picture_is_no_note() {
+        let note = extract("![[a.PNG]] ![[Plan]] [[png]] [[v1.2 notes]]\n");
+        assert_eq!(note.links, ["Plan", "png", "v1.2 notes"]);
     }
 
     #[test]

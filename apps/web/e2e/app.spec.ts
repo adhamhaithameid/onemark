@@ -2,6 +2,10 @@
  * The built app in a real browser, with real browser storage. Each flow ends
  * with what the user would check: the page, or the file.
  */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { expect } from '@playwright/test';
 
 import { isMac, mod, open, paste, seed, start, stored, test } from './helpers.js';
@@ -382,6 +386,83 @@ test('a canvas: cards, lines, a note, and all of it is there after a reload', as
   await expect(page.locator('.om-card')).toHaveCount(2);
   await page.locator('.om-card-file').dblclick({ position: { x: 100, y: 200 } });
   await expect(page.locator('.om-place')).toHaveText('Plan.md');
+});
+
+test('an embed shows a note, a section and a picture, in Read and in Live', async ({ page }) => {
+  await seed(page, {
+    'Home.md': '# Home\n\n![[Plan#Goals]]\n\n![[dot.png|30]]\n\nend\n',
+    'docs/Plan.md': '# Plan\n\nintro\n\n## Goals\n\n<img src=x onerror="window.hacked=1"> reach the **top**\n\n## Next\n\nlater\n',
+  });
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 40;
+    canvas.getContext('2d')!.fillRect(0, 0, 40, 40);
+    const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!)));
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('pics', { create: true });
+    const file = await (await folder.getFileHandle('dot.png', { create: true })).createWritable();
+    await file.write(blob);
+    await file.close();
+  });
+  await page.locator('.om-row[data-path="Home.md"]').click();
+  const check = async (where: string): Promise<void> => {
+    const embed = page.locator(`${where} .om-embed`);
+    await expect(embed.locator('strong')).toHaveText('top');
+    await expect(embed).not.toContainText('intro');
+    await expect(embed).not.toContainText('later');
+    await expect.poll(() => page.locator(`${where} img[alt="dot.png"]`).evaluate((img) => [(img as HTMLImageElement).naturalWidth, (img as HTMLImageElement).width])).toEqual([40, 30]);
+  };
+  await check('.onemark-preview-pane');
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await check('.cm-content');
+  expect(await page.evaluate(() => 'hacked' in window)).toBe(false);
+  await page.locator('.cm-line', { hasText: 'end' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' :rock');
+  await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('rocket');
+  // For 75 ms the editor takes no Enter for a new list: nobody read it yet.
+  await page.waitForTimeout(150);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.cm-content')).toContainText('🪨');
+  await page.getByRole('button', { name: 'Read', exact: true }).click();
+  await page.locator('.onemark-preview-pane .om-embed-title').click();
+  await expect(page.locator('.om-place')).toContainText('Plan.md');
+});
+
+test('a folder of the computer opens again after a reload', async ({ browserName, playwright, baseURL }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium opens folders');
+  // Chromium crashes in a private window, the normal kind of a test, when it
+  // reads a stored folder. A profile on the disk is what a user has.
+  const profile = mkdtempSync(join(tmpdir(), 'onemark-chromium-'));
+  const context = await playwright.chromium.launchPersistentContext(profile, { baseURL: baseURL as string });
+  const page = await context.newPage();
+  // A folder of the browser storage stands for one on the disk: same handle, no dialog.
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Disk', { create: true }),
+    });
+  });
+  await start(page);
+  await seed(page, { 'Disk/Inside.md': '# Inside\n' });
+  const menu = async (name: string): Promise<void> => {
+    await page.locator('.om-library-button').click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  await menu('Open folder…');
+  await expect(page.locator('.om-library-button')).toHaveText('Disk');
+  await expect(page.locator('.om-row')).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('.om-library-button')).toHaveText('Disk');
+  await expect(page.locator('.om-row')).toHaveText(/Inside/);
+  await menu('My notes');
+  await expect(page.locator('.om-library-button')).toHaveText('My notes');
+  await page.reload();
+  await expect(page.locator('.om-library-button')).toHaveText('My notes');
+  await menu('Open Disk');
+  await expect(page.locator('.om-library-button')).toHaveText('Disk');
+  await expect(page.locator('.om-row')).toHaveCount(1);
+  await expect(page.locator('.om-row')).toHaveText(/Inside/);
+  await context.close();
+  rmSync(profile, { recursive: true, force: true });
 });
 
 test('a phone shows one column at a time and never scrolls sideways', async ({ page }) => {

@@ -44,7 +44,7 @@ export interface PreviewRendererParams {
 export interface PreviewRenderer {
   render(source: string): Promise<void>;
   /** A part of a note outside the pane, with the same safety and the same look. */
-  drawBlock(source: string): Promise<HTMLElement>;
+  drawBlock(source: string, mounted?: (root: HTMLElement) => void | Promise<void>): Promise<HTMLElement>;
   /** The whole document's HTML even when the pane virtualises a window. */
   previewHtml(): string;
   destroy(): void;
@@ -175,14 +175,14 @@ export function createPreviewRenderer(params: PreviewRendererParams): PreviewRen
       params.afterRender?.(source);
     },
 
-    async drawBlock(source: string): Promise<HTMLElement> {
+    async drawBlock(source, mounted = params.onMounted): Promise<HTMLElement> {
       const theme = currentTheme();
       const box = document.createElement('div');
       box.innerHTML = joinBlocks((await blocksOf(source, theme)).map(blockOrText));
       applyPictureTheme(box, theme);
       await hydrateMermaid(box);
       hydrateDirection(box);
-      await params.onMounted?.(box);
+      await mounted?.(box);
       return box;
     },
 

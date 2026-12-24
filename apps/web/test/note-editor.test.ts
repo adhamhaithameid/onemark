@@ -65,5 +65,8 @@ describe('completion', () => {
     expect((await complete('#wor')).map(([label]) => label)).toEqual(['work', 'work/launch']);
     view.destroy();
     expect(await complete('`#wor`', 5)).toEqual([]);
+    expect((await complete('fly :rocket'))[0]).toEqual(['🚀 rocket', '🚀']);
+    expect((await complete(':smil')).map(([label]) => label)).toContain('😄 smile');
+    for (const text of ['at 10:30', 'note: x', 'a :s', '::rocket', ':nosuchname']) expect(await complete(text)).toEqual([]);
   });
 });

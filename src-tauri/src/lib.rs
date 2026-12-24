@@ -22,6 +22,7 @@ pub mod library;
 #[cfg(any(target_os = "macos", test))]
 const MENU: &[(&str, &str, &str, &str)] = &[
     ("File", "new-tab", "New Note", "CmdOrCtrl+N"),
+    ("File", "daily-note", "Daily Note", "CmdOrCtrl+Alt+Y"),
     ("File", "open-folder", "Open Folder…", "CmdOrCtrl+O"),
     ("File", "quick-open", "Quick Open…", "CmdOrCtrl+P"),
     ("File", "save", "Save", "CmdOrCtrl+S"),
@@ -196,9 +197,38 @@ impl<R: tauri::Runtime> tauri::plugin::Plugin<R> for LinkPolicyNavigationGate {
     }
 }
 
+/// The files of a second start. Its paths can be relative to its own folder;
+/// the first argument is the program.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+fn files_of_start(arguments: &[String], folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let files = arguments.iter().skip(1).filter(|a| !a.starts_with('-'));
+    files.map(|file| folder.join(file)).collect()
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn open_second_start(app: &tauri::AppHandle, arguments: &[String], folder: &std::path::Path) {
+    use tauri::Manager;
+    let files = files_of_start(arguments, folder);
+    if files.is_empty() {
+        // The user started the app again: show the one that runs.
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }
+    library::open_paths(app, files);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // The first plugin, as its docs ask: a second start must end before
+    // anything opens the library.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(
+        |app, arguments, folder| open_second_start(app, &arguments, folder.as_ref()),
+    ));
+    builder
         // TM-002 (onemark-5bw.6), gate 1: refuse any top-level navigation away
         // from the app origin (see `LinkPolicyNavigationGate`).
         .plugin(LinkPolicyNavigationGate)
@@ -284,6 +314,29 @@ fn park_harness_window(app: &tauri::App) {
         corner.width - 260.0,
         corner.height - 84.0,
     ));
+}
+
+#[cfg(test)]
+mod second_start {
+    use super::files_of_start;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn takes_the_files_and_not_the_program_or_its_flags() {
+        let arguments = ["onemark", "a.md", "--flag", "sub/b.md"].map(String::from);
+        let files = files_of_start(&arguments, Path::new("notes"));
+        let expected = ["notes/a.md", "notes/sub/b.md"].map(PathBuf::from);
+        assert_eq!(files, expected);
+        assert!(files_of_start(&arguments[..1], Path::new("notes")).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keeps_a_full_path() {
+        let arguments = ["onemark", "/tmp/a.md"].map(String::from);
+        let files = files_of_start(&arguments, Path::new("notes"));
+        assert_eq!(files, [PathBuf::from("/tmp/a.md")]);
+    }
 }
 
 #[cfg(test)]
