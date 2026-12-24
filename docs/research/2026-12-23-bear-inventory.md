@@ -20,7 +20,7 @@
 | Pull down on the note opens the search in it | ✗ | search page |
 | Arrow keys move in and between sidebar, list and editor | ✅ | not from the editor back |
 | Return edits the selected note; ⌘⌫ deletes it | ✅ | |
-| ⌥⌘1 to ⌥⌘0 choose a sidebar entry | ◐ | 1 to 4; in the editor 1 to 3 make a heading |
+| ⌥⌘1 to ⌥⌘0 choose a sidebar entry | ✅ | All notes, Untagged, To do, Today, Pinned, Archive and four tags; in the editor 1 to 6 make a heading |
 | Quick Open | ✅ | ⌘P; Bear uses ⌘O |
 | Select several notes, then pin, delete, export, move | ✅ | export as HTML |
 | Pin a tag; a pin that counts only inside one tag; a Pinned entry | ✅ | |
@@ -48,7 +48,7 @@
 | Diagrams and formulas drawn while editing | ✅ | Pele, with Mermaid for what it cannot draw; a formula inside a sentence stays text |
 | Find in note, next and previous, replace | ✅ | |
 | Tag and note completion | ✅ | |
-| Emoji completion | ✗ | onemark-g7q.10 |
+| Emoji completion | ✅ | |
 | Callouts, footnotes, formulas, Mermaid | ✅ | in Read |
 | Link previews | — | needs a request to each site; PRD allows images only |
 
@@ -59,15 +59,15 @@
 | Contents, statistics, linked mentions | ✅ | one panel |
 | Paragraphs and last edit in the statistics | ✅ | |
 | Unlinked mentions | ✅ | shown as "Named in"; also counts words inside code |
-| Contents, statistics and backlinks each by shortcut | ◐ | one key for the one panel |
+| Contents, statistics and backlinks each by shortcut | ✅ | ^4 ^5 ^6; Alt+4 to Alt+6 outside macOS |
 | Zoom ⌘+ ⌘- ⌘0 | ✅ | size of the text in the app; the browser zooms the page |
-| Font, size, line height, width, paragraph spacing | ◐ | three fonts instead of any font |
+| Font, size, line height, width, paragraph spacing | ✅ | three fonts, or any font of the device by its name |
 | Read-only for one note | ✅ | a rename of a tag or of a linked note still changes its text |
 | A note in its own window | ◐ | only for a file opened from the system |
-| Themes | ◐ | light and dark |
+| Themes | ✅ | five sets of colours of our own, each light and dark |
 | Export Markdown, HTML, PDF | ✅ | |
 | Export DOCX, JPG, EPUB | ✗ | |
-| Lock a note | ✗ | onemark-g7q.6, needs a threat model |
+| Lock a note with a password | — | left out by the author, 2026-12-24 (onemark-g7q.6) |
 | Sketch, OCR in photos, watch app, widgets, Siri | — | Apple-only services |
 
 ## Build order

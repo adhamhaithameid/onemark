@@ -61,7 +61,7 @@ export interface Navigation {
 }
 
 /** Pinned tags first, each with the tags below it. */
-function byPin(tags: NoteOverview['tags'], pinned: ReadonlySet<string>): NoteOverview['tags'] {
+export function byPin(tags: NoteOverview['tags'], pinned: ReadonlySet<string>): NoteOverview['tags'] {
   const isPinned = ({ tag }: { tag: string }): boolean => pinned.has(tag.split('/')[0] as string);
   return [...tags.filter(isPinned), ...tags.filter((tag) => !isPinned(tag))];
 }

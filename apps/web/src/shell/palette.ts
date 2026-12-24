@@ -11,7 +11,7 @@ export interface PaletteEntry {
 
 /** Opens the palette. `find` answers the entries for what the user typed. */
 export function openPalette(placeholder: string, find: (text: string) => Promise<PaletteEntry[]>): void {
-  if (document.querySelector('.om-palette')) return;
+  if (document.querySelector('.om-palette[open]')) return;
   const input = el('input', 'om-palette-input');
   input.type = 'text';
   input.placeholder = placeholder;

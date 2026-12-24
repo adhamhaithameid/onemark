@@ -1,12 +1,35 @@
 /** The settings dialog. A change applies at once. */
 import { el, segmented } from './dom.js';
 import { showDialog } from './overlays.js';
-import { nextTextSize, type Settings } from './settings.js';
+import { fontFamily, nextTextSize, type Settings } from './settings.js';
+
+const PALETTES: Record<Settings['palette'], string> = {
+  github: 'GitHub',
+  paper: 'Paper',
+  forest: 'Forest',
+  ink: 'Ink',
+  contrast: 'High contrast',
+};
+
+/**
+ * True when the browser finds a font with this name: a text in it is
+ * as wide with one fallback as with another. Undefined when the browser cannot measure.
+ */
+function hasFont(name: string): boolean | undefined {
+  const pen = document.createElement('canvas').getContext?.('2d');
+  if (!pen) return undefined;
+  const width = (family: string): number => {
+    pen.font = `72px ${family}`;
+    return pen.measureText('mmmmmmmmmmlliWQ@#').width;
+  };
+  const wanted = fontFamily(name).split(',')[0] as string;
+  return ['monospace', 'serif'].some((other) => width(`${wanted}, ${other}`) !== width(other));
+}
 
 export function openSettingsPanel(current: Settings, onChange: (change: Partial<Settings>) => void, onPlugins?: () => void): void {
-  if (document.querySelector('.om-settings')) return;
+  if (document.querySelector('.om-settings[open]')) return;
 
-  function choice<K extends 'theme' | 'font' | 'lineHeight' | 'paragraphs' | 'width' | 'editor' | 'liveStyle'>(
+  function choice<K extends 'theme' | 'lineHeight' | 'paragraphs' | 'width' | 'editor' | 'liveStyle'>(
     key: K,
     label: string,
     options: ReadonlyArray<{ value: Settings[K] & string; label: string }>,
@@ -26,6 +49,58 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
     box.checked = current[key];
     box.addEventListener('change', () => onChange({ [key]: box.checked }));
     return el('label', 'om-settings-row', el('span', '', label), box);
+  }
+
+  function palette(): HTMLElement {
+    const select = el('select', 'om-input');
+    for (const [value, label] of Object.entries(PALETTES)) {
+      const option = el('option', '', label);
+      option.value = value;
+      select.append(option);
+    }
+    select.value = current.palette;
+    select.addEventListener('change', () => onChange({ palette: select.value as Settings['palette'] }));
+    return el('label', 'om-settings-row', el('span', '', 'Colours'), select);
+  }
+
+  /** Three fonts that are on every device, or one by its name. */
+  function fonts(): HTMLElement[] {
+    const input = el('input', 'om-input');
+    input.type = 'text';
+    input.value = current.fontName;
+    input.placeholder = 'For example Georgia';
+    input.spellcheck = false;
+    input.setAttribute('autocorrect', 'off');
+    const hint = el('small', '');
+    hint.setAttribute('role', 'status');
+    const row = el('label', 'om-settings-row', el('span', '', 'Name of the font', hint), input);
+    const check = (): void => {
+      const isMissing = input.value.trim() !== '' && hasFont(input.value) === false;
+      hint.textContent = isMissing ? 'OneMark does not find this font on this device.' : '';
+    };
+    const control = segmented(
+      'Text font',
+      [
+        { value: 'system', label: 'Sans' },
+        { value: 'serif', label: 'Serif' },
+        { value: 'mono', label: 'Mono' },
+        { value: 'custom', label: 'Other' },
+      ],
+      (value) => {
+        control.set(value);
+        row.hidden = value !== 'custom';
+        onChange({ font: value as Settings['font'] });
+        if (value === 'custom') input.focus();
+      },
+    );
+    control.set(current.font);
+    row.hidden = current.font !== 'custom';
+    input.addEventListener('input', () => {
+      check();
+      onChange({ fontName: input.value.trim().slice(0, 100) });
+    });
+    check();
+    return [el('div', 'om-settings-row', el('span', '', 'Text font'), control.el), row];
   }
 
   function sizes(): HTMLElement {
@@ -68,11 +143,8 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
       { value: 'light', label: 'Light' },
       { value: 'dark', label: 'Dark' },
     ]),
-    choice('font', 'Text font', [
-      { value: 'system', label: 'Sans' },
-      { value: 'serif', label: 'Serif' },
-      { value: 'mono', label: 'Mono' },
-    ]),
+    palette(),
+    ...fonts(),
     sizes(),
     choice('lineHeight', 'Line height', [
       { value: 'tight', label: 'Tight' },

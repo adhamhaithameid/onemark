@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_SETTINGS, SETTINGS_KEY, loadSettings, saveSettings, type KV, nextTextSize } from '../../src/shell/settings.js';
+import { DEFAULT_SETTINGS, SETTINGS_KEY, fontFamily, loadSettings, nextTextSize, saveSettings, type KV } from '../../src/shell/settings.js';
 
 function store(initial?: string): KV {
   const map = new Map<string, string>(initial === undefined ? [] : [[SETTINGS_KEY, initial]]);
@@ -28,6 +28,21 @@ describe('settings', () => {
     saveSettings(kv, { theme: 'light' });
     saveSettings(kv, { sort: 'title' });
     expect(loadSettings(kv)).toEqual({ ...DEFAULT_SETTINGS, theme: 'light', sort: 'title' });
+  });
+});
+
+describe('a font by its name', () => {
+  it('is one quoted font in CSS, whatever the name holds', () => {
+    expect(fontFamily('Fira Sans')).toBe('"Fira Sans", var(--om-font-ui)');
+    expect(fontFamily('x"; color: red; \\')).toBe('"x; color: red;", var(--om-font-ui)');
+    expect(fontFamily('  ')).toBe('var(--om-font-ui)');
+  });
+
+  it('keeps the name, and drops a value that is not text', () => {
+    const kv = store();
+    expect(saveSettings(kv, { font: 'custom', fontName: 'Georgia' })).toMatchObject({ font: 'custom', fontName: 'Georgia' });
+    kv.setItem(SETTINGS_KEY, '{"fontName":7,"palette":"neon"}');
+    expect(loadSettings(kv)).toMatchObject({ fontName: '', palette: 'github' });
   });
 });
 

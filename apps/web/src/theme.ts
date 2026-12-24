@@ -20,9 +20,12 @@ interface ThemeDom {
   getElementById(id: string): HTMLElement | null;
 }
 
-export function applyTheme(dom: ThemeDom, choice: ThemeChoice, prefersDark: boolean): ResolvedTheme {
+export function applyTheme(dom: ThemeDom, choice: ThemeChoice, prefersDark: boolean, palette = 'github'): ResolvedTheme {
   const resolved = resolveTheme(choice, prefersDark);
   dom.documentElement.dataset['theme'] = resolved;
+  // GitHub's own colours need no attribute, so their page stays exactly theirs.
+  if (palette === 'github') delete dom.documentElement.dataset['palette'];
+  else dom.documentElement.dataset['palette'] = palette;
   const active = dom.getElementById('theme-active');
   if (active instanceof HTMLLinkElement) {
     active.href = resolved === 'dark' ? './themes/github-dark.css' : './themes/github-light.css';

@@ -27,15 +27,15 @@ import { createWorkspace, type DocumentView, type SaveState, type SessionTab, ty
 import { el, iconButton, segmented, setLabel } from './dom.js';
 import { openGraph } from './graph-view.js';
 import { icon } from './icons.js';
-import { createInfoPanel } from './info-panel.js';
-import { createNavigation, sameScope, scopeTitle, type Scope } from './navigation.js';
+import { createInfoPanel, type InfoPart } from './info-panel.js';
+import { byPin, createNavigation, sameScope, scopeTitle, type Scope } from './navigation.js';
 import { createNoteList } from './note-list.js';
 import { attempt, confirmDialog, openMenu, promptDialog, toast, type MenuItem } from './overlays.js';
 import { noteEntry, openPalette, type PaletteEntry } from './palette.js';
 import { openPluginPage, openPluginsPanel } from './plugins-panel.js';
 import { openSettingsPanel } from './settings-panel.js';
 import { createReadOnlyNotes } from './read-only.js';
-import { loadSettings, nextTextSize, saveSettings, type KV, type Settings } from './settings.js';
+import { fontFamily, loadSettings, nextTextSize, saveSettings, type KV, type Settings } from './settings.js';
 import { MENU_COMMANDS, acceleratorFor, detectPlatform } from './shortcuts.js';
 import { createTagMarks } from './tag-marks.js';
 import { wireSwipeDrawer, wireTrackpadSwipe, wireTwoFingerSwipe } from './touch.js';
@@ -387,6 +387,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   }
   function applySettings(): void {
     root.dataset['font'] = settings.font;
+    root.style.setProperty('--om-note-font', fontFamily(settings.fontName));
     root.dataset['width'] = settings.width;
     root.dataset['lines'] = settings.lineHeight;
     root.dataset['paragraphs'] = settings.paragraphs;
@@ -398,7 +399,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     infoButton.setAttribute('aria-pressed', String(settings.info));
     workspace.setSpellcheck(settings.spellcheck);
     workspace.setLiveScope(settings.liveStyle);
-    workspace.setTheme(settings.theme);
+    workspace.setTheme(settings.theme, settings.palette);
   }
 
   /** All three columns have room; below this the library is a drawer. */
@@ -544,6 +545,17 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     ]);
     if (path !== currentPath()) return;
     await info.render(workspace.editor().state.doc.toString(), { backlinks, mentions, modifiedAt: entry?.modifiedAt });
+  }
+
+  /** Opens the panel at one part; the same key again closes it. */
+  async function showInfo(part: InfoPart): Promise<void> {
+    if (currentPath() === undefined) return;
+    // Asked first: drawing the panel again takes the focus out of it.
+    const isThere = settings.info && info.isAt(part);
+    change({ info: !isThere });
+    if (isThere) return;
+    await renderInfo();
+    info.show(part);
   }
 
   function select(next: Scope): void {
@@ -1153,12 +1165,30 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       case 'text-smaller': change({ textSize: nextTextSize(settings.textSize, -1) }); return true;
       case 'text-normal': change({ textSize: '16' }); return true;
       case 'info': change({ info: !settings.info }); return true;
+      case 'info-contents': case 'info-links': case 'info-details':
+        void showInfo(command.slice(5) as InfoPart);
+        return true;
       case 'read-only': toggleReadOnly(); return true;
       case 'back': void revisit(-1); return true;
       case 'forward': void revisit(1); return true;
       case 'go-all': case 'go-untagged': case 'go-tasks': case 'go-today':
         select({ kind: command.slice(3) as 'all' | 'untagged' | 'tasks' | 'today' });
         return true;
+      case 'go-pinned':
+        if (pinned.size > 0) select({ kind: 'pinned' });
+        else toast('No note is pinned');
+        return true;
+      case 'go-archive':
+        if (hasArchive) select({ kind: 'folder', value: ARCHIVE });
+        else toast('The archive is empty');
+        return true;
+      case 'go-tag-1': case 'go-tag-2': case 'go-tag-3': case 'go-tag-4': {
+        // As in the library: the pinned tags first, without the tags below a tag.
+        const tags = byPin(overview.tags, tagMarks.pinned()).filter(({ tag }) => !tag.includes('/'));
+        const tag = tags[Number(command.slice(-1)) - 1]?.tag;
+        if (tag !== undefined) openTag(tag);
+        return true;
+      }
       default: return false;
     }
   }
@@ -1498,7 +1528,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       await createNote(scope.kind === 'folder' ? scope.value : '', 'Untitled.md', text);
       await settle(currentPath());
     },
-    onSystemTheme: () => workspace.setTheme(settings.theme),
+    onSystemTheme: () => workspace.setTheme(settings.theme, settings.palette),
     async destroy() {
       await workspace.flushSaves();
       destroyed = true;

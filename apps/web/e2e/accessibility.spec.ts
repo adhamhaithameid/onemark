@@ -33,6 +33,21 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await check(page);
   });
 
+  test(`each set of colours passes WCAG 2.2 AA (${colorScheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await start(page);
+    await seed(page, { 'All.md': 'A [link](https://x.example), `code`, [[Gone]] #tag\n\n> quote\n\n| a |\n|---|\n| b |\n| c |\n\n- [ ] do\n\nPress <kbd>K</kbd>\n\n```\ncode\n```' });
+    await open(page, 'All');
+    for (const palette of ['paper', 'forest', 'ink', 'contrast']) {
+      await page.keyboard.press(`${mod}+,`);
+      await page.getByLabel('Colours').selectOption(palette);
+      await check(page);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog')).toHaveCount(0);
+      await check(page);
+    }
+  });
+
   test(`a canvas passes WCAG 2.2 AA (${colorScheme})`, async ({ page, isMobile }) => {
     test.skip(isMobile, 'the library is a drawer there');
     await page.emulateMedia({ colorScheme });

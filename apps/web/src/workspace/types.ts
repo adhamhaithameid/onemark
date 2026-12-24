@@ -232,7 +232,8 @@ export interface Workspace {
    * that tab keeps its text and its dirty marker.
    */
   flushSaves(): Promise<boolean>;
-  setTheme(choice: ThemeChoice): void;
+  /** `palette` is a name of the design tokens; without it, GitHub's colours. */
+  setTheme(choice: ThemeChoice, palette?: string): void;
   currentRef(): DocumentRef | undefined;
   isDirty(): boolean;
   previewHtml(): string;
