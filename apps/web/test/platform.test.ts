@@ -44,6 +44,15 @@ describe('the Tauri host', () => {
     await vi.waitFor(() => expect(used).toHaveBeenCalledWith(expect.objectContaining({ id: '/picked' })));
   });
 
+  it('lets Rust ask where exported pages go, with and without a folder', async () => {
+    for (const root of ['/notes', null]) {
+      const calls = tauri({ library_launch: () => launch({ root }), library_export: () => 'Desktop' });
+      const files = [{ name: 'a.html', text: '<p>' }];
+      expect(await (await shellHost(ask)).library.exportPages(files)).toBe('Desktop');
+      expect(calls).toContainEqual(['library_export', { files }]);
+    }
+  });
+
   it('shows one file with its own journal', async () => {
     const calls = tauri({ library_launch: () => launch({ root: '/downloads', file: 'read.md' }) });
     const host = await shellHost(ask);

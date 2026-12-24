@@ -10,6 +10,7 @@ import {
   MemoryJournalStore,
   MemoryStorage,
   OpfsStorage,
+  downloadSaver,
   openOpfsRoot,
   type LibraryStore,
   type OpfsDirectoryHandle,
@@ -110,6 +111,10 @@ function browserLibrary(
       } catch {
         return null;
       }
+    },
+    async exportPages(files) {
+      for (const { name, text } of files) await downloadSaver().save(name, text);
+      return ''; // the browser says where
     },
     async saveImage(path, bytes) {
       if (!root) throw new Error('images need browser storage');
@@ -218,6 +223,9 @@ export async function shellHost(ask: Ask): Promise<Host> {
   const markers = new AppDataLibraryStore(invoke);
   const adapter = await adapters.createDesktopAdapter();
 
+  // The web view of the desktop app starts no downloads.
+  const exportPages: Library['exportPages'] = (files) => invoke<string | null>('library_export', { files });
+
   async function open(root: string, singleFile?: string): Promise<Library> {
     adapter.useRoot(root);
     const tree = new TauriFolderTree(adapter);
@@ -243,6 +251,7 @@ export async function shellHost(ask: Ask): Promise<Host> {
       markers,
       image: (relPath) => invoke<string>('library_read_image', { root, relPath }).catch(() => null),
       saveImage: (relPath, bytes) => invoke('library_write_image', { root, relPath, bytes: [...bytes] }),
+      exportPages,
       // Mobile systems do not report changes in an app's own folder.
       ...(mobile ? {} : { watch: (onChange: () => void) => adapter.watchFolder(onChange) }),
       ...(singleFile === undefined ? {} : { singleFile }),
@@ -252,6 +261,7 @@ export async function shellHost(ask: Ask): Promise<Host> {
   /** No folder yet: an empty library that asks for one. */
   function none(): Library {
     const library = browserLibrary('none', 'OneMark', new MemoryStorage(), undefined, new InMemoryLibraryStore(), ask);
+    library.exportPages = exportPages;
     library.notice = 'Open a folder to keep your notes. Until then, notes are lost when you close OneMark.';
     return library;
   }

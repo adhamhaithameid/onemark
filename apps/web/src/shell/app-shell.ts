@@ -38,6 +38,11 @@ import { wireSwipeDrawer, wireTrackpadSwipe, wireTwoFingerSwipe } from './touch.
 import { createVisits } from './visits.js';
 
 /** One open library and everything the platform knows about it. */
+export interface ExportedPage {
+  name: string;
+  text: string;
+}
+
 export interface Library {
   /** Separates the pins and the session of this library from others. */
   id: string;
@@ -50,6 +55,8 @@ export interface Library {
   /** A URL for an image of the library. */
   image(path: string): Promise<string | null>;
   saveImage(path: string, bytes: Uint8Array): Promise<void>;
+  /** Gives pages to the user. The answer is their place, when there is one to name; null means cancelled. */
+  exportPages(files: ExportedPage[]): Promise<string | null>;
   /** Reports changes that other programs make. */
   watch?(onChange: () => void): Promise<() => void>;
   /** Tells other windows of the app that a file changed. */
@@ -213,6 +220,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     onDelete: (paths) => void removeNotes(paths),
     onMove: (paths) => askMove(paths),
     onArchive: (paths) => void archiveNotes(paths),
+    onExport: (paths) => void exportNotes(paths),
     onLeave: (to) => (to === 'note' ? focusNote() : focusLibrary()),
     onMenu: (note, x, y) => openMenu({ x, y }, listMenu(note)),
     onSearch: () => void renderList(),
@@ -1081,20 +1089,28 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
           ]),
       { label: 'Protect from changes', icon: 'lock', checked: readOnly.has(path), run: () => toggleReadOnly() },
       { label: 'Copy Markdown', icon: 'code', run: () => copy(workspace.editor().state.doc.toString(), 'Markdown copied') },
-      { label: 'Export as HTML', icon: 'note', run: () => void exportHtml(path) },
+      { label: 'Export as HTML', icon: 'note', run: () => void exportNotes([path]) },
       { label: 'Print or save as PDF', icon: 'note', run: () => printNote() },
       ...(single ? [] : (['-'] as const)),
       ...fileItems(path),
     ];
   }
 
-  async function exportHtml(path: string): Promise<void> {
-    if (workspace.view() !== 'read' && workspace.view() !== 'split') setView('read');
-    const link = el('a');
-    link.href = URL.createObjectURL(new Blob([await workspace.exportHtml()], { type: 'text/html' }));
-    link.download = baseName(path).replace(/\.(md|markdown)$/i, '.html');
-    link.click();
-    URL.revokeObjectURL(link.href);
+  /** One page per note. Images are inside it, so the page works alone. */
+  async function exportNotes(paths: string[]): Promise<void> {
+    await workspace.flushSaves();
+    const pages: ExportedPage[] = [];
+    await eachNote(paths, 'Not exported:', async (path) => {
+      const block = await drawFrom(await tree.read(refOf(path)), path, [path]);
+      const name = baseName(path).replace(/\.(md|markdown)$/i, '').replace(/[\\/:]/g, '-');
+      const title = block.querySelector('h1')?.textContent?.trim() || name;
+      pages.push({ name: `${name}.html`, text: await workspace.exportHtml({ body: block.innerHTML, title }) });
+    });
+    if (pages.length === 0) return;
+    await attempt('The export did not work.', async () => {
+      const place = await library.exportPages(pages);
+      if (place !== null) toast(`Exported ${pages.length === 1 ? pages[0]!.name : countNotes(pages.length)}${place && ` to ${place}`}`);
+    });
   }
   function printNote(): void {
     setView('read');

@@ -333,6 +333,84 @@ pub fn library_write_image(
     folder_tree::write_image(&root, &rel_path, &bytes)
 }
 
+// --- Export --------------------------------------------------------------
+
+#[derive(Deserialize)]
+pub struct ExportFile {
+    name: String,
+    #[cfg_attr(mobile, allow(dead_code))]
+    text: String,
+}
+
+/// Saves pages where the user says: one with the save dialog, more of them
+/// into a folder. Returns the place, or `None` when the user cancels. The
+/// webview gives names only, so it cannot choose where a file goes.
+#[tauri::command(async)]
+pub fn library_export(app: AppHandle, files: Vec<ExportFile>) -> Result<Option<String>, String> {
+    if !files.iter().all(|file| is_page_name(&file.name)) {
+        return Err("this is not a name for an exported page".to_string());
+    }
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let dialog = app.dialog().file().set_title("Export as HTML");
+        let place = if let [file] = files.as_slice() {
+            let picked = dialog
+                .set_file_name(&file.name)
+                .add_filter("HTML", &["html"])
+                .blocking_save_file();
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return Ok(None);
+            };
+            std::fs::write(&path, &file.text).map_err(|e| e.to_string())?;
+            path
+        } else {
+            let picked = dialog.blocking_pick_folder();
+            let Some(folder) = picked.and_then(|p| p.into_path().ok()) else {
+                return Ok(None);
+            };
+            export_into(&folder, &files)?;
+            folder
+        };
+        let name = place.file_name().unwrap_or(place.as_os_str());
+        Ok(Some(name.to_string_lossy().into_owned()))
+    }
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        Err("export is not possible on this device yet".to_string())
+    }
+}
+
+/// A plain file name that ends in `.html`.
+fn is_page_name(name: &str) -> bool {
+    let is_plain = !name.contains(['/', '\\', ':', '\0']) && !name.starts_with('.');
+    is_plain && name.len() > 5 && name.ends_with(".html")
+}
+
+/// Writes every page. A file that is there already stays: the new one gets a
+/// number.
+#[cfg(any(desktop, test))]
+fn export_into(folder: &Path, files: &[ExportFile]) -> Result<(), String> {
+    use std::io::Write;
+    for file in files {
+        let stem = file.name.trim_end_matches(".html");
+        let mut names = std::iter::once(file.name.clone())
+            .chain((2..1000).map(|number| format!("{stem} {number}.html")));
+        // `create_new` never opens a file that exists, or a link.
+        let mut page = loop {
+            let name = names.next().ok_or("too many files with this name")?;
+            match std::fs::File::create_new(folder.join(name)) {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                opened => break opened.map_err(|e| e.to_string())?,
+            }
+        };
+        page.write_all(file.text.as_bytes())
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 // --- Files from the system ----------------------------------------------
 
 /// Shows files that the user opened with OneMark. A file of the library
@@ -444,6 +522,45 @@ mod tests {
     }
 
     #[cfg(desktop)]
+    #[test]
+    fn exports_pages_and_never_replaces_a_file() {
+        let folder = std::env::temp_dir().join(format!("onemark-export-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.html"), "mine").unwrap();
+        let page = |name: &str, text: &str| super::ExportFile {
+            name: name.into(),
+            text: text.into(),
+        };
+        let files = [
+            page("a.html", "one"),
+            page("a.html", "two"),
+            page("b.html", "three"),
+        ];
+        super::export_into(&folder, &files).unwrap();
+        let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
+        let found = ["a.html", "a 2.html", "a 3.html", "b.html"].map(read);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(found, ["mine", "one", "two", "three"]);
+    }
+
+    #[test]
+    fn exports_only_plain_page_names() {
+        for name in ["Note.html", "ملاحظة.html", "a.b.html"] {
+            assert!(super::is_page_name(name), "{name}");
+        }
+        for name in [
+            "",
+            ".html",
+            "a.sh",
+            "../a.html",
+            "a\\b.html",
+            "C:a.html",
+            ".a.html",
+        ] {
+            assert!(!super::is_page_name(name), "{name}");
+        }
+    }
+
     #[test]
     fn encodes_a_path_for_the_window_url() {
         assert_eq!(super::url_encode("/a b/خ&.md"), "/a%20b/%D8%AE%26.md");

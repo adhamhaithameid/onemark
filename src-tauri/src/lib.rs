@@ -279,6 +279,7 @@ pub fn run() {
             library::library_trash,
             library::library_read_image,
             library::library_write_image,
+            library::library_export,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the OneMark shell")

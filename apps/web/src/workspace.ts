@@ -596,7 +596,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       return tab.view;
     },
 
-    async exportHtml(): Promise<string> {
+    async exportHtml(page): Promise<string> {
       let css = '';
       try {
         const link = document.getElementById('theme-active') as HTMLLinkElement | null;
@@ -605,6 +605,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       } catch {
         // Cross-origin or unavailable sheet: export unstyled rather than fail.
       }
+      if (page) return buildStandaloneHtml(page.body, css, page.title);
       const firstHeading = previewPane.querySelector('h1');
       const frontmatterRows = parseFrontmatter(activeDoc());
       const title =
