@@ -13,6 +13,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A rename or a move of a note or folder repairs the links to it and from it, in `[[wiki]]` and `[text](url)` form.
 - Tags can be renamed or removed in every note: right-click a tag, or press it long on a phone.
 - Search operators: `tag:`, `#`, `path:`, `file:`, `title:`, `content:`, `task-todo:`, `task-done:`, `"exact words"`, `-not` and `OR`.
+- Several notes can be exported as HTML at once: select them, then use the Export button. In the desktop app the export asks where to save; it did nothing before.
 - A note can be pinned inside one tag only: open the tag, then right-click the note.
 - A table can be copied as HTML, and the space between paragraphs is a setting.
 - Drag a list item by its bullet, number or task box in Live. Its sub-items go with it, and numbered lists keep counting.

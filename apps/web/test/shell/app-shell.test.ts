@@ -56,6 +56,7 @@ beforeEach(async () => {
     markers: new InMemoryLibraryStore(),
     image: async () => null,
     saveImage: async () => {},
+    exportPages: async () => null,
   };
 });
 
@@ -457,6 +458,27 @@ describe('managing files', () => {
     });
     row.click();
     await vi.waitFor(() => expect(app.workspace.editor().state.doc.toString()).toContain('About Home'));
+  });
+
+  it('exports notes as pages that work alone, and says where they are', async () => {
+    await tree.createFile('Pic.md', '# A picture\n\n![](x.png) [[Plan]]\n');
+    const exportPages = vi.fn(async (_pages: Array<{ name: string; text: string }>): Promise<string | null> => 'Desktop');
+    const app = await start({ exportPages, image: async () => 'data:image/png;base64,AA' });
+    const toast = (): string => document.querySelector('.om-toast')?.textContent ?? '';
+    await app.openNote('Home.md');
+    chosen('Pic.md'); // the open note is chosen with it
+    barButton('Export as HTML');
+    await vi.waitFor(() => expect(toast()).toContain('Exported 2 notes to Desktop'));
+    const pages = exportPages.mock.calls[0]![0];
+    expect(pages.map(({ name }) => name).sort()).toEqual(['Home.html', 'Pic.html']);
+    const page = pages.find(({ name }) => name === 'Pic.html')!.text;
+    expect(page).toContain('<title>A picture</title>');
+    expect(page).toContain('src="data:image/png;base64,AA"');
+    expect(app.workspace.currentRef()?.path).toBe('Home.md'); // the open note stays
+    exportPages.mockRejectedValueOnce(new Error('disk full'));
+    chosen('Pic.md');
+    barButton('Export as HTML');
+    await vi.waitFor(() => expect(toast()).toContain('The export did not work'));
   });
 
   it('pins a note inside one tag only', async () => {
