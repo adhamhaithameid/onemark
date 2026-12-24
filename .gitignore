@@ -73,3 +73,7 @@ scripts/harness/vite.log
 .stryker-tmp/
 mutants.out*/
 reports/mutation/
+
+# The device tests: their project is generated, and a failure leaves a report.
+apps/web/e2e/device/ios/DeviceTests.xcodeproj
+device-report/

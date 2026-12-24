@@ -347,11 +347,9 @@ pub fn library_write_image(
 pub struct ExportFile {
     name: String,
     /// The content in base64: a book or a picture is not text.
-    #[cfg_attr(mobile, allow(dead_code))]
     data: String,
 }
 
-#[cfg(any(desktop, test))]
 impl ExportFile {
     fn bytes(&self) -> Result<Vec<u8>, String> {
         use base64::Engine;
@@ -361,16 +359,19 @@ impl ExportFile {
     }
 
     /// The name in two parts, without the dot.
+    #[cfg(any(desktop, target_os = "android", test))]
     fn parts(&self) -> (&str, &str) {
         self.name.rsplit_once('.').unwrap_or((&self.name, ""))
     }
 }
 
-/// The kinds of file that a note can become.
-const EXPORT_KINDS: [&str; 4] = ["html", "docx", "epub", "jpg"];
+/// The kinds of file that a note can become. A phone gets many notes as one
+/// `zip`, because its dialog saves one file.
+const EXPORT_KINDS: [&str; 5] = ["html", "docx", "epub", "jpg", "zip"];
 
 /// Saves files where the user says: one with the save dialog, more of them
-/// into a folder. Returns the place, or `None` when the user cancels. The
+/// into a folder. Returns the place, or `None` when the user cancels. A phone
+/// does not name the place, so it returns an empty text. The
 /// webview gives names only, so it cannot choose where a file goes.
 #[tauri::command(async)]
 pub fn library_export(app: AppHandle, files: Vec<ExportFile>) -> Result<Option<String>, String> {
@@ -404,9 +405,63 @@ pub fn library_export(app: AppHandle, files: Vec<ExportFile>) -> Result<Option<S
     }
     #[cfg(mobile)]
     {
-        let _ = app;
-        Err("export is not possible on this device yet".to_string())
+        let [file] = files.as_slice() else {
+            return Err("this device saves one file at a time".to_string());
+        };
+        let is_saved = save_on_phone(&app, file)?;
+        Ok(is_saved.then(String::new))
     }
+}
+
+/// Android makes an empty file where the user says, and gives an address that
+/// only its own interface can open. Returns `false` when the user cancels.
+#[cfg(target_os = "android")]
+fn save_on_phone(app: &AppHandle, file: &ExportFile) -> Result<bool, String> {
+    use std::io::Write;
+    use tauri_plugin_dialog::DialogExt;
+    use tauri_plugin_fs::{FsExt, OpenOptions};
+    let bytes = file.bytes()?;
+    let kind = file.parts().1;
+    let picked = app
+        .dialog()
+        .file()
+        .set_file_name(&file.name)
+        .add_filter(kind.to_uppercase(), &[kind])
+        .blocking_save_file();
+    let Some(place) = picked else {
+        return Ok(false);
+    };
+    let mut options = OpenOptions::new();
+    options.write(true).truncate(true);
+    app.fs()
+        .open(place, options)
+        .and_then(|mut page| page.write_all(&bytes))
+        .map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// iOS copies a file that exists to the place that the user picks. The plugin
+/// takes it from the documents folder, and makes an empty one only when there
+/// is none. So the full file waits there, in a hidden folder. Returns `false`
+/// when the user cancels.
+#[cfg(target_os = "ios")]
+fn save_on_phone(app: &AppHandle, file: &ExportFile) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    const WAITING: &str = ".onemark-export";
+    let bytes = file.bytes()?;
+    let documents = app.path().document_dir().map_err(|e| e.to_string())?;
+    let folder = documents.join(WAITING);
+    // An app that stopped in the dialog left its file here.
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    std::fs::write(folder.join(&file.name), bytes).map_err(|e| e.to_string())?;
+    let picked = app
+        .dialog()
+        .file()
+        .set_file_name(format!("{WAITING}/{}", file.name))
+        .blocking_save_file();
+    let _ = std::fs::remove_dir_all(&folder);
+    Ok(picked.is_some())
 }
 
 /// A plain file name that ends in a kind that OneMark exports.
@@ -609,7 +664,7 @@ mod tests {
 
     #[test]
     fn exports_only_plain_page_names() {
-        for name in ["Note.html", "ملاحظة.docx", "a.b.epub", "a.jpg"] {
+        for name in ["Note.html", "ملاحظة.docx", "a.b.epub", "a.jpg", "Notes.zip"] {
             assert!(super::is_export_name(name), "{name}");
         }
         for name in [

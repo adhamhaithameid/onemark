@@ -10,6 +10,11 @@
 @layer base, parts;
 
 @layer base {
+  /* Any `display` below would win over the rule of the browser. */
+  [hidden] {
+    display: none !important;
+  }
+
   html,
   body {
     margin: 0;
@@ -439,10 +444,6 @@
   background: var(--om-surface-raised);
 }
 
-.om-picked-bar[hidden] {
-  display: none;
-}
-
 .om-picked-count {
   flex: 1;
   font-weight: var(--om-weight-semibold);
@@ -679,7 +680,6 @@
   border-bottom: 1px solid var(--om-border);
 }
 
-.om-find[hidden],
 .om-app:not([data-view='read']) .om-find,
 .om-app[data-empty='true'] .om-find {
   display: none;
@@ -727,10 +727,6 @@
   opacity: var(--pull, 0);
   pointer-events: none;
   transform: translate(-50%, calc(var(--pull, 0) * 64px - 48px));
-}
-
-.om-pull[hidden] {
-  display: none;
 }
 
 .om-pull[data-ready='true'] {
@@ -1262,11 +1258,6 @@
   background: var(--om-surface-raised);
   box-shadow: var(--om-shadow-md);
   transform: translateX(-50%);
-}
-
-.om-canvas-tools[hidden],
-.om-canvas-tools [hidden] {
-  display: none;
 }
 
 .om-swatch {
@@ -1829,10 +1820,6 @@
   justify-content: space-between;
   gap: var(--om-space-3);
   min-height: 36px;
-}
-
-.om-settings-row[hidden] {
-  display: none;
 }
 
 .om-settings-row input[type='checkbox'] {

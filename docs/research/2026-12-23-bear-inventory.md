@@ -66,7 +66,7 @@
 | A note in its own window | ✅ | not on phones |
 | Themes | ✅ | five sets of colours of our own, each light and dark |
 | Export Markdown, HTML, PDF | ✅ | |
-| Export DOCX, JPG, EPUB | ✅ | not on phones yet; a formula in Word is its TeX text; one JPG holds about 16,000 pixels of height |
+| Export DOCX, JPG, EPUB | ✅ | on phones, several notes are one ZIP file; a formula in Word is its TeX text; one JPG holds about 16,000 pixels of height |
 | Lock a note with a password | — | left out by the author, 2026-12-24 (onemark-g7q.6) |
 | Sketch, OCR in photos, watch app, widgets, Siri | — | Apple-only services |
 
