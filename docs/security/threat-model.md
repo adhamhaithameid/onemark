@@ -282,4 +282,6 @@ macOS and iOS are not affected. WKWebView carries IPC through `postMessage`, not
 | TM-015 | The plugin blocks or fills the device. | 5 s for a turn, 64 MB, 200 timers, one worker each, size limits on data. A worker that does not start in 20 s ends. | Many plugins together use much memory. |
 | TM-016 | A path leaves the library: `../x.md`. | New paths follow a strict form. All other calls only take paths from the current list of notes. The storage checks again. | Nothing known. |
 
+**One function runs outside the box for a plugin:** `intl-bridge.ts`. QuickJS has no `Intl`, so the worker answers for six classes and a fixed list of methods. It takes JSON and gives JSON, and it changes nothing. A plugin can learn the time zone and the language of the user from it.
+
 **Tests.** `plugin-sandbox.test.ts` runs hostile code in the real engine. `plugin-host.test.ts` speaks as a worker that lies. `e2e/plugins.spec.ts` checks the same in a browser with the real content policy.

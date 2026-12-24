@@ -4,10 +4,11 @@
  * it, next to the code of one plugin, and the plugin can change all of it.
  * So nothing here protects anything. The page checks every message again.
  *
- * `send` and `startTimer` are the only two ways out. The value of this file is
- * a function that gives back the three ways in.
+ * `send` and `startTimer` are the only two ways out; `library` gives the text
+ * of a library that the app ships, and `askIntl` answers for `Intl`. The value of this file is a function that
+ * gives back the three ways in.
  */
-(send, startTimer) => {
+(send, startTimer, library, askIntl) => {
   const post = (message) => send(JSON.stringify(message));
   const messageOf = (error) => (error instanceof Error ? error.message : String(error));
 
@@ -64,7 +65,12 @@
       this.dataset = {};
       this.classList = { add: log, remove: log, toggle: log, contains: () => false };
       this.value = '';
+      this.checked = false;
+      this.type = options?.type ?? '';
+      this.placeholder = options?.placeholder ?? '';
+      this.listeners = [];
       this.parentElement = null;
+      if (options?.value !== undefined) this.value = options.value;
       // A text here is a class name.
       if (options?.text !== undefined) this.setText(options.text);
     }
@@ -101,11 +107,19 @@
     detach() { this.remove(); }
     querySelector() { return null; }
     querySelectorAll() { return []; }
+    addEventListener(name, run) { this.listeners.push([name, run]); }
+    onClickEvent(run) { this.addEventListener('click', run); }
+    click() { this.fire('click'); }
+    fire(name) {
+      const event = { type: name, target: this, currentTarget: this, key: '', preventDefault: log, stopPropagation: log };
+      guard(() => this[`on${name}`]?.(event));
+      for (const [wanted, run] of this.listeners) if (wanted === name) guard(() => run(event));
+    }
   }
   for (const name of [
     'addClass', 'addClasses', 'removeClass', 'toggleClass', 'setAttribute', 'setAttr', 'setAttrs', 'removeAttribute',
-    'addEventListener', 'removeEventListener', 'focus', 'blur', 'click', 'show', 'hide', 'toggle', 'setCssStyles',
-    'setCssProps', 'on', 'off', 'onClickEvent', 'scrollIntoView', 'select',
+    'removeEventListener', 'focus', 'blur', 'show', 'hide', 'toggle', 'setCssStyles',
+    'setCssProps', 'on', 'off', 'scrollIntoView', 'select',
   ]) El.prototype[name] = log;
 
   // ── Files ─────────────────────────────────────────────────────────────
@@ -200,6 +214,13 @@
     return withNotes(where, members);
   }
 
+  /** The last text of each note that the plugin has seen. */
+  const seenTexts = new Map();
+  async function readNote(file) {
+    const text = await call('read', pathOf(file));
+    seenTexts.set(pathOf(file), text);
+    return text;
+  }
   const pathOf = (file) => (typeof file === 'string' ? file : file.path);
   const vault = part('vault', {
     getName: () => 'OneMark',
@@ -213,8 +234,8 @@
     getAbstractFileByPath: (path) => files.get(path) ?? folderAt(path),
     getFileByPath: (path) => files.get(path) ?? null,
     getFolderByPath: folderAt,
-    read: (file) => call('read', pathOf(file)),
-    cachedRead: (file) => call('read', pathOf(file)),
+    read: readNote,
+    cachedRead: readNote,
     modify: (file, text) => call('write', pathOf(file), String(text)),
     async append(file, text) {
       const before = await call('read', pathOf(file));
@@ -241,6 +262,31 @@
     trash: (file) => call('trash', pathOf(file)),
   });
   folders.set('/', new TFolder('/'));
+  /** Files by their path. It reaches the same notes as the vault, and no others. */
+  vault.adapter = withNotes('vault.adapter', {
+    getName: () => 'OneMark',
+    exists: async (path) => files.has(normalizePath(path)) || folders.has(normalizePath(path)),
+    async stat(path) {
+      const clean = normalizePath(path);
+      if (files.has(clean)) return { type: 'file', ...files.get(clean).stat };
+      return folders.has(clean) ? { type: 'folder', size: 0, ctime: 0, mtime: 0 } : null;
+    },
+    async list(path) {
+      const children = folderAt(normalizePath(path))?.children ?? [];
+      return {
+        files: children.filter((child) => child instanceof TFile).map((child) => child.path),
+        folders: children.filter((child) => child instanceof TFolder).map((child) => child.path),
+      };
+    },
+    read: (path) => readNote(normalizePath(path)),
+    async write(path, text) {
+      const clean = normalizePath(path);
+      await (files.has(clean) ? vault.modify(clean, text) : vault.create(clean, text));
+    },
+    append: (path, text) => vault.append(normalizePath(path), text),
+    async mkdir(path) { await vault.createFolder(path); },
+    remove: (path) => call('trash', normalizePath(path)),
+  });
 
   // ── The editor ────────────────────────────────────────────────────────
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
@@ -388,9 +434,100 @@
     getLeavesOfType: () => [],
     iterateAllLeaves: log,
     updateOptions: log,
+    containerEl: new El(),
     openLinkText: (path) => call('open', String(path).replace(/#.*$/, '')),
   });
-  const metadataCache = part('metadataCache', {});
+  /**
+   * What stands in a note. Obsidian answers at once, and so must this: it
+   * knows the open note and the notes that the plugin has read. For others the
+   * answer is null, as in Obsidian before it has read a note.
+   */
+  function outline(text) {
+    const cache = {};
+    const add = (name, entry) => (cache[name] ??= []).push(entry);
+    const lines = text.split('\n');
+    let offset = 0;
+    let fence = '';
+    let first = 0;
+    const spot = (line, from, to) => ({
+      start: { line, col: from, offset: offset + from },
+      end: { line, col: to, offset: offset + to },
+    });
+    if (lines[0] === '---') {
+      const end = lines.indexOf('---', 1);
+      if (end > 0) {
+        cache.frontmatter = parseYaml(lines.slice(1, end).join('\n')) ?? {};
+        const length = lines.slice(0, end + 1).join('\n').length;
+        cache.frontmatterPosition = { start: { line: 0, col: 0, offset: 0 }, end: { line: end, col: 3, offset: length } };
+        first = end + 1;
+        offset = length + 1;
+      }
+    }
+    for (let i = first; i < lines.length; offset += lines[i].length + 1, i++) {
+      const line = lines[i];
+      const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+      if (mark && (fence === '' || (mark[0] === fence[0] && mark.length >= fence.length))) {
+        fence = fence === '' ? mark : '';
+        continue;
+      }
+      if (fence !== '') continue;
+      const heading = /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line);
+      if (heading) add('headings', { heading: heading[2], level: heading[1].length, position: spot(i, 0, line.length) });
+      const item = /^(\s*)(?:[-*+]|\d+[.)])\s+(?:\[(.)\]\s)?/.exec(line);
+      if (item) add('listItems', { ...(item[2] === undefined ? {} : { task: item[2] }), parent: -1, position: spot(i, item[1].length, line.length) });
+      // Code holds no links and no tags; the places stay.
+      const clean = line.replace(/`[^`]*`/g, (code) => ' '.repeat(code.length));
+      for (const match of clean.matchAll(/(!?)\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g)) {
+        const place = spot(i, match.index, match.index + match[0].length);
+        add(match[1] ? 'embeds' : 'links', { link: match[2], original: match[0], displayText: match[3] ?? match[2], position: place });
+      }
+      for (const match of clean.matchAll(/(?<=^|\s)#[\p{L}\p{N}_/-]*\p{L}[\p{L}\p{N}_/-]*/gu)) {
+        add('tags', { tag: match[0], position: spot(i, match.index, match.index + match[0].length) });
+      }
+    }
+    return cache;
+  }
+  /** The simple YAML of the top of a note: names, texts, numbers and lists. */
+  function parseYaml(text) {
+    const value = (raw) => {
+      const word = raw.trim();
+      const quoted = /^(["'])(.*)\1$/.exec(word);
+      if (quoted) return quoted[2];
+      if (/^\[.*\]$/.test(word)) return word.slice(1, -1).split(',').filter((part) => part.trim() !== '').map(value);
+      if (word === '' || word === 'null' || word === '~') return null;
+      if (word === 'true' || word === 'false') return word === 'true';
+      return /^-?\d+(?:\.\d+)?$/.test(word) ? Number(word) : word;
+    };
+    const found = {};
+    let list = null;
+    for (const line of text.split('\n')) {
+      const item = /^\s*-\s+(.*)$/.exec(line);
+      const entry = /^([^\s#:][^:]*):(?:\s+(.*))?$/.exec(line);
+      if (item && list !== null) (found[list] = Array.isArray(found[list]) ? found[list] : []).push(value(item[1]));
+      else if (entry) found[(list = entry[1].trim())] = value(entry[2] ?? '');
+    }
+    return Object.keys(found).length === 0 ? null : found;
+  }
+  function fileCache(file) {
+    const path = file ? pathOf(file) : '';
+    const text = editor && path === activePath ? editor.text : seenTexts.get(path);
+    return text === undefined ? null : outline(text);
+  }
+  function linkedFile(link, from = '') {
+    const target = normalizePath(link.replace(/[#|].*$/, '')).toLowerCase();
+    if (target === '/') return files.get(from) ?? null;
+    const fits = (path) => [path, path.replace(/\.[^.]*$/, '')].some((name) => name === target || name.endsWith(`/${target}`));
+    const found = [...files.values()].filter((file) => fits(file.path.toLowerCase()));
+    return found.sort((a, b) => a.path.length - b.path.length)[0] ?? null;
+  }
+  const metadataCache = part('metadataCache', {
+    getFileCache: fileCache,
+    getCache: fileCache,
+    getFirstLinkpathDest: linkedFile,
+    fileToLinktext: (file) => (linkedFile(file.basename) === file ? file.basename : file.path.replace(/\.md$/, '')),
+    resolvedLinks: {},
+    unresolvedLinks: {},
+  });
   const fileManager = withNotes('fileManager', { trashFile: (file) => call('trash', pathOf(file)) });
   const local = new Map();
   const app = withNotes('app', {
@@ -398,6 +535,13 @@
     loadLocalStorage: (key) => local.get(key) ?? null,
     saveLocalStorage: (key, value) => void local.set(key, value),
     isDarkMode: () => false,
+    getTheme: () => '',
+    commands: withNotes('app.commands', {
+      get commands() { return Object.fromEntries(commands); },
+      listCommands: () => [...commands.values()],
+      findCommand: (id) => commands.get(id),
+      removeCommand: (id) => void commands.delete(id),
+    }),
     // Other plugins and the parts of Obsidian itself: there are none.
     plugins: withNotes('app.plugins', { plugins: {}, manifests: {}, enabledPlugins: new Set(), getPlugin: () => null }),
     internalPlugins: withNotes('app.internalPlugins', { plugins: {}, getPluginById: () => null, getEnabledPluginById: () => null }),
@@ -524,13 +668,64 @@
     hide() {}
   }
 
-  /** The controls on the screen; the page names one by its place. */
-  let shownControls = [];
-  let shownRows = '';
-  let isSettingsOpen = false;
-  function rowsOf(root) {
-    shownControls = [];
+  /** A field that the plugin made itself, without `Setting`. */
+  function controlOfElement(node) {
+    const kinds = { BUTTON: 'button', TEXTAREA: 'textarea', SELECT: 'dropdown', INPUT: node.type === 'checkbox' ? 'toggle' : 'text' };
+    const control = new Control(kinds[node.tagName]);
+    control.inputEl = node;
+    control.label = node.textContent;
+    control.placeholder = node.placeholder;
+    if (control.kind === 'dropdown') for (const option of node.children) control.addOption(option.value || option.textContent, option.textContent);
+    control.value = control.kind === 'toggle' ? node.checked : node.value;
+    control.changed = (value) => {
+      if (control.kind === 'button') return node.fire('click');
+      node.checked = value === true;
+      node.fire('input');
+      node.fire('change');
+    };
+    return control;
+  }
+  const isField = (node) => /^(?:BUTTON|TEXTAREA|SELECT|INPUT)$/.test(node.tagName);
+
+  const surfaces = new Map();
+  /** A page of rows that the app draws: the settings, or a window. */
+  function surface(name, root) {
+    /** The controls on the screen; the page names one by its place. */
+    let controls = [];
+    let shown = '';
+    const read = () => {
+      controls = [];
+      return rowsOf(root, controls);
+    };
+    const self = {
+      isOpen: false,
+      set(at, value) {
+        const target = controls[at];
+        if (!target) return;
+        if (target.kind !== 'button') target.value = target.inputEl.value = value;
+        // The page shows this value already: only what the plugin changes goes back.
+        if (target.inputEl.tagName === 'INPUT') target.inputEl.checked = value === true;
+        shown = JSON.stringify(read());
+        guard(() => target.changed?.(value));
+      },
+      flush() {
+        if (!self.isOpen) return;
+        const rows = read();
+        const json = JSON.stringify(rows);
+        if (json !== shown) post({ type: 'rows', surface: name, rows });
+        shown = json;
+      },
+    };
+    surfaces.set(name, self);
+    return self;
+  }
+  function rowsOf(root, shownControls) {
     const rows = [];
+    const show = (control) => {
+      shownControls.push(control);
+      const { kind, value, placeholder, options, label, icon, tooltip, limits } = control;
+      return { id: shownControls.length - 1, kind, value, placeholder, options, label: label || tooltip || icon || '', limits };
+    };
     const visit = (node) => {
       if (!(node instanceof El)) {
         if (node.trim() !== '') rows.push({ kind: 'text', text: node });
@@ -540,20 +735,17 @@
           kind: isHeading ? 'heading' : 'setting',
           text: nameEl.textContent,
           detail: descEl.textContent,
-          controls: controls.map((control) => {
-            shownControls.push(control);
-            const { kind, value, placeholder, options, label, icon, tooltip, limits } = control;
-            return { id: shownControls.length - 1, kind, value, placeholder, options, label: label || tooltip || icon || '', limits };
-          }),
+          controls: controls.map(show),
         });
-      } else if (/^H[1-6]$/.test(node.tagName)) rows.push({ kind: 'heading', text: node.textContent, detail: '', controls: [] });
+      } else if (isField(node)) rows.push({ kind: 'setting', text: '', detail: '', controls: [show(controlOfElement(node))] });
+      else if (/^H[1-6]$/.test(node.tagName)) rows.push({ kind: 'heading', text: node.textContent, detail: '', controls: [] });
       else if (node.nodes.some((child) => child instanceof El && holdsSetting(child))) node.nodes.forEach(visit);
       else if (node.textContent.trim() !== '') rows.push({ kind: 'text', text: node.textContent });
     };
     root.nodes.forEach(visit);
     return rows;
   }
-  const holdsSetting = (node) => node.setting !== undefined || node.children.some(holdsSetting);
+  const holdsSetting = (node) => node.setting !== undefined || isField(node) || node.children.some(holdsSetting);
 
   // ── Lists to choose from ──────────────────────────────────────────────
   class Notice {
@@ -568,6 +760,7 @@
     hide() {}
   }
   let openList = null;
+  let openWindow = null;
   class Modal {
     constructor(appOfPlugin) {
       this.app = appOfPlugin;
@@ -581,8 +774,27 @@
     onClose() {}
     setTitle(text) { this.titleEl.setText(text); return this; }
     setContent(text) { this.contentEl.setText(text); return this; }
-    open() { throw new Error('OneMark does not show the windows of plugins'); }
-    close() {}
+    /** A window with the same rows as a settings page. */
+    open() {
+      openWindow?.closed();
+      openWindow = this;
+      this.surface = surface('window', this.contentEl);
+      post({ type: 'window', title: '' });
+      guard(() => this.onOpen());
+      this.surface.isOpen = true;
+      const title = this.titleEl.textContent;
+      if (title !== '') post({ type: 'window-title', title });
+    }
+    close() {
+      if (openWindow !== this) return;
+      post({ type: 'window-close' });
+      this.closed();
+    }
+    closed() {
+      if (openWindow === this) openWindow = null;
+      if (this.surface) this.surface.isOpen = false;
+      guard(() => this.onClose());
+    }
   }
   class SuggestModal extends Modal {
     constructor(appOfPlugin) {
@@ -616,6 +828,39 @@
       guard(() => this.onClose());
     }
   }
+  /** The menu of a plugin is a list to choose from. */
+  class Menu extends Modal {
+    constructor() {
+      super(app);
+      this.items = [];
+    }
+    addItem(run) {
+      const item = { title: '', run: log };
+      const builder = new Proxy({
+        setTitle: (text) => ((item.title = text instanceof El ? text.textContent : String(text)), builder),
+        onClick: (click) => ((item.run = click), builder),
+        setSubmenu: () => this,
+      }, { get: (target, name) => target[name] ?? (() => builder) });
+      this.items.push(item);
+      run(builder);
+      return this;
+    }
+    addSeparator() { return this; }
+    setNoIcon() { return this; }
+    setUseNativeMenu() { return this; }
+    showAtMouseEvent() { return this.showAtPosition(); }
+    showAtPosition() {
+      openList = this;
+      post({ type: 'list', placeholder: '' });
+      return this;
+    }
+    hide() { return this; }
+    async find(text) {
+      this.found = this.items.filter((item) => item.title.toLowerCase().includes(text.toLowerCase()));
+      return this.found.map((item) => item.title);
+    }
+    choose(index) { this.found?.[index]?.run({ preventDefault: log }); }
+  }
   /** The best match first: whole text at the start, inside, then letter by letter. */
   function prepareFuzzySearch(query) {
     const wanted = query.toLowerCase().replace(/\s+/g, '');
@@ -633,6 +878,19 @@
       }
       return { score: -1 - (from - wanted.length) / 1000, matches };
     };
+  }
+  /** Suggestions while the user writes: a plugin can make one, and nothing asks it. */
+  class EditorSuggest extends Modal {
+    constructor(appOfPlugin) {
+      super(appOfPlugin);
+      this.context = null;
+      this.limit = 100;
+    }
+    setInstructions() {}
+    onSelect() { return this; }
+    setValue() {}
+    getValue() { return ''; }
+    open() {}
   }
   class FuzzySuggestModal extends SuggestModal {
     getSuggestions(text) {
@@ -665,18 +923,35 @@
     debounced.run = () => (debounced.cancel(), run(...last));
     return debounced;
   };
+  /** The app ships this library, and only a plugin that asks for it pays for it. */
+  let momentLibrary;
+  function moment() {
+    if (!momentLibrary) {
+      const module = { exports: {} };
+      new Function('module', 'exports', library('moment'))(module, module.exports);
+      momentLibrary = module.exports;
+    }
+    return momentLibrary;
+  }
   const noNetwork = () => Promise.reject(new Error('plugins have no access to the network in OneMark'));
   /** Code for old engines calls the class above it without `new`. */
   const callable = (Class) =>
     new Proxy(Class, { apply: (target, self, args) => Reflect.construct(target, args, self?.constructor ?? target) });
   const classes = {
     Plugin, Component, Events, Notice, Modal, SuggestModal, FuzzySuggestModal, PluginSettingTab, Setting, MarkdownView,
-    Editor, TFile, TFolder, TAbstractFile,
+    Editor, TFile, TFolder, TAbstractFile, Menu,
   };
   const known = {
     ...Object.fromEntries(Object.entries(classes).map(([name, Class]) => [name, callable(Class)])),
     Platform, debounce, normalizePath, prepareFuzzySearch,
     getLanguage: () => 'en',
+    get moment() { return moment(); },
+    parseYaml,
+    getIconIds: () => [], getIcon: () => null,
+    EditorSuggest: callable(EditorSuggest), AbstractInputSuggest: callable(EditorSuggest),
+    getAllTags: (cache) => (cache.tags ?? []).map(({ tag }) => tag),
+    parseLinktext: (link) => ({ path: link.replace(/#.*$/, ''), subpath: /#.*$/.exec(link)?.[0] ?? '' }),
+    getLinkpath: (link) => link.replace(/#.*$/, ''),
     prepareSimpleSearch: prepareFuzzySearch,
     apiVersion: '1.8.0',
     requireApiVersion: (version) => String(version).localeCompare('1.8.0', undefined, { numeric: true }) <= 0,
@@ -715,11 +990,99 @@
   });
   // A bundler copies the names of a module, and finds the rest below it.
   const inertModule = new Proxy({}, { get: (_target, name) => inert[name] });
+  /** The module `path` of Node. It works on text only. */
+  const paths = {
+    sep: '/', delimiter: ':',
+    normalize(path) {
+      const parts = [];
+      for (const part of path.split('/')) {
+        if (part === '..' && parts.length > 0 && parts.at(-1) !== '..') parts.pop();
+        else if (part === '..' && !path.startsWith('/')) parts.push(part);
+        else if (!['', '.', '..'].includes(part)) parts.push(part);
+      }
+      return (path.startsWith('/') ? '/' : '') + parts.join('/') || '.';
+    },
+    join: (...parts) => paths.normalize(parts.filter(Boolean).join('/')),
+    resolve: (...parts) => parts.reduce((path, part) => (part.startsWith('/') ? paths.normalize(part) : paths.join(path, part)), '/'),
+    isAbsolute: (path) => path.startsWith('/'),
+    dirname: (path) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) || '/' : '.'),
+    basename(path, ending = '') {
+      const name = path.replace(/\/+$/, '').split('/').pop();
+      return ending !== '' && name !== ending && name.endsWith(ending) ? name.slice(0, -ending.length) : name;
+    },
+    extname: (path) => /[^/](\.[^./]*)$/.exec(path)?.[1] ?? '',
+    relative(from, to) {
+      const [a, b] = [paths.resolve(from), paths.resolve(to)].map((path) => path.split('/').filter(Boolean));
+      let same = 0;
+      while (same < a.length && a[same] === b[same]) same++;
+      return [...a.slice(same).map(() => '..'), ...b.slice(same)].join('/');
+    },
+  };
+  paths.posix = paths;
   function require(name) {
     if (name === 'obsidian') return obsidian;
     if (/^@(?:codemirror|lezer)\//.test(name)) return inert;
+    if (name === 'moment') return moment();
+    if (/^(?:node:)?path(?:\/posix)?$/.test(name)) return paths;
     throw new Error(`it needs "${name}", which plugins do not get in OneMark`);
   }
+
+  /** Texts as bytes, in UTF-8. */
+  class TextEncoder {
+    get encoding() { return 'utf-8'; }
+    encode(text = '') {
+      const parts = encodeURIComponent(String(text).toWellFormed()).match(/%..|[^%]/g) ?? [];
+      return Uint8Array.from(parts, (part) => (part.length === 3 ? parseInt(part.slice(1), 16) : part.charCodeAt(0)));
+    }
+  }
+  class TextDecoder {
+    get encoding() { return 'utf-8'; }
+    decode(bytes = new Uint8Array()) {
+      const list = ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : new Uint8Array(bytes);
+      return decodeURIComponent(Array.from(list, (byte) => `%${byte.toString(16).padStart(2, '0')}`).join(''));
+    }
+  }
+  // ── Languages ─────────────────────────────────────────────────────────
+  const Intl = {};
+  for (const name of ['Collator', 'DateTimeFormat', 'ListFormat', 'NumberFormat', 'PluralRules', 'RelativeTimeFormat']) {
+    const isDate = name === 'DateTimeFormat';
+    // A date is a number for the bridge, and no date means now.
+    const plain = (args) => (isDate ? [args[0] === undefined ? Date.now() : Number(args[0])] : args.map((arg) => (arg?.[Symbol.iterator] && typeof arg !== 'string' ? [...arg] : arg)));
+    // Plugins call it with `new` and without.
+    Intl[name] = function Format(locales, options) {
+      const ask = (method, args) => JSON.parse(askIntl(JSON.stringify([name, locales ?? null, options ?? null, method, args])));
+      const self = { resolvedOptions: () => ask('resolvedOptions', []) };
+      for (const method of ['compare', 'format', 'formatToParts', 'select']) self[method] = (...args) => ask(method, plain(args));
+      self.resolvedOptions(); // wrong options fail here, as they should
+      return self;
+    };
+    Intl[name].supportedLocalesOf = (locales) => [locales ?? []].flat();
+  }
+  // The engine has these too, but it ignores the language and the options.
+  const { localeCompare } = String.prototype;
+  const dates = (locales, options, base) => new Intl.DateTimeFormat(locales, { ...base, ...options });
+  const own = (target, members) => {
+    for (const [name, value] of Object.entries(members)) Object.defineProperty(target, name, { value, writable: true, configurable: true });
+  };
+  own(String.prototype, {
+    localeCompare(other, locales, options) {
+      if (locales === undefined && options === undefined) return localeCompare.call(this, other);
+      return new Intl.Collator(locales, options).compare(String(this), String(other));
+    },
+  });
+  own(Number.prototype, { toLocaleString(locales, options) { return new Intl.NumberFormat(locales, options).format(Number(this)); } });
+  const hasPart = (options, names) => names.some((name) => options?.[name] !== undefined);
+  const DAY = { year: 'numeric', month: 'numeric', day: 'numeric' };
+  const TIME = { hour: 'numeric', minute: 'numeric', second: 'numeric' };
+  const dayParts = ['weekday', 'year', 'month', 'day', 'dateStyle'];
+  const timeParts = ['hour', 'minute', 'second', 'timeStyle', 'dayPeriod', 'fractionalSecondDigits'];
+  own(Date.prototype, {
+    toLocaleDateString(locales, options) { return dates(locales, options, hasPart(options, dayParts) ? {} : DAY).format(this); },
+    toLocaleTimeString(locales, options) { return dates(locales, options, hasPart(options, timeParts) ? {} : TIME).format(this); },
+    toLocaleString(locales, options) {
+      return dates(locales, options, hasPart(options, [...dayParts, ...timeParts]) ? {} : { ...DAY, ...TIME }).format(this);
+    },
+  });
 
   const world = globalThis;
   Object.assign(world, {
@@ -729,6 +1092,10 @@
     clearTimeout: stopTimer, clearInterval: stopTimer,
     requestAnimationFrame: (run) => addTimer(run, 16, [0], false), cancelAnimationFrame: stopTimer,
     performance: { now: () => Date.now() },
+    TextEncoder, TextDecoder, Intl,
+    navigator: { userAgent: 'OneMark', platform: '', language: 'en', languages: ['en'], onLine: false },
+    process: { env: {}, platform: 'browser', versions: {}, argv: [], nextTick: (run, ...args) => void Promise.resolve().then(() => run(...args)) },
+    queueMicrotask: (run) => void Promise.resolve().then(run),
     structuredClone: (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value))),
     console: { log, info: log, debug: log, warn: log, error: log, table: log, time: log, timeEnd: log },
     createEl: (tag, options, then) => new El().createEl(tag, options, then),
@@ -737,6 +1104,7 @@
     createFragment: (then) => { const node = new El(); then?.(node); return node; },
     addEventListener: log, removeEventListener: log,
   });
+  Object.defineProperty(world, 'moment', { get: moment, set: log, configurable: true });
   world.document = world.activeDocument = withNotes('document', {
     createElement: (tag) => new El(tag), createDocumentFragment: () => new El(), createTextNode: (text) => String(text),
     body: new El('body'), head: new El('head'), documentElement: new El('html'),
@@ -805,22 +1173,15 @@
     },
     'open-settings'() {
       if (!tab) return;
-      isSettingsOpen = true;
-      shownRows = '';
+      surface('settings', tab.containerEl).isOpen = true;
       guard(() => (tab.containerEl.empty(), tab.display()));
     },
     'close-settings'() {
-      isSettingsOpen = false;
+      surfaces.delete('settings');
       guard(() => tab?.hide());
     },
-    set({ control, value }) {
-      const target = shownControls[control];
-      if (!target) return;
-      if (target.kind !== 'button') target.value = target.inputEl.value = value;
-      // The page shows this value already: only what the plugin changes goes back.
-      shownRows = JSON.stringify(rowsOf(tab.containerEl));
-      guard(() => target.changed?.(value));
-    },
+    'window-closed': () => openWindow?.closed(),
+    set: ({ surface: name, control, value }) => surfaces.get(name)?.set(control, value),
     find({ id, text }) {
       const list = openList;
       Promise.resolve()
@@ -849,11 +1210,7 @@
         editor.isChanged = false;
         post({ type: 'edit', session: editor.session, text: editor.text, ranges: editor.ranges });
       }
-      if (isSettingsOpen) {
-        const rows = JSON.stringify(rowsOf(tab.containerEl));
-        if (rows !== shownRows) post({ type: 'settings', rows: JSON.parse(rows) });
-        shownRows = rows;
-      }
+      for (const shown of surfaces.values()) shown.flush();
       const list = JSON.stringify(commandList());
       if (shownCommands !== '' && list !== shownCommands) post({ type: 'commands', commands: commandList() });
       if (shownCommands !== '') shownCommands = list;
