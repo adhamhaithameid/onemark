@@ -136,7 +136,13 @@ jobs:
           target: google_apis
           profile: pixel_7
           disable-animations: true
-          script: node apps/web/e2e/device/android-export.mjs "$(find src-tauri/gen/android/app/build/outputs/apk -name '*debug*.apk' | head -1)"
+          cores: 4
+          ram-size: 4096M
+          # The home screen of a new emulator can stop for a moment. Its
+          # message must not cover the save dialog.
+          script: |
+            adb shell settings put global hide_error_dialogs 1
+            node apps/web/e2e/device/android-export.mjs "$(find src-tauri/gen/android/app/build/outputs/apk -name '*debug*.apk' | head -1)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with: { name: device-report-android, path: device-report }
