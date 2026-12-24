@@ -40,5 +40,6 @@ One file per decision. Each records **what was rejected and why** — that is th
 | [0033](0033-native-rust-ui.md) | Native Rust UI for the desktop app | Superseded by 0036 |
 | [0034](0034-notes-mcp-server.md) | Notes MCP server | Accepted |
 | [0036](0036-one-interface-tauri-everywhere.md) | One interface, Tauri 2 on every platform | Accepted · supersedes 0033, part of 0025 |
+| [0037](0037-plugins-run-in-a-sandbox.md) | Plugins for Obsidian run in a sandbox | Accepted · amends 0025 |
 
 [Template](0000-template.md)

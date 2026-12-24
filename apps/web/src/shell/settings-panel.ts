@@ -3,7 +3,7 @@ import { el, segmented } from './dom.js';
 import { showDialog } from './overlays.js';
 import { nextTextSize, type Settings } from './settings.js';
 
-export function openSettingsPanel(current: Settings, onChange: (change: Partial<Settings>) => void): void {
+export function openSettingsPanel(current: Settings, onChange: (change: Partial<Settings>) => void, onPlugins?: () => void): void {
   if (document.querySelector('.om-settings')) return;
 
   function choice<K extends 'theme' | 'font' | 'lineHeight' | 'paragraphs' | 'width' | 'editor' | 'liveStyle'>(
@@ -44,6 +44,17 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
     };
     const control = el('div', 'om-size-control', button('−', 'Smaller text', -1), shown, button('+', 'Bigger text', 1));
     return el('div', 'om-settings-row', el('span', '', 'Text size'), control);
+  }
+
+  function pluginsRow(open: () => void): HTMLElement {
+    const button = el('button', 'om-button', 'Manage…');
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Manage plugins');
+    button.addEventListener('click', () => {
+      form.closest('dialog')?.close();
+      open();
+    });
+    return el('div', 'om-settings-row', el('span', '', 'Plugins'), button);
   }
 
   const done = el('button', 'om-button om-button--primary', 'Done');
@@ -88,6 +99,7 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
     ]),
     toggle('spellcheck', 'Check spelling'),
     toggle('typewriter', 'Typewriter mode'),
+    ...(onPlugins ? [pluginsRow(onPlugins)] : []),
     el('div', 'om-dialog-actions', done),
   );
   form.method = 'dialog';

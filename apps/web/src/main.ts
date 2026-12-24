@@ -3,7 +3,9 @@ import './styles.css';
 
 import { createSyntaxHighlighter } from '@onemark/renderer';
 
+import { createIdbFolderStore } from './folder-memory.js';
 import { browserHost, shellHost } from './platform.js';
+import type { StoredPlugin } from './plugins/plugin-files.js';
 import { createAppShell, type AppShell, type Library } from './shell/app-shell.js';
 import { commandFor, detectPlatform } from './shell/shortcuts.js';
 import { applyTheme, onSystemThemeChange } from './theme.js';
@@ -29,6 +31,14 @@ async function boot(): Promise<void> {
       kv: host.kv,
       engine,
       renderHtml: (source, theme) => engine.renderUnsafeBlocks(source, theme),
+      plugins: {
+        // Inside the calls: some private windows have no `indexedDB` at all.
+        store: {
+          load: async () => createIdbFolderStore<StoredPlugin>(indexedDB, 'onemark-plugins').load(),
+          save: async (plugins) => createIdbFolderStore<StoredPlugin>(indexedDB, 'onemark-plugins').save(plugins),
+        },
+        start: () => new Worker(new URL('./plugins/plugin.worker.ts', import.meta.url), { type: 'module' }),
+      },
       libraryMenu: () => host.menu((next) => void use(next), (files) => void shell.importFiles(files)),
     });
   }

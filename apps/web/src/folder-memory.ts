@@ -69,11 +69,11 @@ export async function createFolderMemory<H extends FolderHandle>(
   };
 }
 
-/** One value in a small database of its own. */
-export function createIdbFolderStore<H>(factory: IDBFactory): FolderStore<H> {
+/** One list in a small database of its own. */
+export function createIdbFolderStore<H>(factory: IDBFactory, name = 'onemark-folders'): FolderStore<H> {
   async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = factory.open('onemark-folders', 1);
+      const request = factory.open(name, 1);
       request.onupgradeneeded = () => void request.result.createObjectStore('folders');
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error ?? new Error('the folders are not available'));
