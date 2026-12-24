@@ -69,7 +69,9 @@ export interface Library {
   watch?(onChange: () => void): Promise<() => void>;
   /** Tells other windows of the app that a file changed. */
   announce?(): void;
-  /** Set when this window shows one file from outside the library. */
+  /** Shows a note in a window of its own. Phones have one window. */
+  openWindow?(path: string): Promise<void>;
+  /** Set when this window shows one file only. */
   singleFile?: string;
   /** A warning about this storage, shown above the notes. */
   notice?: string;
@@ -128,7 +130,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   let canvases: string[] = [];
   let hasArchive = false;
   /** Storage without a trash of the system: then the library has its own. */
-  const trash = tree.capabilities.canTrash ? undefined : createTrash(tree);
+  const trash = single || tree.capabilities.canTrash ? undefined : createTrash(tree);
   let trashed = 0;
   let pinned: ReadonlySet<string> = new Set();
   /** Goes up with each pin, so that an older answer cannot undo one. */
@@ -1117,10 +1119,21 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       { label: 'Delete', icon: 'trash', danger: true, run: () => void removeNotes([path]) },
     ];
   }
+  function windowItem(path: string): MenuItem[] {
+    const { openWindow } = library;
+    if (single || !openWindow) return [];
+    const run = (): void =>
+      void attempt('The window did not open.', async () => {
+        await workspace.flushSaves(); // the other window reads the file
+        await openWindow(path);
+      });
+    return [{ label: 'Open in new window', icon: 'canvas', run }];
+  }
   function listMenu(row: NoteRow): Array<MenuItem | '-'> {
     const tag = listTag();
     return [
       { label: 'Open in new tab', icon: 'plus', run: () => void openNote(row.path, { keep: true }) },
+      ...windowItem(row.path),
       { label: shownPins().has(row.path) ? 'Unpin' : 'Pin', icon: 'pin', run: () => void togglePins([row.path]) },
       ...(tag === undefined || tagMarks.notesPinnedIn(tag).has(row.path)
         ? []
@@ -1162,6 +1175,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       { label: 'Copy Markdown', icon: 'code', run: () => copy(workspace.editor().state.doc.toString(), 'Markdown copied') },
       { label: 'Export…', icon: 'export', run: () => void exportNotes([path]) },
       { label: 'Print or save as PDF', icon: 'note', run: () => printNote() },
+      ...windowItem(path),
       ...(single ? [] : (['-'] as const)),
       ...fileItems(path),
     ];
@@ -1577,12 +1591,13 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   void (async () => {
     if (library.singleFile !== undefined) {
       await openNote(library.singleFile);
-      return;
+    } else {
+      await Promise.all([refresh(), restoreSession()]);
+      renderHeader();
+      void renderList();
+      void startPlugins();
     }
-    await Promise.all([refresh(), restoreSession()]);
-    renderHeader();
-    void renderList();
-    void startPlugins();
+    // One note too: the main window can change it.
     stopWatch = await library.watch?.(onDiskChange).catch((error: unknown) => {
       console.warn('OneMark: changes by other programs will not show', error);
       return undefined;

@@ -10,6 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- A note in its own window, in the browser and on computers: right-click the note, then Open in new window. Links and images work there, and all windows show the newest text.
 - Trash inside the app, in the browser and on phones: a deleted note or folder waits there until you empty it, and goes back to its place. In the browser a delete was final after a few seconds. On a computer the trash of the system stays in use.
 - Find in a note in Read: Cmd+F or Ctrl+F, or pull the note down with a finger. It also finds text at the far end of a big note. Press the keys twice for the search of the browser.
 - Drag the corner of a picture in Live to change its width, or use the arrow keys on the corner. The note gets `<img width>`, which GitHub shows too; an Obsidian embed keeps its own form.
@@ -39,6 +40,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `<picture>` with a light and a dark version. The app never changes the pixels of an image.
 
 ### Fixed
+- A window with one file shows changes by other programs at once. Two such windows no longer share one recovery file.
 - In the browser, a second note goes to the archive, and a folder can be renamed, moved and duplicated. OneMark took a folder that was there for an error.
 - A folder opened in the browser no longer shows hidden folders, such as `.obsidian`.
 - A change of the columns or another setting no longer draws the open note again.

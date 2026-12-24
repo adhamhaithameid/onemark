@@ -131,11 +131,13 @@ pub struct Launch {
 
 #[tauri::command(async)]
 pub fn library_launch(app: AppHandle, window: WebviewWindow) -> Result<Launch, String> {
-    let single = window.url().ok().and_then(|url| {
-        url.query_pairs()
-            .find(|(k, _)| k == "file")
-            .map(|(_, v)| PathBuf::from(v.as_ref()))
-    });
+    let part = |name: &str| {
+        window.url().ok().and_then(|url| {
+            url.query_pairs()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.into_owned())
+        })
+    };
     let remembered = load_remembered(&app);
     let mut launch = Launch {
         root: None,
@@ -143,7 +145,13 @@ pub fn library_launch(app: AppHandle, window: WebviewWindow) -> Result<Launch, S
         can_pick_folder: cfg!(desktop),
         recent_folders: remembered.folders.clone(),
     };
-    if let Some(path) = single {
+    if let Some(path) = part("file").map(PathBuf::from) {
+        // A note of an open library: its links and images need the library.
+        if let Some((root, file)) = part("root").and_then(|root| note_in(&root, &path)) {
+            launch.root = Some(root);
+            launch.file = Some(file);
+            return Ok(launch);
+        }
         // The window URL is only a name: the file must have been opened by
         // the system before (`open_paths`), or every command refuses it.
         launch.root = path.parent().map(|p| p.to_string_lossy().into_owned());
@@ -466,27 +474,61 @@ pub fn open_paths(app: &AppHandle, paths: impl IntoIterator<Item = PathBuf>) {
             continue;
         }
         library.allow_file(&path);
-        let query = url_encode(&path.to_string_lossy());
-        let label = format!("file-{:x}", hash(&path));
-        if let Some(open) = app.get_webview_window(&label) {
-            let _ = open.set_focus();
-            continue;
-        }
-        let title = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        let url = tauri::WebviewUrl::App(format!("index.html?file={query}").into());
-        let built = tauri::WebviewWindowBuilder::new(app, label, url)
-            .title(title)
-            .inner_size(860.0, 900.0)
-            .min_inner_size(360.0, 400.0)
-            .build();
-        if let Err(error) = built {
-            eprintln!("cannot open a window for {}: {error}", path.display());
+        if let Err(error) = open_note_window(app, &path, None) {
+            eprintln!("{error}");
         }
     }
+}
+
+/// One window for one note. A note that has a window already gets the focus.
+#[cfg(desktop)]
+fn open_note_window(app: &AppHandle, path: &Path, root: Option<&str>) -> Result<(), String> {
+    let label = format!("file-{:x}", hash(path));
+    if let Some(open) = app.get_webview_window(&label) {
+        return open.set_focus().map_err(|e| e.to_string());
+    }
+    let title = path.file_name().unwrap_or_default().to_string_lossy();
+    let mut address = format!("index.html?file={}", url_encode(&path.to_string_lossy()));
+    if let Some(root) = root {
+        address.push_str(&format!("&root={}", url_encode(root)));
+    }
+    tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(address.into()))
+        .title(title)
+        .inner_size(860.0, 900.0)
+        .min_inner_size(360.0, 400.0)
+        .build()
+        .map(|_| ())
+        .map_err(|e| format!("cannot open a window for {}: {e}", path.display()))
+}
+
+/// Opens a note of an open library in its own window.
+#[tauri::command(async)]
+pub fn library_open_window(
+    app: AppHandle,
+    library: State<'_, Library>,
+    root: String,
+    rel_path: String,
+) -> Result<(), String> {
+    library.check(&root, &[&rel_path])?;
+    let path = PathBuf::from(folder_tree::verify_tree_path(&root, &rel_path)?);
+    if !path.is_file() {
+        return Err("this note does not exist".to_string());
+    }
+    #[cfg(desktop)]
+    return open_note_window(&app, &path, Some(&root));
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        Err("this device shows one window".to_string())
+    }
+}
+
+/// The library and the path in it, as the page names them. Only a name: every
+/// command checks again if this library is open.
+fn note_in(root: &str, path: &Path) -> Option<(String, String)> {
+    let inside = path.strip_prefix(root).ok()?;
+    let name = inside.to_string_lossy().replace('\\', "/");
+    (!name.is_empty()).then(|| (root.to_string(), name))
 }
 
 #[cfg(desktop)]
@@ -583,6 +625,14 @@ mod tests {
         ] {
             assert!(!super::is_export_name(name), "{name}");
         }
+    }
+
+    #[test]
+    fn a_window_for_a_note_keeps_the_library_around_it() {
+        let note = super::note_in("/notes", Path::new("/notes/docs/Plan.md"));
+        assert_eq!(note, Some(("/notes".into(), "docs/Plan.md".into())));
+        assert_eq!(super::note_in("/notes", Path::new("/other/a.md")), None);
+        assert_eq!(super::note_in("/notes", Path::new("/notes")), None);
     }
 
     #[test]

@@ -80,6 +80,28 @@ function readAsUrl(file: Blob): Promise<string> {
 
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('onemark') : undefined;
 
+/** FNV-1a: a short name for a path, never a secret. */
+function shortHash(text: string): string {
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(text)) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+  return hash.toString(16);
+}
+
+/** A note alone in a page of its own. */
+function openNotePage(library: string, note: string): void {
+  const query = new URLSearchParams({ note, library });
+  // No link between the two pages: each keeps its own state.
+  window.open(`./?${query}`, '_blank', 'popup,noopener,width=860,height=900');
+}
+
+/** The note of this page, when the address names one of this library. */
+async function noteOfPage(library: Library): Promise<string | undefined> {
+  const query = new URLSearchParams(location.search);
+  const note = query.get('note');
+  if (note === null || query.get('library') !== library.id) return undefined;
+  return library.tree.stat(note).then(({ kind }) => (kind === 'file' ? note : undefined), () => undefined);
+}
+
 function browserLibrary(
   id: string,
   name: string,
@@ -97,6 +119,7 @@ function browserLibrary(
     markers,
     // Two browser tabs share the storage, and the browser reports nothing.
     announce: () => channel?.postMessage(id),
+    ...(id === 'memory' || id === 'none' ? {} : { openWindow: async (path: string) => openNotePage(id, path) }),
     async watch(onChange) {
       const listen = (event: MessageEvent): void => {
         if (event.data === id) onChange();
@@ -154,6 +177,8 @@ export async function browserHost(ask: Ask): Promise<Host> {
     browserLibrary(`folder:${root.name}`, root.name, new FsaStorage(root), root, markers, ask);
   const last = pick ? await memory.reopen() : undefined;
   if (last) library = inFolder(last);
+  const note = await noteOfPage(library);
+  if (note !== undefined) library.singleFile = note;
   return {
     kv: browserKV,
     library,
@@ -235,8 +260,9 @@ export async function shellHost(ask: Ask): Promise<Host> {
     const storage = new AtomicStorageProvider(
       tree,
       // A file window keeps its own journal: the journal of the library must
-      // not be replayed against another folder.
-      adapters.createAppDataJournal(invoke, singleFile === undefined ? 'drafts.json' : 'drafts-file.json'),
+      // not be replayed against another folder, and two windows must not
+      // write one journal.
+      adapters.createAppDataJournal(invoke, singleFile === undefined ? 'drafts.json' : `drafts-file-${shortHash(`${root}/${singleFile}`)}.json`),
     );
     try {
       await storage.recoverDrafts();
@@ -256,7 +282,12 @@ export async function shellHost(ask: Ask): Promise<Host> {
       saveImage: (relPath, bytes) => invoke('library_write_image', { root, relPath, bytes: [...bytes] }),
       exportFiles,
       // Mobile systems do not report changes in an app's own folder.
-      ...(mobile ? {} : { watch: (onChange: () => void) => adapter.watchFolder(onChange) }),
+      ...(mobile
+        ? {}
+        : {
+            watch: (onChange: () => void) => adapter.watchFolder(onChange),
+            openWindow: (relPath: string) => invoke<void>('library_open_window', { root, relPath }),
+          }),
       ...(singleFile === undefined ? {} : { singleFile }),
     };
   }

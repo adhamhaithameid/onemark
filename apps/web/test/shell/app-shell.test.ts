@@ -749,6 +749,33 @@ describe('sessions and single files', () => {
     await vi.waitFor(() => expect(again.workspace.currentRef()?.path).toBe('docs/Plan.md'));
   });
 
+  it('opens a note in a window of its own, and saves it first', async () => {
+    const openWindow = vi.fn(async () => {});
+    const app = await start({ openWindow });
+    await app.openNote('Home.md');
+    app.workspace.setDocumentText('# Home\n\nnew');
+    root.querySelector('.om-row[data-path="Home.md"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    press('Open in new window');
+    await vi.waitFor(() => expect(openWindow).toHaveBeenCalledWith('Home.md'));
+    expect(await read('Home.md')).toContain('new');
+  });
+
+  it('one file alone follows a change of the main window', async () => {
+    let changed = (): void => {};
+    const watch = async (onChange: () => void): Promise<() => void> => {
+      changed = onChange;
+      return () => {};
+    };
+    const app = await start({ singleFile: 'Home.md', watch });
+    await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe('Home.md'));
+    await tree.deleteToTrash('Home.md');
+    await tree.createFile('Home.md', '# Other');
+    await vi.waitFor(() => {
+      changed();
+      expect(pane().textContent).toContain('Other');
+    });
+  });
+
   it('shows one file without the library', async () => {
     const app = await start({ singleFile: 'Home.md' });
     await vi.waitFor(() => expect(app.workspace.currentRef()?.path).toBe('Home.md'));

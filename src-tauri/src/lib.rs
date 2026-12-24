@@ -268,6 +268,7 @@ pub fn run() {
             appdata::appdata_write,
             folder_tree::e2e_harness_config,
             library::library_launch,
+            library::library_open_window,
             library::library_pick,
             library::library_reopen,
             library::library_index_folder,
