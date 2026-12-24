@@ -10,6 +10,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Drag the corner of a picture in Live to change its width, or use the arrow keys on the corner. The note gets `<img width>`, which GitHub shows too; an Obsidian embed keeps its own form.
+- On a tablet, a swipe with one finger hides and shows the columns.
 - Export as Word (DOCX), book (EPUB) and picture (JPG), for one note or several: More actions, then Export. Pictures and diagrams are inside the file. A picture from the web becomes a link.
 - Colours: GitHub, Paper, Forest, Ink and High contrast, each with a light and a dark side. The text of a note can use any font of the device, by its name.
 - Keys for each part of the panel (contents, links, details), and for Pinned, Archive and the first four tags.
@@ -35,6 +37,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `<picture>` with a light and a dark version. The app never changes the pixels of an image.
 
 ### Fixed
+- A change of the columns or another setting no longer draws the open note again.
 - An exported page keeps the colours of its code.
 - The command palette, Quick Open and Settings open again right after they closed. A press in that moment was lost.
 - Android: a quick tap on Pin or Delete after a swipe works. The browser took the swipe for a scroll and ignored the tap.

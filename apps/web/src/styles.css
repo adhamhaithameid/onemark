@@ -891,6 +891,53 @@
   margin: 0 auto;
 }
 
+/* The corner of a picture changes its width. */
+.om-sized {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+.om-size-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 28px;
+  height: 28px;
+  cursor: nwse-resize;
+  touch-action: none;
+  opacity: 0;
+  transition: var(--om-transition-opacity);
+
+  &::after {
+    content: '';
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    width: 12px;
+    height: 12px;
+    border: solid var(--om-on-primary);
+    border-width: 0 3px 3px 0;
+    border-radius: 0 0 3px;
+    box-shadow: 1px 1px 0 1px var(--om-primary);
+  }
+}
+
+.om-sized:hover .om-size-handle,
+.om-size-handle:focus-visible {
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .om-size-handle {
+    width: 44px;
+    height: 44px;
+    opacity: 1;
+  }
+}
+
 /* The text shows until the drawing is ready, without a jump of style. */
 .om-drawn > pre:only-child {
   background: none;

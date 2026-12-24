@@ -11,6 +11,7 @@
  */
 import { syntaxTree } from '@codemirror/language';
 import { Prec, StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
+import { addSizeHandle, HTML_IMAGE, withWidth } from './image-size.js';
 import { Decoration, EditorView, keymap, WidgetType, type Command, type DecorationSet } from '@codemirror/view';
 
 /** Draws Markdown as Read does. The element has no life of its own. */
@@ -42,8 +43,9 @@ function kindOf(state: EditorState, node: { name: string; from: number; to: numb
     const language = /^ {0,3}(?:`{3,}|~{3,})\s*([\w-]+)/.exec(first)?.[1]?.toLowerCase();
     return language === 'mermaid' ? 'diagram' : language === 'math' ? 'math' : undefined;
   }
-  if (node.name !== 'Paragraph') return undefined;
+  if (node.name !== 'Paragraph' && node.name !== 'HTMLBlock') return undefined;
   const text = state.sliceDoc(node.from, node.to).trim();
+  if (node.name === 'HTMLBlock') return HTML_IMAGE.test(text) ? 'image' : undefined;
   // Only images, or only one formula: text with an image in it stays text.
   if (/^(?:!\[[^\]\n]*\]\([^()\s]+(?:\s+"[^"\n]*")?\)\s*)+$/.test(text)) return 'image';
   if (/^!\[\[[^[\]\n]+\]\]$/.test(text)) return 'embed';
@@ -109,6 +111,7 @@ class DrawnBlock extends WidgetType {
     void this.drawings.draw(this.key).then((drawing) => {
       if (!drawing) return; // it cannot be drawn: the text stays
       box.replaceChildren(...drawing.childNodes);
+      this.addSize(box, view);
       view.requestMeasure({
         read: () => this.drawings.setHeight(this.key, box.offsetHeight),
       });
@@ -127,12 +130,31 @@ class DrawnBlock extends WidgetType {
     });
     return box;
   }
+
+  private addSize(box: HTMLElement, view: EditorView): void {
+    const images = box.querySelectorAll('img');
+    const [image] = images;
+    if (!image || images.length > 1 || box.querySelector('.om-embed') || withWidth(this.source, 1) === null) return;
+    const handle = addSizeHandle(image, (width) => {
+      const from = view.posAtDOM(box);
+      const insert = withWidth(this.source, width) as string;
+      if (view.state.sliceDoc(from, from + this.source.length) !== this.source) return; // the note moved on
+      this.drawings.focus = document.activeElement === handle ? insert : undefined;
+      view.dispatch({ changes: { from, to: from + this.source.length, insert }, userEvent: 'input.size' });
+    });
+    // The changed picture is a new drawing: the keyboard stays on its handle.
+    if (this.drawings.focus !== this.source) return;
+    this.drawings.focus = undefined;
+    handle.focus({ preventScroll: true });
+  }
 }
 
 /** Draws each text once and gives out copies. */
 class Drawings {
   private readonly drawn = new Map<string, Promise<HTMLElement | undefined>>();
   private readonly heights = new Map<string, number>();
+  /** The picture whose handle gets the focus when it is drawn. */
+  focus: string | undefined;
   constructor(private readonly drawBlock: DrawBlock) {}
 
   async draw(source: string): Promise<HTMLElement | undefined> {
