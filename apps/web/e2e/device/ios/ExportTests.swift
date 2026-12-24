@@ -22,10 +22,7 @@ final class ExportTests: XCTestCase {
     see("Exported Welcome.docx")
 
     export("Book (EPUB)")
-    // On a narrow phone, Cancel is inside the More menu of the dialog.
-    let more = app.buttons["OverflowBarButtonItem"]
-    if more.waitForExistence(timeout: 30) { more.tap() }
-    tapInDialog(["Cancel", "Close"])
+    cancelDialog()
     tap("More actions")
     see("Export…")
   }
@@ -55,6 +52,16 @@ final class ExportTests: XCTestCase {
   private func see(_ text: String) {
     let found = element("label CONTAINS %@", text)
     XCTAssertTrue(found.waitForExistence(timeout: 30), "no \(text) in:\n\(app.debugDescription)")
+  }
+
+  /// Inside a folder, a narrow phone shows Back and not Cancel.
+  private func cancelDialog() {
+    let names = ["Cancel", "Close"]
+    let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
+    let back = app.buttons["BackButton"]
+    XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout: 60), "no dialog in:\n\(app.debugDescription)")
+    for _ in 0..<3 where !cancel.waitForExistence(timeout: 5) && back.exists { back.tap() }
+    tapInDialog(names)
   }
 
   /// The name of the button is not the same in each version of iOS.

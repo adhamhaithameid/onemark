@@ -11,11 +11,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { _android, expect } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 
 const APP = 'com.adhamhaithameid.onemark';
 const REPORT = 'device-report';
+const ORIGIN = 'http://tauri.localhost/';
 const apk = process.argv[2];
 assert(apk, 'give the path of the APK');
 
@@ -49,19 +49,71 @@ function buttonOnScreen(name) {
 const saveButton = () => until('the Save button of the system', () => buttonOnScreen(/^save$/i));
 const exported = (name) => shell(`find /sdcard/ -name '${name}' 2>/dev/null || true`).split('\n').filter(Boolean);
 
-async function chooseExport(page, kind) {
+/** Speaks to the page in the web view, as the inspector of Chrome does. */
+async function connect() {
+  const socket = await until('the web view', () => /webview_devtools_remote_\d+/.exec(shell('cat /proc/net/unix'))?.[0]);
+  // A fixed port can belong to a browser of the user: `adb` takes a free one.
+  const port = Number(adb('forward', 'tcp:0', `localabstract:${socket}`).toString());
+  assert(port > 0, 'adb gave no port');
+  const target = await until('the page', async () => {
+    const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json(), () => []);
+    return list.find((item) => item.type === 'page' && item.url.startsWith(ORIGIN));
+  });
+  const line = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    line.onopen = resolve;
+    line.onerror = () => reject(new Error('the web view refused the connection'));
+  });
+  const waiting = new Map();
+  line.onmessage = ({ data }) => {
+    const answer = JSON.parse(data);
+    waiting.get(answer.id)?.(answer);
+    waiting.delete(answer.id);
+  };
+  let last = 0;
+  /** Runs a function in the page. */
+  return async (work, ...values) => {
+    const expression = `(${work})(...${JSON.stringify(values)})`;
+    const answer = await new Promise((resolve) => {
+      waiting.set((last += 1), resolve);
+      line.send(JSON.stringify({ id: last, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+    });
+    const failed = answer.error ?? answer.result.exceptionDetails;
+    assert(!failed, JSON.stringify(failed));
+    return answer.result.result.value;
+  };
+}
+
+/** Presses what a user would find under this name. */
+const press = (run, selector, name) =>
+  until(name, () =>
+    run(
+      (query, text) => {
+        const found = [...document.querySelectorAll(query)].find(
+          (el) => el.checkVisibility() && (el.getAttribute('aria-label') ?? el.textContent).trim().startsWith(text),
+        );
+        found?.click();
+        return found !== undefined;
+      },
+      selector,
+      name,
+    ),
+  );
+const sees = (run, text) => run((wanted) => document.body.innerText.includes(wanted), text);
+
+async function chooseExport(run, kind) {
   say(`export: ${kind}`);
-  await page.getByRole('button', { name: 'More actions' }).click();
-  await page.getByRole('menuitem', { name: 'Export…' }).click();
-  await page.getByRole('button', { name: kind }).click();
+  await press(run, 'button', 'More actions');
+  await press(run, '[role=menuitem]', 'Export…');
+  await press(run, 'dialog button', kind);
 }
 
 /** Exports with the dialog and returns the bytes that the system holds. */
-async function save(page, kind, name) {
-  await chooseExport(page, kind);
+async function save(run, kind, name) {
+  await chooseExport(run, kind);
   const [x, y] = await saveButton();
   shell(`input tap ${x} ${y}`);
-  await expect(page.getByText(`Exported ${name}`)).toBeVisible({ timeout: 30_000 });
+  await until(`the message about ${name}`, () => sees(run, `Exported ${name}`));
   const places = exported(name);
   assert.equal(places.length, 1, `${name} is in one place: ${places}`);
   return adb('exec-out', `cat '${places[0]}'`);
@@ -73,39 +125,29 @@ async function main() {
   say('start');
   shell(`am start -W -n ${APP}/.MainActivity`);
   say('connect');
-  const [device] = await _android.devices();
-  assert(device, 'no device');
-  try {
-    const page = await (await device.webView({ pkg: APP }, { timeout: 120_000 })).page();
-    say('open the note');
-    await page.locator('.om-row', { hasText: 'Welcome' }).click({ timeout: 60_000 });
+  const run = await connect();
+  say('open the note');
+  await press(run, '.om-row', 'Welcome');
 
-    const web = (await save(page, 'Web page (HTML)', 'Welcome.html')).toString();
-    assert.match(web, /<h1[^>]*>.*Welcome to OneMark/s);
-    assert.match(web, /<\/html>\s*$/);
+  const web = (await save(run, 'Web page (HTML)', 'Welcome.html')).toString();
+  assert.match(web, /<h1[^>]*>.*Welcome to OneMark/s);
+  assert.match(web, /<\/html>\s*$/);
 
-    const word = unzipSync(await save(page, 'Word (DOCX)', 'Welcome.docx'));
-    assert.match(strFromU8(word['word/document.xml']), /Welcome to OneMark/);
+  const word = unzipSync(await save(run, 'Word (DOCX)', 'Welcome.docx'));
+  assert.match(strFromU8(word['word/document.xml']), /Welcome to OneMark/);
 
-    await chooseExport(page, 'Book (EPUB)');
-    await saveButton();
-    // The first Back can close the keyboard of the dialog only.
-    await until('the app', () => {
-      if (!buttonOnScreen(/^save$/i)) return true;
-      shell('input keyevent KEYCODE_BACK');
-      return false;
-    });
-    await page.getByRole('button', { name: 'More actions' }).click();
-    await expect(page.getByRole('menuitem', { name: 'Export…' })).toBeVisible();
-    assert.deepEqual(exported('Welcome.epub'), [], 'a cancelled export leaves no file');
-    console.log('Android: saved a web page and a Word file, and cancelled a book.');
-  } catch (error) {
-    say('failed');
-    mkdirSync(REPORT, { recursive: true });
-    writeFileSync(`${REPORT}/screen.png`, adb('exec-out', 'screencap -p'));
-    writeFileSync(`${REPORT}/log.txt`, adb('logcat', '-d'));
-    throw error;
-  }
+  await chooseExport(run, 'Book (EPUB)');
+  await saveButton();
+  // The first Back can close the keyboard of the dialog only.
+  await until('the app', () => {
+    if (!buttonOnScreen(/^save$/i)) return true;
+    shell('input keyevent KEYCODE_BACK');
+    return false;
+  });
+  await press(run, 'button', 'More actions');
+  assert(!(await sees(run, 'Exported Welcome.epub')), 'a cancelled export says nothing');
+  assert.deepEqual(exported('Welcome.epub'), [], 'a cancelled export leaves no file');
+  say('saved a web page and a Word file, and cancelled a book');
 }
 
 // A lost connection to the web view waits without an end.
@@ -117,5 +159,8 @@ try {
   process.exit(0);
 } catch (error) {
   console.error(error);
+  mkdirSync(REPORT, { recursive: true });
+  writeFileSync(`${REPORT}/screen.png`, adb('exec-out', 'screencap -p'));
+  writeFileSync(`${REPORT}/log.txt`, adb('logcat', '-d'));
   process.exit(1);
 }
