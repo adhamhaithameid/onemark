@@ -13,6 +13,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A rename or a move of a note or folder repairs the links to it and from it, in `[[wiki]]` and `[text](url)` form.
 - Tags can be renamed or removed in every note: right-click a tag, or press it long on a phone.
 - Search operators: `tag:`, `#`, `path:`, `file:`, `title:`, `content:`, `task-todo:`, `task-done:`, `"exact words"`, `-not` and `OR`.
+- Drag a list item by its bullet, number or task box in Live. Its sub-items go with it, and numbered lists keep counting.
 - Archive: notes in the folder `Archive` stay files, and no list or search shows them until you open it.
 - The browser remembers the folders that you opened (Chrome and Edge). On Windows and Linux, a file opens in the app that already runs.
 - Embeds: `![[Note]]`, `![[Note#Heading]]` and `![[picture.png|300]]`. Daily notes, templates and emoji completion.

@@ -227,7 +227,7 @@ const typewriter = (isOn: () => boolean): Extension =>
   EditorState.transactionExtender.of((tr) => {
     // A click shows the place that the user points at: that must not jump.
     const moves = ['input', 'delete', 'move', 'undo', 'redo', 'select'].some((event) => tr.isUserEvent(event));
-    if (!isOn() || !moves || tr.isUserEvent('select.pointer')) return null;
+    if (!isOn() || !moves || tr.isUserEvent('select.pointer') || tr.isUserEvent('move.drop')) return null;
     return { effects: EditorView.scrollIntoView(EditorSelection.cursor(tr.newSelection.main.head), { y: 'center' }) };
   });
 

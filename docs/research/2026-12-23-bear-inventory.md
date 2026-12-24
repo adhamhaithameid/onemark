@@ -38,7 +38,7 @@
 | Underline, highlighter | — | GitHub does not render them |
 | Fold headings and nested lists (margin arrow, ⌘') | ✅ | `how-to-fold-sections-in-bear` |
 | Move a line up or down | ✅ | editor default, ⌥↑ ⌥↓; Bear uses ⌥⌘↑ |
-| Drag a list item to another place | ✗ | |
+| Drag a list item to another place | ✅ | in Live, by the bullet, number or task box; not in a quote |
 | Toggle a task with ⌘. | ✅ | |
 | ⌘↩ ends editing | ✅ | |
 | Insert date and time (⇧⌘7 to ⇧⌘0) | ◐ | `/` menu only: GitHub uses ⇧⌘7 and ⇧⌘8 for lists |

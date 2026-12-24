@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 import { expect } from '@playwright/test';
 
-import { isMac, mod, open, paste, seed, start, stored, test } from './helpers.js';
+import { edit, isMac, mod, open, paste, seed, start, stored, test } from './helpers.js';
 
 test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
@@ -343,6 +343,57 @@ test('the archive hides a note until it is opened, and gives it back', async ({ 
   await expect(row('a.md')).toBeVisible();
   await expect(entry).toHaveCount(0);
   await expect.poll(() => stored(page, 'a.md')).toContain('# Alpha');
+});
+
+test('a list item moves with the mouse, its sub-items go with it, and its box does not tick', async ({ page }) => {
+  await seed(page, { 'l.md': '# List\n\n- one\n  - kid\n- two\n- [ ] three\n\n1. first\n2. second\n\nend\n' });
+  await open(page, 'List');
+  await edit(page); // the cursor lands in the middle of the text
+  await page.locator('.cm-line', { hasText: 'end' }).click();
+  const text = (): Promise<string> => page.locator('.cm-content').innerText();
+  const line = (name: string) => page.locator('.cm-line', { hasText: name });
+  const middle = async (what: ReturnType<typeof line>) => {
+    const box = (await what.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, low: box.y + box.height - 3, high: box.y + 3 };
+  };
+  const press = async (what: ReturnType<typeof line>): Promise<{ x: number }> => {
+    const from = await middle(what);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x, from.y + 10);
+    return from;
+  };
+
+  // Escape leaves everything as it was.
+  let from = await press(line('one').locator('.ol-bullet'));
+  await page.mouse.move(from.x, (await middle(line('two'))).low, { steps: 4 });
+  await expect(page.locator('.om-drop-line')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.om-drop-line')).toHaveCount(0);
+  await page.mouse.up();
+
+  from = await press(line('one').locator('.ol-bullet'));
+  await page.mouse.move(from.x, (await middle(line('two'))).low, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => stored(page, 'l.md')).toContain('- two\n- one\n  - kid\n- [ ] three');
+
+  // Down and up on the box of a task: it moves, and it stays open.
+  from = await press(line('three').locator('.onemark-task-box'));
+  await page.mouse.move(from.x, (await middle(line('two'))).high, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => stored(page, 'l.md')).toContain('\n\n- [ ] three\n- two\n- one\n  - kid\n');
+  await line('three').locator('input').click();
+  await expect.poll(() => stored(page, 'l.md')).toContain('- [x] three');
+
+  // A number, by the text itself.
+  const second = (await line('second').boundingBox())!;
+  await page.mouse.move(second.x + 9, second.y + second.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(second.x + 9, (await middle(line('first'))).high, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => stored(page, 'l.md')).toContain('1. second\n2. first\n');
+  await page.keyboard.press(`${mod}+z`);
+  await expect.poll(text).toMatch(/first[\s\S]*second/);
 });
 
 test('text size and line height change Read and Live alike', async ({ page }) => {

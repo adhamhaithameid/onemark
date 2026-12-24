@@ -1156,6 +1156,28 @@
   padding-left: 18px;
 }
 
+/* A list item on its way: `live-view/drag-items.ts`. */
+.om-drop-line {
+  position: fixed;
+  z-index: 50;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--om-primary);
+  pointer-events: none;
+}
+.om-dragging-item,
+.om-dragging-item * {
+  cursor: grabbing !important;
+}
+.ol-bullet,
+.onemark-task-box {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .om-fold {
   position: absolute;
   top: 0;
