@@ -84,6 +84,13 @@ jobs:
       - run: pnpm tauri ios init --ci
       - run: cp -f src-tauri/icons/ios/* src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/
       - run: pnpm tauri ios build --debug --target aarch64-sim --ci
+      - name: Export through the save dialog
+        run: |
+          command -v xcodegen || brew install xcodegen
+          apps/web/e2e/device/ios/run.sh "$(find src-tauri/gen/apple/build -name OneMark.app -type d | head -1)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with: { name: device-report-ios, path: device-report/result.xcresult }
 
   android:
     needs: web
@@ -105,11 +112,29 @@ jobs:
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
         with: { workspaces: src-tauri }
-      - run: rustup target add aarch64-linux-android
+      # Phones, and the emulator of this machine.
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
       - run: pnpm tauri android init --ci
       - run: cp -rf src-tauri/icons/android/* src-tauri/gen/android/app/src/main/res/
-      - run: pnpm tauri android build --debug --apk --target aarch64 --ci
+      - run: pnpm tauri android build --debug --apk --target aarch64 x86_64 --ci
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: OneMark-Android
           path: src-tauri/gen/android/app/build/outputs/apk/
+      - name: Let the emulator use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Export through the save dialog
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          script: node apps/web/e2e/device/android-export.mjs "$(find src-tauri/gen/android/app/build/outputs/apk -name '*debug*.apk' | head -1)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with: { name: device-report-android, path: device-report }

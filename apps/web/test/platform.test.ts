@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** The two hosts: what the app gets from Tauri, and from a browser without storage. */
+import { unzipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { browserHost, shellHost } from '../src/platform.js';
@@ -51,6 +52,24 @@ describe('the Tauri host', () => {
       expect(await (await shellHost(ask)).library.exportFiles(files)).toBe('Desktop');
       expect(calls).toContainEqual(['library_export', { files: [{ name: 'a.html', data: 'PHA+' }] }]);
     }
+  });
+
+  it('on a phone: many exported notes are one file, and one note stays as it is', async () => {
+    const calls = tauri({ library_launch: () => launch({ root: '/docs', canPickFolder: false }), library_list_tree: () => [{ name: 'a.md', path: 'a.md', kind: 'file', size: 1, modifiedAt: 1 }], library_export: () => '' });
+    const { library } = await shellHost(ask);
+    const page = (name: string, text: string) => ({ name, bytes: new TextEncoder().encode(text) });
+    await library.exportFiles([page('a.html', '<p>')]);
+    expect(calls).toContainEqual(['library_export', { files: [{ name: 'a.html', data: 'PHA+' }] }]);
+
+    await library.exportFiles([page('a.html', 'one'), page('A.html', 'two'), page('a.html', 'three')]);
+    const [, { files }] = calls.at(-1) as [string, { files: Array<{ name: string; data: string }> }];
+    expect(files.map((file) => file.name)).toEqual(['OneMark notes.zip']);
+    const inside = unzipSync(Uint8Array.from(atob(files[0]!.data), (letter) => letter.charCodeAt(0)));
+    expect(Object.entries(inside).map(([name, bytes]) => [name, new TextDecoder().decode(bytes)])).toEqual([
+      ['a.html', 'one'],
+      ['A 2.html', 'two'],
+      ['a 3.html', 'three'],
+    ]);
   });
 
   it('shows one file with its own journal', async () => {

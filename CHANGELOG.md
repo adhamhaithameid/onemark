@@ -10,6 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Export on phones: the save dialog of the system asks where the file goes. Several notes become one ZIP file.
 - A note in its own window, in the browser and on computers: right-click the note, then Open in new window. Links and images work there, and all windows show the newest text.
 - Trash inside the app, in the browser and on phones: a deleted note or folder waits there until you empty it, and goes back to its place. In the browser a delete was final after a few seconds. On a computer the trash of the system stays in use.
 - Find in a note in Read: Cmd+F or Ctrl+F, or pull the note down with a finger. It also finds text at the far end of a big note. Press the keys twice for the search of the browser.

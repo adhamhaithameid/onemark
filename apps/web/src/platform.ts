@@ -248,11 +248,13 @@ export async function shellHost(ask: Ask): Promise<Host> {
   const markers = new AppDataLibraryStore(invoke);
   const adapter = await adapters.createDesktopAdapter();
 
-  // The web view of the desktop app starts no downloads.
-  const exportFiles: Library['exportFiles'] = async (files) =>
-    invoke<string | null>('library_export', {
+  // The web view starts no downloads, and the dialog of a phone saves one file.
+  const exportFiles: Library['exportFiles'] = async (all) => {
+    const files = launch.canPickFolder || all.length === 1 ? all : [(await import('./export/zip.js')).zipFiles('OneMark notes.zip', all)];
+    return invoke<string | null>('library_export', {
       files: await Promise.all(files.map(async ({ name, bytes }) => ({ name, data: (await readAsUrl(new Blob([bytes as BlobPart]))).split(',')[1] ?? '' }))),
     });
+  };
 
   async function open(root: string, singleFile?: string): Promise<Library> {
     adapter.useRoot(root);

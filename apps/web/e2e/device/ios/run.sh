@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Exports a note in the real iOS app on a new simulator, then looks at the
+# files that the system holds.
+#
+#   apps/web/e2e/device/ios/run.sh <OneMark.app>
+#
+# Needs Xcode with an iOS simulator, and xcodegen.
+set -euo pipefail
+app=$(cd "$1" && pwd)
+cd "$(dirname "$0")"
+report=../../../../../device-report
+mkdir -p "$report"
+
+kind=$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.productFamily == "iPhone")] | last | .identifier')
+runtime=$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.platform == "iOS")] | last | .identifier')
+phone=$(xcrun simctl create OneMark-export "$kind" "$runtime")
+trap 'xcrun simctl shutdown "$phone" || true; xcrun simctl delete "$phone" || true' EXIT
+echo "$kind on $runtime"
+xcrun simctl bootstatus "$phone" -b
+xcrun simctl install "$phone" "$app"
+
+xcodegen generate --quiet
+xcodebuild test -project DeviceTests.xcodeproj -scheme DeviceTests \
+  -destination "id=$phone" -derivedDataPath "$report/build" -resultBundlePath "$report/result.xcresult"
+
+files=$HOME/Library/Developer/CoreSimulator/Devices/$phone/data/Containers
+page=$(find "$files" -name Welcome.html)
+word=$(find "$files" -name Welcome.docx)
+book=$(find "$files" -name Welcome.epub)
+waiting=$(find "$files" -name .onemark-export)
+printf 'page: %s\nword: %s\n' "$page" "$word"
+grep -q 'Welcome to OneMark' "$page"
+grep -q '</html>' "$page"
+unzip -p "$word" word/document.xml | grep -q 'Welcome to OneMark'
+[ -z "$book" ] || { echo "a cancelled export left $book"; exit 1; }
+[ -z "$waiting" ] || { echo "the waiting file is still there: $waiting"; exit 1; }
+echo 'iOS: saved a web page and a Word file, and cancelled a book.'

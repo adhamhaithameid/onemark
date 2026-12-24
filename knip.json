@@ -15,7 +15,11 @@
         "src/parse.worker.ts",
         "service-worker/service-worker.ts",
         "e2e/*.spec.ts",
+        "e2e/device/*.mjs",
         "spikes/**/*.{ts,mjs}"
+      ],
+      "ignoreBinaries": [
+        "adb"
       ]
     },
     "packages/*": {

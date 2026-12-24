@@ -1,0 +1,21 @@
+# The project of the iOS export test. It drives the installed app by its
+# identifier, so it needs nothing from the Xcode project that Tauri makes.
+name: DeviceTests
+options:
+  bundleIdPrefix: com.adhamhaithameid.onemark.tests
+targets:
+  DeviceTests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: '15.0'
+    sources: [ExportTests.swift]
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      SWIFT_VERSION: '5.0'
+      CODE_SIGNING_ALLOWED: NO
+schemes:
+  DeviceTests:
+    build:
+      targets: { DeviceTests: [test] }
+    test:
+      targets: [DeviceTests]
