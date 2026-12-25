@@ -249,6 +249,9 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     );
   }
 
+  /** Room for one line of text above the bottom of a view. */
+  const LINE_ROOM = 40;
+
   /**
    * Another view of the same note, at the same place. The cursor stays when it
    * is on the screen; from Read it goes to the text that the user looks at.
@@ -263,8 +266,10 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       const y = previewPlaces.heightOf(line);
       const box = previewPane.getBoundingClientRect();
       // A page that is not on the screen says nothing about the cursor.
-      isCursorSeen = box.height === 0 || (y >= box.top && y < box.bottom - 40);
-      place = isCursorSeen ? { line, y } : previewPlaces.top();
+      // Seen is seen, also at the very bottom: else the cursor would move away.
+      isCursorSeen = box.height === 0 || (y >= box.top && y < box.bottom);
+      // The whole line must fit above the bottom of the next view.
+      place = isCursorSeen ? { line, y: box.height === 0 ? y : Math.min(y, box.bottom - LINE_ROOM) } : previewPlaces.top();
     } else if (tab) place = placeInEditor(tab.view);
     const show = (): void => {
       if (!tab || !place || view !== next || activeId !== tab.id) return;
