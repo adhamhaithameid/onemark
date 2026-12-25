@@ -26,7 +26,7 @@ import { makeEditorHost } from './workspace/editor-host.js';
 import { toFile } from './workspace/file-format.js';
 import { createTabAutosave } from './workspace/autosave.js';
 import { applyView as applyViewToPanes, type ScrollBox } from './workspace/views.js';
-import { createPreviewPlaces, placeInEditor, showInEditor, type Place } from './workspace/place.js';
+import { createPreviewPlaces, keepInEditor, placeInEditor, type Place } from './workspace/place.js';
 import { createLiveWiring } from './workspace/live.js';
 import { openFind } from './editing.js';
 import { createPreviewRenderer, type PreviewRenderer } from './workspace/preview.js';
@@ -268,7 +268,7 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     } else if (tab) place = placeInEditor(tab.view);
     const show = (): void => {
       if (!tab || !place || view !== next || activeId !== tab.id) return;
-      if (next !== 'read') showInEditor(tab.view, place, isFromRead && !isCursorSeen);
+      if (next !== 'read') keepInEditor(tab.view, place, isFromRead && !isCursorSeen);
       if (next === 'read' || next === 'split') previewPlaces.show(place);
     };
     applyViewToPanes(next, { container, editorPane, previewPane }, savedPreviewScroll, (active) => live.setActive(active, activeTab, show));

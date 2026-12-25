@@ -426,7 +426,9 @@ const byRowName = (a: NativeTreeRow, b: NativeTreeRow): number =>
  * each folder immediately followed by its subtree. Non-visible files drop
  * out (the same markdown filter the per-directory walk applies).
  */
-function orderNativeRows(rows: NativeTreeRow[], visible: (name: string) => boolean): TreeEntry[] {
+export function orderNativeRows(rows: readonly NativeTreeRow[], visible: (name: string) => boolean = (name) => MD_RE.test(name), isLoose = false): TreeEntry[] {
+  // Single files, without the folders around them.
+  if (isLoose) return rows.map((row) => ({ kind: 'file', name: row.name, path: row.path, size: row.size, modifiedAt: row.modifiedAtMs }));
   const byDir = new Map<string, NativeTreeRow[]>();
   for (const row of rows) {
     const dir = row.path.includes('/') ? row.path.slice(0, row.path.lastIndexOf('/')) : '';
@@ -434,17 +436,6 @@ function orderNativeRows(rows: NativeTreeRow[], visible: (name: string) => boole
     if (bucket) bucket.push(row);
     else byDir.set(dir, [row]);
   }
-  // A folder of code holds files, and none of them is for the library.
-  const [withShown, withOther] = [new Set<string>(), new Set<string>()];
-  for (const row of rows) {
-    if (row.kind === 'dir') continue;
-    const above = visible(row.name) ? withShown : withOther;
-    for (let at = row.path.lastIndexOf('/'); at > 0; at = row.path.lastIndexOf('/', at - 1)) {
-      if (above.has(row.path.slice(0, at))) break;
-      above.add(row.path.slice(0, at));
-    }
-  }
-  const holdsOnlyOther = (dir: string): boolean => withOther.has(dir) && !withShown.has(dir);
   const out: TreeEntry[] = [];
   const emit = (dir: string): void => {
     const children = byDir.get(dir) ?? [];
@@ -453,7 +444,6 @@ function orderNativeRows(rows: NativeTreeRow[], visible: (name: string) => boole
       .filter((r) => r.kind !== 'dir' && visible(r.name))
       .sort(byRowName);
     for (const row of dirs) {
-      if (holdsOnlyOther(row.path)) continue;
       out.push({ kind: 'folder', name: row.name, path: row.path, size: 0, modifiedAt: 0 });
       emit(row.path);
     }

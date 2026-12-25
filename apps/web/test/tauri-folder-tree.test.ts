@@ -331,13 +331,4 @@ describe('TauriFolderTree specifics', () => {
       'alpha.md',
     ]);
   });
-
-  it('leaves out a folder that holds only files of other programs', async () => {
-    const { provider, adapter } = await make({});
-    adapter.listTreeNative = async () =>
-      ([['code', 'dir'], ['code/src', 'dir'], ['code/src/main.rs', 'file'], ['code/README.md', 'file'], ['app', 'dir'], ['app/a.ts', 'file'], ['new', 'dir']] as const).map(
-        ([path, kind]) => ({ path, name: path.split('/').pop() as string, kind, size: 1, modifiedAtMs: 1 }),
-      );
-    expect((await provider.listTree()).map((e) => e.path)).toEqual(['code', 'code/README.md', 'new']);
-  });
 });

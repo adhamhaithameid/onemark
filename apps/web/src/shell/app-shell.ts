@@ -69,7 +69,7 @@ export interface Library {
   /** Gives files to the user. The answer is their folder, when there is one to name; null means cancelled. */
   exportFiles(files: ExportedFile[]): Promise<string | null>;
   /** Reports changes that other programs make. */
-  watch?(onChange: () => void): Promise<() => void>;
+  watch?(onChange: (paths?: string[]) => void): Promise<() => void>;
   /** Tells other windows of the app that a file changed. */
   announce?(): void;
   /** Shows a note in a window of its own. Phones have one window. */
@@ -332,7 +332,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     note: (path) => tree.read(refOf(path)).catch(() => null),
     findFile: async (name) => {
       const wanted = name.toLowerCase();
-      return (await tree.listTree()).find((e) => e.kind === 'file' && e.name.toLowerCase() === wanted)?.path ?? null;
+      return index.entries().find((e) => e.kind === 'file' && e.name.toLowerCase() === wanted)?.path ?? null;
     },
     draw: (markdown, path, trail) => drawFrom(markdown, path, trail),
   });
@@ -605,13 +605,13 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   const openTag = (tag: string): void => select({ kind: 'tag', value: tag });
 
   /** Reads the library again: after a change here or by another program. */
-  async function refresh(): Promise<void> {
+  async function refresh(changed?: readonly string[]): Promise<void> {
     if (single) return;
-    await index.refresh();
+    await index.refresh(changed);
     const turn = pinTurn;
-    const [nextOverview, entries, pins, thrown] = await Promise.all([
+    const entries = index.entries();
+    const [nextOverview, pins, thrown] = await Promise.all([
       index.overview({ ...limits(), hidden: ARCHIVE }),
-      tree.listTree(),
       markers.listPinned(library.id).catch(() => []),
       trash?.list().catch(() => []) ?? [],
     ]);
@@ -687,11 +687,14 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
 
   /** The first free name: `Note.md`, `Note 2.md`, … */
   async function freePath(folder: string, name: string): Promise<string> {
-    const taken = new Set((await tree.listTree()).map((e) => e.path.toLowerCase()));
+    const taken = new Set(index.entries().map((e) => e.path.toLowerCase()));
     const stem = name.replace(/\.(md|markdown)$/i, '');
     for (let n = 1; ; n++) {
       const path = inFolder(folder, `${stem}${n === 1 ? '' : ` ${n}`}.md`);
-      if (!taken.has(path.toLowerCase())) return path;
+      if (taken.has(path.toLowerCase())) continue;
+      // A file that came after the last read. One question, and not the whole folder.
+      const isThere = await tree.stat(path).then(() => true, () => false);
+      if (!isThere) return path;
     }
   }
 
@@ -707,7 +710,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       await tree.createFile(free, content);
       path = free;
       await openNote(free, { edit: true, cursor });
-      await refresh();
+      await refresh([free]);
     });
     return path;
   }
@@ -1341,7 +1344,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   /** What a plugin may ask for. The host has checked its rights already. */
   const pluginApp: PluginApp = {
     async files() {
-      const entries = await tree.listTree();
+      const entries = index.entries();
       return {
         files: entries
           .filter((e) => e.kind === 'file' && isNotePath(e.path))
@@ -1473,7 +1476,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   function pickFile(onPick: (path: string) => void): void {
     openPalette('Add a note or an image', async (text) => {
       const words = text.toLowerCase();
-      const files = (await tree.listTree()).filter((e) => e.kind === 'file' && !isCanvas(e.path) && e.path.toLowerCase().includes(words));
+      const files = index.entries().filter((e) => e.kind === 'file' && !isCanvas(e.path) && e.path.toLowerCase().includes(words));
       return files.slice(0, 40).map((file) => ({ label: file.name, detail: folderOf(file.path), run: () => onPick(file.path) }));
     });
   }
@@ -1540,7 +1543,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     const state = tab?.saveState ?? 'idle';
     if (state === 'saved' && lastSave !== 'saved') {
       library.announce?.();
-      void refresh();
+      const path = currentPath();
+      void refresh(path === undefined ? undefined : [path]);
     }
     lastSave = state;
     clearTimeout(infoTimer);
@@ -1561,8 +1565,25 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       )
       .finally(() => (asking = false));
   }
-  const onDiskChange = (): void => {
-    void refresh();
+  let nextFullRead = 0;
+  let fullRead: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Another program changed something. Notes that it names cost little. The
+   * whole library costs more, so a busy folder must not keep the device busy:
+   * the app rests ten times as long as the last read took.
+   */
+  function readAgain(paths?: string[]): void {
+    if (paths?.every(isNotePath)) return void refresh(paths);
+    clearTimeout(fullRead);
+    const read = async (): Promise<void> => {
+      const start = performance.now();
+      await refresh();
+      nextFullRead = performance.now() + 10 * (performance.now() - start);
+    };
+    fullRead = setTimeout(() => void read(), Math.max(0, nextFullRead - performance.now()));
+  }
+  const onDiskChange = (paths?: string[]): void => {
+    readAgain(paths);
     void syncOpenNotes();
   };
   const onVisibility = (): void => {
@@ -1642,6 +1663,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       destroyed = true;
       plugins?.destroy();
       clearTimeout(pluginRefresh);
+      clearTimeout(fullRead);
       stopWatch?.();
       stopTabs();
       stopSwipe();

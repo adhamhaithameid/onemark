@@ -114,8 +114,40 @@ export function placeInEditor(view: EditorView): Place {
   return { line: view.state.doc.lineAt(block.from).number + Math.max(0, Math.min(1, part)), y: box.top };
 }
 
+/** How long the heights of a page that just came on the screen settle, in ms. */
+const SETTLE_TIME = 1200;
+
+/**
+ * Shows a place, and shows it again while late heights move it away: an editor
+ * that was hidden only guesses them, and drawn tables come one by one. The
+ * first touch of the user ends it.
+ */
+export function keepInEditor(view: EditorView, place: Place, moveCursor: boolean): void {
+  showInEditor(view, place, moveCursor);
+  const line = Math.max(1, Math.min(view.state.doc.lines, Math.floor(place.line)));
+  const { doc } = view.state;
+  const settled = performance.now() + SETTLE_TIME;
+  let isTouched = false;
+  const touched = ['wheel', 'pointerdown', 'keydown', 'touchstart'];
+  const end = (): void => void (isTouched = true);
+  for (const name of touched) view.scrollDOM.addEventListener(name, end, { passive: true, once: true });
+  const check = (): void => {
+    if (isTouched || view.state.doc !== doc || performance.now() > settled) {
+      for (const name of touched) view.scrollDOM.removeEventListener(name, end);
+      return;
+    }
+    const top = view.coordsAtPos(doc.line(line).from)?.top;
+    const { scrollTop, scrollHeight, clientHeight } = view.scrollDOM;
+    // At an end of the text it cannot come closer.
+    const isAtEnd = top !== undefined && (top > place.y ? scrollTop + clientHeight >= scrollHeight - 1 : scrollTop <= 0);
+    if (top === undefined || (Math.abs(top - place.y) > 4 && !isAtEnd)) showInEditor(view, place, false);
+    requestAnimationFrame(check);
+  };
+  requestAnimationFrame(check);
+}
+
 /** Puts a line at a height. `moveCursor` also starts the typing there. */
-export function showInEditor(view: EditorView, { line, y }: Place, moveCursor: boolean): void {
+function showInEditor(view: EditorView, { line, y }: Place, moveCursor: boolean): void {
   const { doc } = view.state;
   const target = doc.line(Math.max(1, Math.min(doc.lines, Math.floor(line))));
   const yMargin = Math.max(0, y - view.scrollDOM.getBoundingClientRect().top);

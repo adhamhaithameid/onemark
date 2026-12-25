@@ -241,27 +241,63 @@ pub fn library_reopen(app: AppHandle, folder: String) -> Result<String, String> 
 
 // --- The index ----------------------------------------------------------
 
+fn is_note(path: &str) -> bool {
+    let path = path.to_lowercase();
+    path.ends_with(".md") || path.ends_with(".markdown")
+}
+
+/// Reads one note into the index. A file that is not UTF-8 stays in the list
+/// by its name, and says why it does not open. Gone from the list, it would
+/// look lost.
+fn read_note(index: &mut NoteIndex, root: &str, path: &str, modified_at: u64) {
+    let source = std::fs::read_to_string(Path::new(root).join(path)).unwrap_or_default();
+    index.upsert(path, &source, modified_at);
+}
+
 /// Brings the index up to date with the folder. Only changed files are read.
+/// Returns the listing, so that the page does not walk the folder again.
 #[tauri::command(async)]
-pub fn library_index_folder(library: State<'_, Library>, root: String) -> Result<(), String> {
-    let listing: Vec<(String, u64)> = library_list_tree(library.clone(), root.clone())?
-        .into_iter()
-        .filter(|e| e.kind == TreeKind::File && e.size <= MAX_INDEXED_BYTES)
-        .filter(|e| {
-            let path = e.path.to_lowercase();
-            path.ends_with(".md") || path.ends_with(".markdown")
-        })
-        .map(|e| (e.path, e.modified_at_ms))
+pub fn library_index_folder(
+    library: State<'_, Library>,
+    root: String,
+) -> Result<Vec<TreeEntryDto>, String> {
+    let entries = library_list_tree(library.clone(), root.clone())?;
+    let listing: Vec<(String, u64)> = entries
+        .iter()
+        .filter(|e| e.kind == TreeKind::File && e.size <= MAX_INDEXED_BYTES && is_note(&e.path))
+        .map(|e| (e.path.clone(), e.modified_at_ms))
         .collect();
     let mut index = library.index.lock().map_err(|e| e.to_string())?;
     let times: std::collections::BTreeMap<_, _> = listing.iter().cloned().collect();
     for path in index.sync(&listing) {
-        // A file that is not UTF-8 stays in the list by its name, and says why
-        // it does not open. Gone from the list, it would look lost.
-        let source = std::fs::read_to_string(Path::new(&root).join(&path)).unwrap_or_default();
-        index.upsert(&path, &source, times[&path]);
+        read_note(&mut index, &root, &path, times[&path]);
     }
-    Ok(())
+    Ok(entries)
+}
+
+/// Reads these notes only: after a save, or when the watcher names them.
+/// Returns the ones that are there; the others are gone.
+#[tauri::command(async)]
+pub fn library_index_files(
+    library: State<'_, Library>,
+    root: String,
+    paths: Vec<String>,
+) -> Result<Vec<TreeEntryDto>, String> {
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    library.check(&root, &paths)?;
+    let mut index = library.index.lock().map_err(|e| e.to_string())?;
+    let mut found = Vec::new();
+    for path in paths.into_iter().filter(|path| is_note(path)) {
+        let row = folder_tree::file_row(&root, path);
+        match &row {
+            Some(row) if row.size > MAX_INDEXED_BYTES => index.remove(path),
+            Some(row) if index.is_current(path, row.modified_at_ms) => {}
+            Some(row) => read_note(&mut index, &root, path, row.modified_at_ms),
+            None => index.remove(path),
+        }
+        found.extend(row);
+    }
+    Ok(found)
 }
 
 /// One index request (see `onemark_index::handle`).

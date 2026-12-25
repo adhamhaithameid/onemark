@@ -274,6 +274,7 @@ pub fn run() {
             library::library_open_files,
             library::library_reopen,
             library::library_index_folder,
+            library::library_index_files,
             library::library_index,
             library::library_list_tree,
             library::library_list_dir,

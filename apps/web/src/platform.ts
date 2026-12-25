@@ -294,7 +294,7 @@ export async function shellHost(ask: Ask): Promise<Host> {
         ? {}
         : {
             showExport,
-            watch: (onChange: () => void) => adapter.watchFolder(onChange),
+            watch: (onChange: (paths?: string[]) => void) => adapter.watchFolder(onChange),
             openWindow: (relPath: string) => invoke<void>('library_open_window', { root, relPath }),
           }),
       ...(singleFile === undefined ? {} : { singleFile }),

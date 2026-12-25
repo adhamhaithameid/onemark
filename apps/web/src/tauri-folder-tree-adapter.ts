@@ -48,8 +48,8 @@ export interface DesktopFolderTreeAdapter extends FolderTreeAdapter {
   listTreeNative(root: string): Promise<NativeTreeRow[]>;
   watchFile(path: string, onChange: () => void): Promise<() => void>;
   renameReplace(from: string, to: string): Promise<void>;
-  /** Reports every change in the folder, one call per coalesced batch. */
-  watchFolder(onChange: () => void): Promise<() => void>;
+  /** Reports the changed paths in the folder, one call per coalesced batch. */
+  watchFolder(onChange: (paths: string[]) => void): Promise<() => void>;
   /** Uses a folder that Rust has opened already (start, reopen). */
   useRoot(root: string): void;
   /** Stops the root watcher and the watch core. */
@@ -57,6 +57,15 @@ export interface DesktopFolderTreeAdapter extends FolderTreeAdapter {
 }
 
 type RawKind = 'file' | 'dir' | 'symlink';
+/** A row as Rust writes it. */
+export interface RawRow {
+  name: string;
+  path: string;
+  kind: RawKind;
+  size: number;
+  modified_at_ms: number;
+}
+export const nativeRow = ({ modified_at_ms: modifiedAtMs, ...row }: RawRow): NativeTreeRow => ({ ...row, modifiedAtMs });
 
 export function buildFolderTreeAdapter(bridge: TauriBridge): DesktopFolderTreeAdapter {
   let root: string | null = null;
@@ -150,16 +159,8 @@ export function buildFolderTreeAdapter(bridge: TauriBridge): DesktopFolderTreeAd
     verifyInRootPath: async (rootArg, relPath) =>
       bridge.invoke<string>('library_verify', { root: requireSame(rootArg), relPath }),
     async listTreeNative(rootArg) {
-      const rows = await bridge.invoke<
-        Array<{ name: string; path: string; kind: RawKind; size: number; modified_at_ms: number }>
-      >('library_list_tree', { root: requireSame(rootArg) });
-      return rows.map((row) => ({
-        name: row.name,
-        path: row.path,
-        kind: row.kind,
-        size: row.size,
-        modifiedAtMs: row.modified_at_ms,
-      }));
+      const rows = await bridge.invoke<RawRow[]>('library_list_tree', { root: requireSame(rootArg) });
+      return rows.map(nativeRow);
     },
 
     async openFolder() {
@@ -181,7 +182,8 @@ export function buildFolderTreeAdapter(bridge: TauriBridge): DesktopFolderTreeAd
     async watchFolder(onChange) {
       // A build or a download beside the notes writes files all the time.
       return (await watchCore()).onBatch(({ events }) => {
-        if (events.some(({ path }) => LIBRARY_FILE.test(path))) onChange();
+        const paths = events.map(({ path }) => path).filter((path) => LIBRARY_FILE.test(path));
+        if (paths.length > 0) onChange(paths);
       });
     },
   };

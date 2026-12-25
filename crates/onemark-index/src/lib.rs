@@ -144,6 +144,19 @@ impl NoteIndex {
         self.names.take();
     }
 
+    /// Drops one note.
+    pub fn remove(&mut self, path: &str) {
+        self.notes.remove(path);
+        self.names.take();
+    }
+
+    /// True when the index holds this note as it was at this time.
+    pub fn is_current(&self, path: &str, modified_at: u64) -> bool {
+        self.notes
+            .get(path)
+            .is_some_and(|note| note.modified_at == modified_at)
+    }
+
     /// Drops the notes that are gone and returns the paths that need
     /// [`NoteIndex::upsert`]: new notes and notes with another time.
     pub fn sync(&mut self, listing: &[(String, u64)]) -> Vec<String> {

@@ -44,6 +44,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `<picture>` with a light and a dark version. The app never changes the pixels of an image.
 
 ### Fixed
+- Speed in a big folder: a save, a new note or a change on disk reads that note only. Before, each one read the whole folder, more than once. A new note no longer waits for that.
 - In the installed app the editor had no styles, so the text fell below its line numbers in Edit and Split. The app blocked them by its own security rule.
 - A change of the view keeps the place: the line that you read or write stays at the same height. From Read, Edit started at the top of the note.
 - Live draws the headings and lists again after a change of the width.
