@@ -144,6 +144,19 @@ impl NoteIndex {
         self.names.take();
     }
 
+    /// Drops one note.
+    pub fn remove(&mut self, path: &str) {
+        self.notes.remove(path);
+        self.names.take();
+    }
+
+    /// True when the index holds this note as it was at this time.
+    pub fn is_current(&self, path: &str, modified_at: u64) -> bool {
+        self.notes
+            .get(path)
+            .is_some_and(|note| note.modified_at == modified_at)
+    }
+
     /// Drops the notes that are gone and returns the paths that need
     /// [`NoteIndex::upsert`]: new notes and notes with another time.
     pub fn sync(&mut self, listing: &[(String, u64)]) -> Vec<String> {
@@ -774,6 +787,19 @@ mod tests {
         index.upsert("t.md", "ab abc\n", 1);
         assert!(index.mentions("ab.md").is_empty());
         assert_eq!(index.mentions("abc.md")[0].path, "t.md");
+    }
+
+    #[test]
+    fn one_note_can_be_dropped_and_asked_for_by_its_time() {
+        let mut index = NoteIndex::new();
+        index.upsert("a.md", "A", 1);
+        index.upsert("b.md", "B", 2);
+        assert!(index.is_current("a.md", 1));
+        assert!(!index.is_current("a.md", 2));
+        assert!(!index.is_current("c.md", 1));
+        index.remove("a.md");
+        assert!(!index.is_current("a.md", 1));
+        assert_eq!(index.sync(&[("b.md".to_string(), 2)]), Vec::<String>::new());
     }
 
     #[test]

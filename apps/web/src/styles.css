@@ -562,10 +562,6 @@
   box-shadow: var(--om-shadow-sm);
 }
 
-.om-app[data-view='read'] .om-editor-switch {
-  display: none;
-}
-
 .om-note-body {
   flex: 1;
   display: flex;
@@ -597,6 +593,13 @@
 
 .om-nothing p {
   margin: var(--om-space-2) 0 var(--om-space-5);
+}
+
+.om-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--om-space-2);
 }
 
 .om-app[data-empty='true'] .om-nothing {
@@ -2135,7 +2138,7 @@
   }
 
   .om-columns-button,
-  .om-editor-switch {
+  .om-note-head [data-value='split'] {
     display: none;
   }
 

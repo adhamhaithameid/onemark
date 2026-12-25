@@ -426,7 +426,9 @@ const byRowName = (a: NativeTreeRow, b: NativeTreeRow): number =>
  * each folder immediately followed by its subtree. Non-visible files drop
  * out (the same markdown filter the per-directory walk applies).
  */
-function orderNativeRows(rows: NativeTreeRow[], visible: (name: string) => boolean): TreeEntry[] {
+export function orderNativeRows(rows: readonly NativeTreeRow[], visible: (name: string) => boolean = (name) => MD_RE.test(name), isLoose = false): TreeEntry[] {
+  // Single files, without the folders around them.
+  if (isLoose) return rows.map((row) => ({ kind: 'file', name: row.name, path: row.path, size: row.size, modifiedAt: row.modifiedAtMs }));
   const byDir = new Map<string, NativeTreeRow[]>();
   for (const row of rows) {
     const dir = row.path.includes('/') ? row.path.slice(0, row.path.lastIndexOf('/')) : '';

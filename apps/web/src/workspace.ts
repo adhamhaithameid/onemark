@@ -26,6 +26,7 @@ import { makeEditorHost } from './workspace/editor-host.js';
 import { toFile } from './workspace/file-format.js';
 import { createTabAutosave } from './workspace/autosave.js';
 import { applyView as applyViewToPanes, type ScrollBox } from './workspace/views.js';
+import { createPreviewPlaces, keepInEditor, placeInEditor, type Place } from './workspace/place.js';
 import { createLiveWiring } from './workspace/live.js';
 import { openFind } from './editing.js';
 import { createPreviewRenderer, type PreviewRenderer } from './workspace/preview.js';
@@ -163,6 +164,9 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
       spellcheckOn: editorSpellcheck,
       markdownFactory: () => live.markdownFactory(),
       onDirty: (changed) => tabAutosave?.touch(changed),
+      onScroll: (changed) => {
+        if (view === 'split' && changed.id === activeId) previewPlaces.show(placeInEditor(changed.view));
+      },
       onDocChanged: () => {
         notifyTabsChanged();
         scheduleRender();
@@ -237,11 +241,44 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
   let view: DocumentView = defaultView;
   const viewByDoc = new Map<string, DocumentView>();
   const savedPreviewScroll: ScrollBox = { value: 0 };
+  const previewPlaces = createPreviewPlaces(previewPane, activeDoc);
 
   function applyViewTo(next: DocumentView): void {
     applyViewToPanes(next, { container, editorPane, previewPane }, savedPreviewScroll, (active) =>
       live.setActive(active, activeTab),
     );
+  }
+
+  /** Room for one line of text above the bottom of a view. */
+  const LINE_ROOM = 40;
+
+  /**
+   * Another view of the same note, at the same place. The cursor stays when it
+   * is on the screen; from Read it goes to the text that the user looks at.
+   */
+  function switchView(next: DocumentView): void {
+    const tab = activeTab();
+    const isFromRead = view === 'read';
+    let place: Place | undefined;
+    let isCursorSeen = true;
+    if (tab && isFromRead) {
+      const line = tab.view.state.doc.lineAt(tab.view.state.selection.main.head).number;
+      const y = previewPlaces.heightOf(line);
+      const box = previewPane.getBoundingClientRect();
+      // A page that is not on the screen says nothing about the cursor.
+      // Seen is seen, also at the very bottom: else the cursor would move away.
+      isCursorSeen = box.height === 0 || (y >= box.top && y < box.bottom);
+      // The whole line must fit above the bottom of the next view.
+      place = isCursorSeen ? { line, y: box.height === 0 ? y : Math.min(y, box.bottom - LINE_ROOM) } : previewPlaces.top();
+    } else if (tab) place = placeInEditor(tab.view);
+    const show = (): void => {
+      if (!tab || !place || view !== next || activeId !== tab.id) return;
+      if (next !== 'read') keepInEditor(tab.view, place, isFromRead && !isCursorSeen);
+      if (next === 'read' || next === 'split') previewPlaces.show(place);
+    };
+    applyViewToPanes(next, { container, editorPane, previewPane }, savedPreviewScroll, (active) => live.setActive(active, activeTab, show));
+    view = next;
+    show();
   }
 
   /** Restores the remembered view of a tab's document (76u.2). */
@@ -591,8 +628,8 @@ export function createWorkspace(options: WorkspaceOptions): Workspace {
     },
 
     setView(next: DocumentView): void {
-      applyViewTo(next);
-      view = next;
+      if (next === view) applyViewTo(next);
+      else switchView(next);
       const tab = activeTab();
       if (tab?.ref) viewByDoc.set(tab.ref.id, next);
     },

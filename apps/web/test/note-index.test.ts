@@ -72,4 +72,38 @@ describe('the Tauri index', () => {
     expect(await index.backlinks('a.md')).toEqual([]);
     expect(invoke).toHaveBeenLastCalledWith('library_index', { request: '{"op":"backlinks","path":"a.md"}' });
   });
+
+  const row = (path: string, kind: 'file' | 'dir' = 'file') => ({ name: path.split('/').pop(), path, kind, size: 1, modified_at_ms: 1 });
+
+  it('after the first read, looks at the named notes only', async () => {
+    let some = [row('b.md')];
+    const invoke = vi.fn(async (command: string) => (command === 'library_index_folder' ? [row('a.md'), row('Work', 'dir'), row('Work/c.md')] : some));
+    const index = createShellNoteIndex(invoke as never, '/notes');
+    // Nothing is read yet, so there is nothing to add to.
+    await index.refresh(['b.md']);
+    expect(invoke).toHaveBeenLastCalledWith('library_index_folder', { root: '/notes' });
+    await index.refresh(['a.md', 'b.md']);
+    expect(invoke).toHaveBeenLastCalledWith('library_index_files', { root: '/notes', paths: ['a.md', 'b.md'] });
+    // `a.md` is gone, `b.md` is new, and the others stay.
+    expect(index.entries().map((e) => e.path)).toEqual(['Work', 'Work/c.md', 'b.md']);
+    // A note in a folder that nobody knows: the whole library is read again.
+    some = [row('New/d.md')];
+    await index.refresh(['New/d.md']);
+    expect(invoke).toHaveBeenLastCalledWith('library_index_folder', { root: '/notes' });
+  });
+
+  it('joins the reads that come while one runs, and misses none', async () => {
+    let release: () => void = () => undefined;
+    const invoke = vi.fn((command: string) =>
+      command === 'library_index_folder' ? new Promise((resolve) => (release = () => resolve([]))) : Promise.resolve([]),
+    );
+    const index = createShellNoteIndex(invoke as never, '/notes');
+    const first = index.refresh();
+    void index.refresh(['a.md']);
+    void index.refresh(['b.md']);
+    release();
+    await first;
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual(['library_index_folder', 'library_index_files']);
+    expect(invoke).toHaveBeenLastCalledWith('library_index_files', { root: '/notes', paths: ['a.md', 'b.md'] });
+  });
 });

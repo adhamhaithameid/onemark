@@ -17,7 +17,9 @@
  *   consumers: the Shiki token stylesheet, CodeMirror (StyleModule mounts
  *   `<style>` elements), KaTeX (inline style attributes in math layout) and
  *   Mermaid SVGs (embedded `<style>` blocks). The sanitiser strips `style`
- *   from document content, so the grant covers program output only.
+ *   from document content, so the grant covers program output only. Tauri
+ *   must not add its nonce here: with one, the web view ignores
+ *   'unsafe-inline' and the editor loses its styles.
  * - `img-src 'self' data: https:` — remote images remain allowed pending the
  *   author's Q-C decision (threat model §12); the renderer-level control is
  *   `remoteImages: 'block'` (onemark-5bw.7).

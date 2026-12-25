@@ -174,7 +174,11 @@ test('a section folds in Live and Source, and typewriter mode keeps the line in 
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   const text = page.locator('.cm-content');
   for (const kind of ['Live', 'Source']) {
-    await page.getByRole('button', { name: kind, exact: true }).click();
+    if (kind === 'Source') {
+      await page.getByRole('button', { name: 'More actions' }).click();
+      await page.getByRole('menuitemradio', { name: 'Edit as plain Markdown' }).click();
+      await expect(page.locator('.cm-line', { hasText: '## First' })).toBeVisible();
+    }
     const first = page.locator('.cm-line', { hasText: 'First' });
     await first.hover();
     const arrow = first.locator('.om-fold');

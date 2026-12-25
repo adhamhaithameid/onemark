@@ -21,6 +21,7 @@ import { openLink } from '../link-policy.js';
 import { buildExport, EXPORT_FORMATS } from '../export/index.js';
 import { createTrash, type Trash } from '../trash.js';
 import { newPictures } from '../plugins/new-pictures.js';
+import { noteFolders } from '../note-folders.js';
 import { createPlugins, type PluginApp, type PluginHostOptions, type Plugins } from '../plugins/plugin-host.js';
 import { isNotePath, type NoteIndex, type NoteOverview, type NoteQuery, type NoteRow } from '../note-index.js';
 import { createNotePreview, resolveRelative, scrollToHeading, toggleTask, type NotePreview } from '../note-preview.js';
@@ -63,10 +64,12 @@ export interface Library {
   /** A URL for an image of the library. */
   image(path: string): Promise<string | null>;
   saveImage(path: string, bytes: Uint8Array): Promise<void>;
-  /** Gives files to the user. The answer is their place, when there is one to name; null means cancelled. */
+  /** Shows the last exported file in its folder. */
+  showExport?(): Promise<void>;
+  /** Gives files to the user. The answer is their folder, when there is one to name; null means cancelled. */
   exportFiles(files: ExportedFile[]): Promise<string | null>;
   /** Reports changes that other programs make. */
-  watch?(onChange: () => void): Promise<() => void>;
+  watch?(onChange: (paths?: string[]) => void): Promise<() => void>;
   /** Tells other windows of the app that a file changed. */
   announce?(): void;
   /** Shows a note in a window of its own. Phones have one window. */
@@ -75,6 +78,8 @@ export interface Library {
   singleFile?: string;
   /** A warning about this storage, shown above the notes. */
   notice?: string;
+  /** There is no place for notes yet: this makes one and opens it. */
+  begin?(): Promise<void>;
 }
 
 export interface AppShellOptions {
@@ -113,6 +118,8 @@ const UNTITLED = /^Untitled( \d+)?\.md$/;
 const EMPTY_OVERVIEW: NoteOverview = { notes: 0, untagged: 0, openTasks: 0, tags: [] };
 
 const baseName = (path: string): string => path.split('/').pop() as string;
+/** What the first screen offers, from the menu of the library. */
+const START_ACTIONS = ['Open folder…', 'Open file…', 'Add Markdown files…'];
 const folderOf = (path: string): string => path.split('/').slice(0, -1).join('/');
 const inFolder = (folder: string, name: string): string => (folder === '' ? name : `${folder}/${name}`);
 const refOf = (path: string) => ({ id: path, name: baseName(path), path, size: 0, modifiedAt: 0 });
@@ -149,24 +156,19 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   const saveState = el('span', 'om-save-state');
   const announcer = el('span', 'om-visually-hidden');
   announcer.setAttribute('role', 'alert');
-  const readEdit = segmented<'read' | 'edit'>(
-    'Read or edit',
+  // One switch for one question: what is on the screen?
+  const viewSwitch = segmented<'read' | 'edit' | 'split'>(
+    'View',
     [
       { value: 'read', label: 'Read' },
       { value: 'edit', label: 'Edit' },
+      { value: 'split', label: 'Side by side' },
     ],
-    (value) => setEditing(value === 'edit'),
+    (value) => {
+      if (value === 'read') setEditing(false);
+      else setEditor(value === 'split' ? 'split' : settings.editor === 'source' ? 'source' : 'live');
+    },
   );
-  const editor = segmented<Settings['editor']>(
-    'Editor',
-    [
-      { value: 'live', label: 'Live' },
-      { value: 'source', label: 'Source' },
-      { value: 'split', label: 'Split' },
-    ],
-    (value) => setEditor(value),
-  );
-  editor.el.classList.add('om-editor-switch');
   const pinButton = iconButton('pin', 'Pin note', () => void togglePins([currentPath() ?? ''].filter(Boolean)));
   pinButton.classList.add('om-pin-button');
   const lockButton = iconButton('lock', 'This note is protected from changes', () => toggleReadOnly());
@@ -186,9 +188,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     saveState,
     announcer,
     el('span', 'om-spacer'),
-    editor.el,
     lockButton,
-    readEdit.el,
+    viewSwitch.el,
     ...(single ? [] : [pinButton]),
     infoButton,
     moreButton,
@@ -258,12 +259,21 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   const startNew = el('button', 'om-button om-button--primary', 'New note');
   startNew.type = 'button';
   startNew.addEventListener('click', () => void newNote());
+  const startActions = options
+    .libraryMenu()
+    .filter(({ label }) => START_ACTIONS.includes(label))
+    .map(({ label, run: start }) => {
+      const button = el('button', 'om-button', label);
+      button.type = 'button';
+      button.addEventListener('click', start);
+      return button;
+    });
   const nothing = el(
     'div',
     'om-nothing',
     el('h2', '', 'No note open'),
-    el('p', '', 'Choose a note from the list, drop a Markdown file here, or start a new one.'),
-    startNew,
+    el('p', '', 'Choose a note from the list, or start here. You can also drop Markdown files on this window.'),
+    el('div', 'om-start-actions', startNew, ...startActions),
   );
   const info = createInfoPanel({
     engine,
@@ -322,6 +332,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     note: (path) => tree.read(refOf(path)).catch(() => null),
     findFile: async (name) => {
       const wanted = name.toLowerCase();
+      // Asked from the disk: the first page is drawn before the first read ends.
       return (await tree.listTree()).find((e) => e.kind === 'file' && e.name.toLowerCase() === wanted)?.path ?? null;
     },
     draw: (markdown, path, trail) => drawFrom(markdown, path, trail),
@@ -402,7 +413,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   }
   function setEditor(value: Settings['editor']): void {
     change({ editor: value });
-    if (workspace.view() !== 'read') setView(value);
+    setView(value);
   }
 
   function change(patch: Partial<Settings>): void {
@@ -480,8 +491,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     saveState.textContent = SAVE_TEXT[state];
     saveState.dataset['state'] = state;
     announcer.textContent = state === 'failed' ? 'This note could not be saved. Your text is still here.' : '';
-    readEdit.set(view === 'read' ? 'read' : 'edit');
-    editor.set(settings.editor);
+    viewSwitch.set(view === 'read' || view === 'split' ? view : 'edit');
     lockButton.hidden = !readOnly.has(path);
     pinButton.setAttribute('aria-pressed', String(isPinned));
     setLabel(pinButton, isPinned ? 'Unpin note' : 'Pin note');
@@ -596,20 +606,20 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   const openTag = (tag: string): void => select({ kind: 'tag', value: tag });
 
   /** Reads the library again: after a change here or by another program. */
-  async function refresh(): Promise<void> {
+  async function refresh(changed?: readonly string[]): Promise<void> {
     if (single) return;
-    await index.refresh();
+    await index.refresh(changed);
     const turn = pinTurn;
-    const [nextOverview, entries, pins, thrown] = await Promise.all([
+    const entries = index.entries();
+    const [nextOverview, pins, thrown] = await Promise.all([
       index.overview({ ...limits(), hidden: ARCHIVE }),
-      tree.listTree(),
       markers.listPinned(library.id).catch(() => []),
       trash?.list().catch(() => []) ?? [],
     ]);
     if (destroyed) return;
     trashed = thrown.length;
     overview = nextOverview;
-    folders = entries.filter((e) => e.kind === 'folder' && !e.path.split('/').includes('assets')).map((e) => e.path);
+    folders = noteFolders(entries);
     hasArchive = entries.some((e) => e.kind === 'file' && isArchived(e.path) && isNotePath(e.path));
     canvases = entries.filter((e) => e.kind === 'file' && isCanvas(e.path)).map((e) => e.path);
     if (turn === pinTurn) pinned = new Set(pins.map((entry) => entry.path));
@@ -678,11 +688,14 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
 
   /** The first free name: `Note.md`, `Note 2.md`, … */
   async function freePath(folder: string, name: string): Promise<string> {
-    const taken = new Set((await tree.listTree()).map((e) => e.path.toLowerCase()));
+    const taken = new Set(index.entries().map((e) => e.path.toLowerCase()));
     const stem = name.replace(/\.(md|markdown)$/i, '');
     for (let n = 1; ; n++) {
       const path = inFolder(folder, `${stem}${n === 1 ? '' : ` ${n}`}.md`);
-      if (!taken.has(path.toLowerCase())) return path;
+      if (taken.has(path.toLowerCase())) continue;
+      // A file that came after the last read. One question, and not the whole folder.
+      const isThere = await tree.stat(path).then(() => true, () => false);
+      if (!isThere) return path;
     }
   }
 
@@ -698,12 +711,19 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       await tree.createFile(free, content);
       path = free;
       await openNote(free, { edit: true, cursor });
-      await refresh();
+      await refresh([free]);
     });
     return path;
   }
 
+  /** Without a folder a note would be lost, so this makes one first. */
+  async function beginLibrary(): Promise<boolean> {
+    if (!library.begin) return false;
+    await attempt('The folder was not created.', () => library.begin?.() ?? Promise.resolve());
+    return true;
+  }
   async function newNote(folder = scope.kind === 'folder' ? scope.value : ''): Promise<void> {
+    if (await beginLibrary()) return;
     // In a tag, a new note starts with it: else it would not be in the list.
     const tags = [scope.kind === 'tag' ? scope.value : undefined, tagMarks.workspace()].filter((t) => t !== undefined);
     // `#work/launch` is in `#work` already.
@@ -714,6 +734,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
 
   /** Today's note: opens it, or makes it from its template. */
   async function dailyNote(): Promise<void> {
+    if (await beginLibrary()) return;
     const today = isoDate(new Date());
     const path = `${DAILY_FOLDER}/${today}.md`;
     const exists = await tree.stat(path).then(() => true, () => false);
@@ -1154,16 +1175,12 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   function noteMenu(): Array<MenuItem | '-'> {
     const path = currentPath();
     if (path === undefined) return [{ label: 'New note', icon: 'compose', run: () => void newNote() }];
-    const kinds = ['live', 'source', 'split'] as const;
     return [
-      ...kinds.map((kind) => ({
-        label: `${kind.charAt(0).toUpperCase()}${kind.slice(1)} editor`,
-        checked: settings.editor === kind,
-        run: () => {
-          change({ editor: kind });
-          setView(kind);
-        },
-      })),
+      {
+        label: 'Edit as plain Markdown',
+        checked: settings.editor === 'source',
+        run: () => setEditor(settings.editor === 'source' ? 'live' : 'source'),
+      },
       '-',
       ...(workspace.view() === 'read'
         ? []
@@ -1199,7 +1216,12 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     if (files.length === 0) return;
     await attempt('The export did not work.', async () => {
       const place = await library.exportFiles(files);
-      if (place !== null) toast(`Exported ${files.length === 1 ? files[0]!.name : countNotes(files.length)}${place && ` to ${place}`}`);
+      if (place === null) return;
+      const { showExport } = library;
+      toast(
+        `Exported ${files.length === 1 ? files[0]!.name : countNotes(files.length)}${place && ` to the folder ${place}`}`,
+        showExport && { label: 'Show the file', run: () => void attempt('The folder did not open.', showExport) },
+      );
     });
   }
   function printNote(): void {
@@ -1323,7 +1345,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   /** What a plugin may ask for. The host has checked its rights already. */
   const pluginApp: PluginApp = {
     async files() {
-      const entries = await tree.listTree();
+      const entries = index.entries();
       return {
         files: entries
           .filter((e) => e.kind === 'file' && isNotePath(e.path))
@@ -1455,7 +1477,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   function pickFile(onPick: (path: string) => void): void {
     openPalette('Add a note or an image', async (text) => {
       const words = text.toLowerCase();
-      const files = (await tree.listTree()).filter((e) => e.kind === 'file' && !isCanvas(e.path) && e.path.toLowerCase().includes(words));
+      const files = index.entries().filter((e) => e.kind === 'file' && !isCanvas(e.path) && e.path.toLowerCase().includes(words));
       return files.slice(0, 40).map((file) => ({ label: file.name, detail: folderOf(file.path), run: () => onPick(file.path) }));
     });
   }
@@ -1476,6 +1498,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     const folder = scope.kind === 'folder' ? scope.value : '';
     let lastPath: string | undefined;
     await attempt('The import stopped.', async () => {
+      if (library.begin) throw new Error('open a folder first, so that your notes have a place');
       for (const file of files) {
         if (!isNotePath(file.name) && !file.name.toLowerCase().endsWith('.txt')) continue;
         lastPath = await freePath(folder, file.name.replace(/\.txt$/i, '.md'));
@@ -1521,7 +1544,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     const state = tab?.saveState ?? 'idle';
     if (state === 'saved' && lastSave !== 'saved') {
       library.announce?.();
-      void refresh();
+      const path = currentPath();
+      void refresh(path === undefined ? undefined : [path]);
     }
     lastSave = state;
     clearTimeout(infoTimer);
@@ -1542,8 +1566,25 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       )
       .finally(() => (asking = false));
   }
-  const onDiskChange = (): void => {
-    void refresh();
+  let nextFullRead = 0;
+  let fullRead: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Another program changed something. Notes that it names cost little. The
+   * whole library costs more, so a busy folder must not keep the device busy:
+   * the app rests ten times as long as the last read took.
+   */
+  function readAgain(paths?: string[]): void {
+    if (paths?.every(isNotePath)) return void refresh(paths);
+    clearTimeout(fullRead);
+    const read = async (): Promise<void> => {
+      const start = performance.now();
+      await refresh();
+      nextFullRead = performance.now() + 10 * (performance.now() - start);
+    };
+    fullRead = setTimeout(() => void read(), Math.max(0, nextFullRead - performance.now()));
+  }
+  const onDiskChange = (paths?: string[]): void => {
+    readAgain(paths);
     void syncOpenNotes();
   };
   const onVisibility = (): void => {
@@ -1592,7 +1633,10 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     if (library.singleFile !== undefined) {
       await openNote(library.singleFile);
     } else {
-      await Promise.all([refresh(), restoreSession()]);
+      // A big folder takes a moment, and an empty list would look like lost notes.
+      const slow = setTimeout(() => list.showMessage('Reading your notes…'), 250);
+      await Promise.all([attempt('The library could not be read.', refresh), restoreSession()]);
+      clearTimeout(slow);
       renderHeader();
       void renderList();
       void startPlugins();
@@ -1620,6 +1664,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       destroyed = true;
       plugins?.destroy();
       clearTimeout(pluginRefresh);
+      clearTimeout(fullRead);
       stopWatch?.();
       stopTabs();
       stopSwipe();

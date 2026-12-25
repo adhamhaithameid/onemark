@@ -28,6 +28,8 @@ const MAX_INDEXED_BYTES: u64 = 4 * 1024 * 1024;
 pub struct Library {
     access: Mutex<Access>,
     index: Mutex<NoteIndex>,
+    /// The last exported file, or the folder of several.
+    exported: Mutex<Option<PathBuf>>,
 }
 
 #[derive(Default)]
@@ -198,6 +200,36 @@ pub fn library_pick(app: AppHandle) -> Result<Option<String>, String> {
     }
 }
 
+/// Makes the folder `OneMark` in the documents of the user, and opens it: the
+/// first note needs a place. A folder that is there already stays as it is.
+#[tauri::command(async)]
+pub fn library_begin(app: AppHandle) -> Result<String, String> {
+    let documents = app.path().document_dir().map_err(|e| e.to_string())?;
+    let folder = documents.join("OneMark");
+    std::fs::create_dir_all(&folder).map_err(|e| format!("cannot create the folder: {e}"))?;
+    open_library(&app, &folder)
+}
+
+/// Shows the system file picker and opens what the user picks, each note in its
+/// own window. Nothing is copied.
+#[tauri::command(async)]
+pub fn library_open_files(app: AppHandle) {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("Open Markdown files")
+            .add_filter("Markdown", &["md", "markdown"])
+            .blocking_pick_files();
+        let paths = picked.unwrap_or_default().into_iter();
+        open_paths(&app, paths.filter_map(|p| p.into_path().ok()));
+    }
+    #[cfg(mobile)]
+    let _ = app;
+}
+
 /// Opens a folder that the user picked before. Any other path is refused.
 #[tauri::command(async)]
 pub fn library_reopen(app: AppHandle, folder: String) -> Result<String, String> {
@@ -209,27 +241,63 @@ pub fn library_reopen(app: AppHandle, folder: String) -> Result<String, String> 
 
 // --- The index ----------------------------------------------------------
 
+fn is_note(path: &str) -> bool {
+    let path = path.to_lowercase();
+    path.ends_with(".md") || path.ends_with(".markdown")
+}
+
+/// Reads one note into the index. A file that is not UTF-8 stays in the list
+/// by its name, and says why it does not open. Gone from the list, it would
+/// look lost.
+fn read_note(index: &mut NoteIndex, root: &str, path: &str, modified_at: u64) {
+    let source = std::fs::read_to_string(Path::new(root).join(path)).unwrap_or_default();
+    index.upsert(path, &source, modified_at);
+}
+
 /// Brings the index up to date with the folder. Only changed files are read.
+/// Returns the listing, so that the page does not walk the folder again.
 #[tauri::command(async)]
-pub fn library_index_folder(library: State<'_, Library>, root: String) -> Result<(), String> {
-    let listing: Vec<(String, u64)> = library_list_tree(library.clone(), root.clone())?
-        .into_iter()
-        .filter(|e| e.kind == TreeKind::File && e.size <= MAX_INDEXED_BYTES)
-        .filter(|e| {
-            let path = e.path.to_lowercase();
-            path.ends_with(".md") || path.ends_with(".markdown")
-        })
-        .map(|e| (e.path, e.modified_at_ms))
+pub fn library_index_folder(
+    library: State<'_, Library>,
+    root: String,
+) -> Result<Vec<TreeEntryDto>, String> {
+    let entries = library_list_tree(library.clone(), root.clone())?;
+    let listing: Vec<(String, u64)> = entries
+        .iter()
+        .filter(|e| e.kind == TreeKind::File && e.size <= MAX_INDEXED_BYTES && is_note(&e.path))
+        .map(|e| (e.path.clone(), e.modified_at_ms))
         .collect();
     let mut index = library.index.lock().map_err(|e| e.to_string())?;
     let times: std::collections::BTreeMap<_, _> = listing.iter().cloned().collect();
     for path in index.sync(&listing) {
-        // A file that is not UTF-8 stays in the list by its name, and says why
-        // it does not open. Gone from the list, it would look lost.
-        let source = std::fs::read_to_string(Path::new(&root).join(&path)).unwrap_or_default();
-        index.upsert(&path, &source, times[&path]);
+        read_note(&mut index, &root, &path, times[&path]);
     }
-    Ok(())
+    Ok(entries)
+}
+
+/// Reads these notes only: after a save, or when the watcher names them.
+/// Returns the ones that are there; the others are gone.
+#[tauri::command(async)]
+pub fn library_index_files(
+    library: State<'_, Library>,
+    root: String,
+    paths: Vec<String>,
+) -> Result<Vec<TreeEntryDto>, String> {
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    library.check(&root, &paths)?;
+    let mut index = library.index.lock().map_err(|e| e.to_string())?;
+    let mut found = Vec::new();
+    for path in paths.into_iter().filter(|path| is_note(path)) {
+        let row = folder_tree::file_row(&root, path);
+        match &row {
+            Some(row) if row.size > MAX_INDEXED_BYTES => index.remove(path),
+            Some(row) if index.is_current(path, row.modified_at_ms) => {}
+            Some(row) => read_note(&mut index, &root, path, row.modified_at_ms),
+            None => index.remove(path),
+        }
+        found.extend(row);
+    }
+    Ok(found)
 }
 
 /// One index request (see `onemark_index::handle`).
@@ -400,8 +468,18 @@ pub fn library_export(app: AppHandle, files: Vec<ExportFile>) -> Result<Option<S
             export_into(&folder, &files)?;
             folder
         };
-        let name = place.file_name().unwrap_or(place.as_os_str());
-        Ok(Some(name.to_string_lossy().into_owned()))
+        // The user knows the name of the file, and not where it went.
+        let folder = if files.len() == 1 {
+            place.parent().unwrap_or(&place)
+        } else {
+            &place
+        };
+        let name = folder.file_name().unwrap_or(folder.as_os_str());
+        let name = name.to_string_lossy().into_owned();
+        if let Ok(mut last) = app.state::<Library>().exported.lock() {
+            *last = Some(place);
+        }
+        Ok(Some(name))
     }
     #[cfg(mobile)]
     {
@@ -411,6 +489,20 @@ pub fn library_export(app: AppHandle, files: Vec<ExportFile>) -> Result<Option<S
         let is_saved = save_on_phone(&app, file)?;
         Ok(is_saved.then(String::new))
     }
+}
+
+/// Shows the last exported file in the file manager of the system. The page
+/// cannot name a path here.
+#[tauri::command(async)]
+pub fn library_show_export(app: AppHandle, library: State<'_, Library>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let place = library.exported.lock().map_err(|e| e.to_string())?.clone();
+    let Some(place) = place else {
+        return Ok(());
+    };
+    app.opener()
+        .reveal_item_in_dir(place)
+        .map_err(|e| e.to_string())
 }
 
 /// Android makes an empty file where the user says, and gives an address that
@@ -551,6 +643,8 @@ fn open_note_window(app: &AppHandle, path: &Path, root: Option<&str>) -> Result<
         .title(title)
         .inner_size(860.0, 900.0)
         .min_inner_size(360.0, 400.0)
+        // The page takes dropped files itself.
+        .disable_drag_drop_handler()
         .build()
         .map(|_| ())
         .map_err(|e| format!("cannot open a window for {}: {e}", path.display()))

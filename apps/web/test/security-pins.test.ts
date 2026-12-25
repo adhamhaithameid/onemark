@@ -64,8 +64,15 @@ describe('Tauri capability set (TM-001, TM-010)', () => {
 
 describe('desktop CSP (TM-001)', () => {
   const conf = JSON.parse(shellPath('tauri.conf.json')) as {
-    app: { security: { csp: string } };
+    app: { security: { csp: string; dangerousDisableAssetCspModification?: unknown } };
   };
+
+  it('reaches the app as it is written, for styles only', () => {
+    // Tauri adds a nonce, and with a nonce the web view ignores 'unsafe-inline'.
+    // Then the editor has no styles, and the text falls below its line numbers.
+    expect(conf.app.security.dangerousDisableAssetCspModification).toEqual(['style-src']);
+  });
+
   const csp = conf.app.security.csp;
 
   it('keeps script execution locked to the bundle and WASM', () => {

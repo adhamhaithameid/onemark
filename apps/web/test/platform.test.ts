@@ -33,16 +33,47 @@ describe('the Tauri host', () => {
     expect(host.library.watch).toBeDefined();
     await host.library.index.refresh();
     expect(calls).toContainEqual(['library_index_folder', { root: '/Users/me/notes' }]);
-    expect(host.menu(() => {}, () => {}).map((item) => item.label)).toEqual(['Open folder…', 'me/notes']);
+    expect(host.menu(() => {}, () => {}).map((item) => item.label)).toEqual(['Open folder…', 'Open file…', 'Add Markdown files…', 'me/notes']);
   });
 
-  it('asks for a folder when there is none, and warns that notes are not kept', async () => {
+  it('asks for a folder when there is none, and says where notes go', async () => {
     tauri({ library_launch: () => launch({}), library_pick: () => '/picked' });
     const host = await shellHost(ask);
-    expect(host.library.notice).toContain('Open a folder');
+    expect(host.library.notice).toContain('Your notes are files in a folder');
     const used = vi.fn();
     host.menu(used, () => {})[0]!.run();
     await vi.waitFor(() => expect(used).toHaveBeenCalledWith(expect.objectContaining({ id: '/picked' })));
+  });
+
+  it('makes a first folder with a welcome note, and opens it', async () => {
+    const calls = tauri({
+      library_launch: () => launch({}), library_begin: () => '/docs/OneMark',
+      library_list_tree: () => [], library_list_dir: () => [], library_exists: () => false, library_stat: () => [1, 1],
+    });
+    const host = await shellHost(ask);
+    const used = vi.fn();
+    host.menu(used, () => {});
+    await host.library.begin!();
+    expect(used).toHaveBeenCalledWith(expect.objectContaining({ id: '/docs/OneMark', name: 'OneMark' }));
+    expect(calls.find(([name]) => name === 'library_write')?.[1]).toMatchObject({ root: '/docs/OneMark', relPath: 'Welcome.md' });
+  });
+
+  it('says why a folder did not open', async () => {
+    tauri({ library_launch: () => launch({}), library_pick: () => { throw new Error('cannot read folder'); } });
+    (await shellHost(ask)).menu(() => {}, () => {})[0]!.run();
+    await vi.waitFor(() => expect(document.querySelector('.om-toast')?.textContent).toContain('The folder did not open. Cannot read folder.'));
+  });
+
+  it('adds copies of the files that the user picks', async () => {
+    tauri({ library_launch: () => launch({ root: '/notes' }) });
+    const added = vi.fn();
+    const item = (await shellHost(ask)).menu(() => {}, added).find(({ label }) => label === 'Add Markdown files…');
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function pick(this: HTMLInputElement) {
+      this.dispatchEvent(new Event('change'));
+    });
+    item!.run();
+    click.mockRestore();
+    expect(added).toHaveBeenCalledOnce();
   });
 
   it('lets Rust ask where exported pages go, with and without a folder', async () => {
@@ -99,7 +130,7 @@ describe('the Tauri host', () => {
     expect(host.library.name).toBe('My notes');
     expect(host.library.watch).toBeUndefined();
     expect(host.library.openWindow).toBeUndefined();
-    expect(host.menu(() => {}, () => {})).toEqual([]);
+    expect(host.menu(() => {}, () => {}).map((item) => item.label)).toEqual(['Add Markdown files…']);
     expect(calls.find(([name]) => name === 'library_write')?.[1]).toMatchObject({ relPath: 'Welcome.md' });
   });
 

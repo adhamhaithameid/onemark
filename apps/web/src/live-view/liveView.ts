@@ -331,7 +331,8 @@ export function liveView(scope: RevealScope = 'element', drawBlock?: DrawBlock) 
         // Keeping the set fresh is safe: CodeMirror's redraw reuses the
         // composition's own DOM (hasComposition) and redraws only outside it.
         // Verified on Chromium and WebKit; see the spike browser flows.
-        if (u.docChanged || u.selectionSet || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) {
+        // A change of the width moves other lines on the screen, and not always the viewport.
+        if (u.docChanged || u.selectionSet || u.viewportChanged || u.geometryChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) {
           this.rebuild(u.view);
         }
       }

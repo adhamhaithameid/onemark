@@ -338,18 +338,74 @@ pub fn list_dir(root: &str, rel_path: &str) -> Result<Vec<DirEntryDto>, String> 
 /// Symlinks are reported as `symlink` and never followed — no loop can hang
 /// the walk, and a linked directory cannot widen it. Empty folders appear.
 /// Ordering is the OS readdir order; the provider sorts (code-unit order,
-/// folders before files, per directory).
+/// folders before files, per directory). A folder or file that cannot be read
+/// is left out: one closed folder must not hide all the notes.
 pub fn list_tree(root: &str) -> Result<Vec<TreeEntryDto>, String> {
     let root_canon = std::fs::canonicalize(root).map_err(|e| format!("cannot open folder: {e}"))?;
+    std::fs::read_dir(&root_canon).map_err(|e| format!("cannot read folder: {e}"))?;
     let mut entries = Vec::new();
-    walk(&root_canon, "", &mut entries).map_err(|e| format!("cannot read folder: {e}"))?;
+    walk(&root_canon, "", &mut entries);
     Ok(entries)
 }
 
-fn walk(dir: &Path, prefix: &str, out: &mut Vec<TreeEntryDto>) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let meta = entry.metadata()?; // symlink_metadata: does not follow the leaf link
+/// The mark of a build cache (<https://bford.info/cachedir/>). Cargo, pytest
+/// and others write it, so that tools like this one stay out.
+const CACHE_MARK: &str = "CACHEDIR.TAG";
+
+/// The files that the library lists. Keep in step with `MD_RE` in
+/// `apps/web/src/tauri-folder-tree.ts`.
+pub fn is_listed(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [".md", ".markdown", ".canvas"]
+        .iter()
+        .any(|end| name.ends_with(end))
+}
+
+fn row(
+    path: String,
+    name: String,
+    kind: TreeKind,
+    meta: Option<&std::fs::Metadata>,
+) -> TreeEntryDto {
+    let modified_at_ms = meta
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    TreeEntryDto {
+        name,
+        path,
+        kind,
+        size: meta.map(|m| m.len()).unwrap_or(0),
+        modified_at_ms,
+    }
+}
+
+/// One listed file. `None` when it is gone.
+pub fn file_row(root: &str, rel_path: &str) -> Option<TreeEntryDto> {
+    let path = verify_tree_path(root, rel_path).ok()?;
+    let meta = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+    let name = rel_path.rsplit('/').next().unwrap_or(rel_path).to_string();
+    Some(row(rel_path.to_string(), name, TreeKind::File, Some(&meta)))
+}
+
+/// Adds what the library shows of `dir`. A home folder can hold a million
+/// files, so other files cost no call of their own, and a folder that holds
+/// only them does not show. Returns true when there are such files.
+fn walk(dir: &Path, prefix: &str, out: &mut Vec<TreeEntryDto>) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let entries: Vec<_> = entries.flatten().collect();
+    if entries.iter().any(|entry| entry.file_name() == CACHE_MARK) {
+        return true;
+    }
+    let mut has_other = false;
+    for entry in entries {
+        // Comes with the listing: it does not follow a link.
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
         let name = entry.file_name().to_string_lossy().into_owned();
         // `.git`, `.obsidian`, `.trash` and package folders are not notes,
         // and one of them can hold more files than the whole library.
@@ -361,41 +417,24 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<TreeEntryDto>) -> std::io::Resul
         } else {
             format!("{prefix}/{name}")
         };
-        let kind = if meta.is_symlink() {
-            TreeKind::Symlink
-        } else if meta.is_dir() {
-            TreeKind::Dir
-        } else {
-            TreeKind::File
-        };
-        let modified_at_ms = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
-        let size = if kind == TreeKind::File {
-            meta.len()
-        } else {
-            0
-        };
-        out.push(TreeEntryDto {
-            name,
-            path,
-            kind,
-            size,
-            modified_at_ms,
-        });
-        if kind == TreeKind::Dir {
-            let child_prefix = if prefix.is_empty() {
-                entry.file_name().to_string_lossy().into_owned()
-            } else {
-                format!("{prefix}/{}", entry.file_name().to_string_lossy())
-            };
-            walk(&entry.path(), &child_prefix, out)?;
+        if file_type.is_dir() {
+            let start = out.len();
+            out.push(row(path.clone(), name, TreeKind::Dir, None));
+            let holds_other = walk(&entry.path(), &path, out);
+            has_other |= holds_other;
+            if holds_other && out[start..].iter().all(|e| e.kind == TreeKind::Dir) {
+                out.truncate(start);
+            }
+        } else if file_type.is_symlink() {
+            // Reported whatever its name is: it can point at a folder.
+            out.push(row(path, name, TreeKind::Symlink, None));
+        } else if !is_listed(&name) {
+            has_other = true;
+        } else if let Ok(meta) = entry.metadata() {
+            out.push(row(path, name, TreeKind::File, Some(&meta)));
         }
     }
-    Ok(())
+    has_other
 }
 
 /// Recursive folder copy for `duplicatePath` (the fs plugin copies files
@@ -451,6 +490,50 @@ mod tests {
 
     fn str(path: &Path) -> &str {
         path.to_str().expect("temp path is UTF-8")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_closed_folder_and_a_build_cache_do_not_hide_the_notes() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = temp_dir("closed");
+        fs::create_dir_all(root.join("closed")).expect("dir");
+        fs::create_dir_all(root.join("cache/deep")).expect("dir");
+        fs::write(root.join("cache/CACHEDIR.TAG"), "").expect("file");
+        fs::write(root.join("cache/deep/a.md"), "x").expect("file");
+        fs::write(root.join("note.md"), "x").expect("file");
+        let set = |mode| fs::set_permissions(root.join("closed"), fs::Permissions::from_mode(mode));
+        set(0o000).expect("mode");
+        let listed = list_tree(str(&root));
+        set(0o700).expect("mode");
+        let mut paths: Vec<_> = listed.expect("list").into_iter().map(|e| e.path).collect();
+        paths.sort();
+        assert_eq!(paths, ["closed", "note.md"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_of_other_programs_does_not_show() {
+        let root = temp_dir("other");
+        for dir in ["code/src", "app", "new"] {
+            fs::create_dir_all(root.join(dir)).expect("dir");
+        }
+        for file in [
+            "code/src/main.rs",
+            "code/README.MD",
+            "app/a.ts",
+            "board.canvas",
+        ] {
+            fs::write(root.join(file), "x").expect("file");
+        }
+        let mut paths: Vec<_> = list_tree(str(&root))
+            .expect("list")
+            .into_iter()
+            .map(|e| e.path)
+            .collect();
+        paths.sort();
+        assert_eq!(paths, ["board.canvas", "code", "code/README.MD", "new"]);
+        let _ = fs::remove_dir_all(&root);
     }
 
     // --- verify_tree_path ---

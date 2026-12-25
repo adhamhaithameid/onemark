@@ -20,7 +20,7 @@ import {
 import { createFolderMemory, createIdbFolderStore, type FolderHandle } from './folder-memory.js';
 import { createShellNoteIndex, createWebNoteIndex } from './note-index.js';
 import type { Library } from './shell/app-shell.js';
-import type { MenuItem } from './shell/overlays.js';
+import { attempt, type MenuItem } from './shell/overlays.js';
 import type { KV } from './shell/settings.js';
 
 export interface Host {
@@ -209,18 +209,7 @@ export async function browserHost(ask: Ask): Promise<Host> {
             })),
           ]
         : []),
-      {
-        label: 'Add Markdown files…',
-        icon: 'plus',
-        run: () => {
-          const input = document.createElement('input');
-          input.type = 'file';
-          input.multiple = true;
-          input.accept = '.md,.markdown,.txt,text/markdown,text/plain';
-          input.addEventListener('change', () => importFiles(input.files ?? []));
-          input.click();
-        },
-      },
+      addFiles(importFiles),
       { label: 'My notes', icon: 'notes', run: () => (void memory.leave(), use(own)) },
     ],
   };
@@ -234,6 +223,20 @@ interface Launch {
   canPickFolder: boolean;
   recentFolders: string[];
 }
+
+/** The user picks files, and copies of them go into the library. */
+const addFiles = (importFiles: (files: Iterable<File>) => void): MenuItem => ({
+  label: 'Add Markdown files…',
+  icon: 'plus',
+  run: () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.multiple = true;
+    input.accept = '.md,.markdown,.txt,text/markdown,text/plain';
+    input.addEventListener('change', () => importFiles(input.files ?? []));
+    input.click();
+  },
+});
 
 export async function shellHost(ask: Ask): Promise<Host> {
   const [{ shellInvoke }, { appDataKV }, { AppDataLibraryStore }, adapters, { TauriFolderTree }] = await Promise.all([
@@ -256,7 +259,10 @@ export async function shellHost(ask: Ask): Promise<Host> {
     });
   };
 
-  async function open(root: string, singleFile?: string): Promise<Library> {
+  /** Phones have no window that shows a file in its folder. */
+  const showExport = (): Promise<void> => invoke<void>('library_show_export');
+  let replace: (library: Library) => void = () => undefined;
+  async function open(root: string, singleFile?: string, isNew = false): Promise<Library> {
     adapter.useRoot(root);
     const tree = new TauriFolderTree(adapter, { systemTrash: launch.canPickFolder });
     const storage = new AtomicStorageProvider(
@@ -272,7 +278,7 @@ export async function shellHost(ask: Ask): Promise<Host> {
       console.warn('OneMark: draft recovery failed', error);
     }
     const mobile = !launch.canPickFolder;
-    if (mobile && (await tree.listTree()).length === 0) await tree.createFile('Welcome.md', WELCOME);
+    if ((mobile || isNew) && (await tree.listTree()).length === 0) await tree.createFile('Welcome.md', WELCOME);
     return {
       id: root,
       name: mobile ? 'My notes' : (root.split(/[\\/]/).pop() ?? root),
@@ -287,7 +293,8 @@ export async function shellHost(ask: Ask): Promise<Host> {
       ...(mobile
         ? {}
         : {
-            watch: (onChange: () => void) => adapter.watchFolder(onChange),
+            showExport,
+            watch: (onChange: (paths?: string[]) => void) => adapter.watchFolder(onChange),
             openWindow: (relPath: string) => invoke<void>('library_open_window', { root, relPath }),
           }),
       ...(singleFile === undefined ? {} : { singleFile }),
@@ -298,29 +305,39 @@ export async function shellHost(ask: Ask): Promise<Host> {
   function none(): Library {
     const library = browserLibrary('none', 'OneMark', new MemoryStorage(), undefined, new InMemoryLibraryStore(), ask);
     library.exportFiles = exportFiles;
-    library.notice = 'Open a folder to keep your notes. Until then, notes are lost when you close OneMark.';
+    library.showExport = showExport;
+    library.notice = 'Your notes are files in a folder. Open one, or press New note: OneMark then makes the folder OneMark in your documents.';
+    library.begin = async () => replace(await open(await invoke<string>('library_begin'), undefined, true));
     return library;
   }
 
   return {
     kv,
     library: launch.root === null ? none() : await open(launch.root, launch.file ?? undefined),
-    menu: (use) =>
-      launch.canPickFolder
+    menu: (use, importFiles) => {
+      replace = use;
+      return launch.canPickFolder
         ? [
             {
               label: 'Open folder…',
               icon: 'folder',
-              run: () => void invoke<string | null>('library_pick').then(async (root) => root && use(await open(root))),
+              run: () =>
+                void attempt('The folder did not open.', async () => {
+                  const root = await invoke<string | null>('library_pick');
+                  if (root !== null) use(await open(root));
+                }),
             },
+            { label: 'Open file…', icon: 'note', run: () => void attempt('The file did not open.', () => invoke('library_open_files')) },
+            addFiles(importFiles),
             ...launch.recentFolders.map((folder) => ({
               label: folder.split(/[\\/]/).slice(-2).join('/'),
               icon: 'notes' as const,
               run: () =>
-                void invoke<string>('library_reopen', { folder }).then(async (root) => use(await open(root))),
+                void attempt('The folder did not open.', async () => use(await open(await invoke<string>('library_reopen', { folder })))),
             })),
           ]
-        : [],
+        : [addFiles(importFiles)];
+    },
     async listen(on) {
       const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow');
       const window = getCurrentWebviewWindow();

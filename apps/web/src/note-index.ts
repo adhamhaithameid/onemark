@@ -3,7 +3,10 @@
  * asks the WASM build in the worker; the Tauri app asks the native build.
  * Both answer the same JSON, so the rest of the app sees one interface.
  */
-import type { TreeStorageProvider } from '@onemark/storage';
+import type { TreeEntry, TreeStorageProvider } from '@onemark/storage';
+
+import { nativeRow, type RawRow } from './tauri-folder-tree-adapter.js';
+import { orderNativeRows } from './tauri-folder-tree.js';
 
 export interface NoteRow {
   path: string;
@@ -61,8 +64,13 @@ export interface NoteGraph {
 }
 
 export interface NoteIndex {
-  /** Reads the notes that changed since the last call. */
-  refresh(): Promise<void>;
+  /**
+   * Reads the notes that changed since the last call. With `changed` it looks
+   * at these notes only, and not at the whole library.
+   */
+  refresh(changed?: readonly string[]): Promise<void>;
+  /** The files and folders of the last read. */
+  entries(): readonly TreeEntry[];
   query(query: NoteQuery): Promise<NoteRow[]>;
   overview(limits?: { workspace?: string; hidden?: string }): Promise<NoteOverview>;
   /** The note that a link in `from` means, or null. */
@@ -80,25 +88,53 @@ export interface NoteIndex {
 
 type Ask = (request: string) => Promise<string>;
 
-function client(ask: Ask, refresh: () => Promise<void>): NoteIndex {
+interface Reader {
+  /** Reads the whole library, and gives what is in it. */
+  all(): Promise<TreeEntry[]>;
+  /** Reads these notes only, and gives the ones that are there. */
+  some?(paths: string[]): Promise<TreeEntry[]>;
+}
+
+const folderOf = (path: string): string => path.split('/').slice(0, -1).join('/');
+
+function client(ask: Ask, reader: Reader): NoteIndex {
   const send = async <T>(request: Record<string, unknown>): Promise<T> =>
     JSON.parse(await ask(JSON.stringify(request))) as T;
-  // Two refreshes at the same time would read the same files twice. A call
-  // during a refresh starts one more after it, so no change is missed.
+  let entries: TreeEntry[] = [];
+  let isRead = false;
+
+  async function readAll(): Promise<void> {
+    entries = await reader.all();
+    isRead = true;
+  }
+  async function readSome(paths: Set<string>): Promise<void> {
+    if (!isRead || !reader.some) return readAll();
+    const found = await reader.some([...paths]);
+    const folders = new Set(entries.filter((e) => e.kind === 'folder').map((e) => e.path));
+    // A note in a folder that is not known: the folder is new too.
+    if (found.some(({ path }) => path.includes('/') && !folders.has(folderOf(path)))) return readAll();
+    entries = [...entries.filter((e) => !paths.has(e.path)), ...found];
+  }
+
+  // Two reads at the same time would read the same files twice. A call during
+  // a read starts one more after it, so no change is missed.
   let running: Promise<void> | undefined;
-  let again = false;
+  let waiting: Set<string> | 'all' | undefined;
   const run = async (): Promise<void> => {
-    do {
-      again = false;
-      await refresh();
-    } while (again);
+    while (waiting !== undefined) {
+      const next = waiting;
+      waiting = undefined;
+      await (next === 'all' ? readAll() : readSome(next));
+    }
   };
   return {
-    refresh() {
-      if (running) again = true;
-      else running = run().finally(() => (running = undefined));
+    refresh(changed) {
+      if (changed === undefined || waiting === 'all') waiting = 'all';
+      else waiting = new Set([...(waiting ?? []), ...changed]);
+      running ??= run().finally(() => (running = undefined));
       return running;
     },
+    entries: () => entries,
     query: (query) => send({ op: 'query', query }),
     overview: (limits) => send({ op: 'overview', ...limits }),
     resolve: (target, from) => send({ op: 'resolve', target, from }),
@@ -115,8 +151,9 @@ export const isNotePath = (path: string): boolean => /\.(md|markdown)$/i.test(pa
 
 /** Web: this side reads the files and hands their text to the worker. */
 export function createWebNoteIndex(tree: TreeStorageProvider, ask: Ask): NoteIndex {
-  return client(ask, async () => {
-    const files = (await tree.listTree()).filter((e) => e.kind === 'file' && isNotePath(e.path));
+  return client(ask, { async all() {
+    const entries = await tree.listTree();
+    const files = entries.filter((e) => e.kind === 'file' && isNotePath(e.path));
     const times = new Map(files.map((e) => [e.path, e.modifiedAt]));
     const listing = [...times];
     const stale = JSON.parse(await ask(JSON.stringify({ op: 'sync', listing }))) as string[];
@@ -128,7 +165,8 @@ export function createWebNoteIndex(tree: TreeStorageProvider, ask: Ask): NoteInd
       const source = await tree.read({ id: path, name, path, size: 0, modifiedAt }).catch(() => '');
       await ask(JSON.stringify({ op: 'upsert', path, source, modifiedAt }));
     }
-  });
+    return entries;
+  } });
 }
 
 /** Tauri: Rust reads the folder itself, so no text crosses the bridge. */
@@ -138,6 +176,9 @@ export function createShellNoteIndex(
 ): NoteIndex {
   return client(
     (request) => invoke<string>('library_index', { request }),
-    () => invoke<void>('library_index_folder', { root }),
+    {
+      all: async () => orderNativeRows((await invoke<RawRow[] | null>('library_index_folder', { root }) ?? []).map(nativeRow)),
+      some: async (paths) => orderNativeRows((await invoke<RawRow[]>('library_index_files', { root, paths })).map(nativeRow), undefined, true),
+    },
   );
 }

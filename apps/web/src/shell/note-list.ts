@@ -38,6 +38,8 @@ export interface NoteListState {
 export interface NoteList {
   el: HTMLElement;
   render(state: NoteListState): void;
+  /** Says something in place of the notes, until the next render. */
+  showMessage(text: string): void;
   /** Marks the open note without a new query. */
   setCurrent(path: string | undefined): void;
   /** The open note, or the first one. */
@@ -326,6 +328,10 @@ export function createNoteList(hooks: NoteListHooks): NoteList {
       setPicked(picked);
       if (input.value.trim() !== '') status.textContent = `${next.rows.length} notes found`;
       if (hadFocus && focused) list.querySelector<HTMLElement>(`[data-path="${CSS.escape(focused)}"]`)?.focus();
+    },
+    showMessage(text) {
+      empty.hidden = false;
+      empty.textContent = text;
     },
     setCurrent,
     pick: (path) => setPicked([...picked, path]),
