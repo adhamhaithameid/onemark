@@ -536,7 +536,7 @@ describe('managing files', () => {
     chosen('Pic.md'); // the open note is chosen with it
     barButton('Export');
     press('Web page (HTML)');
-    await vi.waitFor(() => expect(toast()).toContain('Exported 2 notes to Desktop'));
+    await vi.waitFor(() => expect(toast()).toContain('Exported 2 notes to the folder Desktop'));
     const pages = exportFiles.mock.calls[0]![0];
     expect(pages.map(({ name }) => name).sort()).toEqual(['Home.html', 'Pic.html']);
     const page = new TextDecoder().decode(pages.find(({ name }) => name === 'Pic.html')!.bytes);

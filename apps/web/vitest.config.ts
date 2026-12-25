@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     exclude: ['**/node_modules/**', 'e2e/**'],
     // 5 s is too short for a cold start on a busy machine (onemark-7et.4.1).
+    setupFiles: ['test/setup.ts'],
     testTimeout: 30_000,
     hookTimeout: 30_000,
     // More workers than half the cores only wait for each other.

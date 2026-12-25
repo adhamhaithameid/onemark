@@ -160,10 +160,10 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
       { value: 'comfortable', label: 'Comfortable' },
       { value: 'wide', label: 'Wide' },
     ]),
-    choice('editor', 'Editor', [
-      { value: 'live', label: 'Live' },
-      { value: 'source', label: 'Source' },
-      { value: 'split', label: 'Split' },
+    choice('editor', 'Edit opens', [
+      { value: 'live', label: 'The finished page' },
+      { value: 'source', label: 'Plain Markdown' },
+      { value: 'split', label: 'Side by side' },
     ]),
     choice('liveStyle', 'Live editor shows Markdown for', [
       { value: 'element', label: 'The word' },

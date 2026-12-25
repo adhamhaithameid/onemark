@@ -10,6 +10,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- One switch for the view of a note: Read, Edit, Side by side. Edit opens the finished page or plain Markdown: see More actions.
+- In the desktop app: Open file… and Add Markdown files… in the menu of the library, and files that you drop on the window. On phones: Add Markdown files….
+- The first screen offers what to do. Without a folder, New note makes the folder OneMark in your documents, so no note is lost.
 - Export on phones: the save dialog of the system asks where the file goes. Several notes become one ZIP file.
 - A note in its own window, in the browser and on computers: right-click the note, then Open in new window. Links and images work there, and all windows show the newest text.
 - Trash inside the app, in the browser and on phones: a deleted note or folder waits there until you empty it, and goes back to its place. In the browser a delete was final after a few seconds. On a computer the trash of the system stays in use.
@@ -41,6 +44,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `<picture>` with a light and a dark version. The app never changes the pixels of an image.
 
 ### Fixed
+- In the installed app the editor had no styles, so the text fell below its line numbers in Edit and Split. The app blocked them by its own security rule.
+- A change of the view keeps the place: the line that you read or write stays at the same height. From Read, Edit started at the top of the note.
+- Live draws the headings and lists again after a change of the width.
+- A big folder, such as the desktop, opens: OneMark stays out of build folders, a folder that it may not read does not stop it, and it says that it reads. An error shows as a message.
+- After an export, the message names the folder, and Show the file opens it. It named the file twice before.
+- The library shows folders with notes and empty ones, and not each folder of code.
 - The lock showed on every note. Now only a protected note has it.
 - A window with one file shows changes by other programs at once. Two such windows no longer share one recovery file.
 - In the browser, a second note goes to the archive, and a folder can be renamed, moved and duplicated. OneMark took a folder that was there for an error.

@@ -41,6 +41,8 @@ export interface EditorHostParams {
   markdownFactory: () => LanguageSupport;
   previewPane: HTMLElement;
   /** Drives the shared preview from the active tab (dirty marking is local). */
+  /** The user or a command scrolled the text. */
+  onScroll: (tab: Tab) => void;
   onDocChanged: (tab: Tab) => void;
   /** Every changed tab reports here, also a hidden one: autosave saves it (onemark-b97). */
   onDirty: (tab: Tab) => void;
@@ -111,7 +113,7 @@ export function makeEditorHost(params: EditorHostParams): Tab {
     saveState: 'idle',
     view,
     host,
-    unbindScroll: bindScrollSync(view.scrollDOM, params.previewPane),
+    unbindScroll: bindScrollSync(view.scrollDOM, () => params.onScroll(tab)),
     liveComp,
     langComp,
     load(file) {

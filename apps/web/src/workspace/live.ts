@@ -55,8 +55,8 @@ function gfm(extension: MarkdownExtension = []): LanguageSupport {
 export interface LiveWiring {
   /** True while the active view is Live (or a switch into it is pending). */
   isWanted(): boolean;
-  /** Switch Live on/off for the currently active tab. */
-  setActive(active: boolean, activeTab: () => Tab | undefined): void;
+  /** Switch Live on/off for the currently active tab. `onReady` runs when the first load took a while. */
+  setActive(active: boolean, activeTab: () => Tab | undefined, onReady?: () => void): void;
   /** Dispatch Live into `tab` when it becomes active mid-Live. */
   applyToTab(tab: Tab): void;
   /** Change the reveal scope; touches only a tab that shows Live right now. */
@@ -89,7 +89,7 @@ export function createLiveWiring(initialScope: RevealScope, drawBlock?: DrawBloc
   return {
     isWanted: () => wanted,
 
-    setActive(active, activeTab) {
+    setActive(active, activeTab, onReady) {
       wanted = active;
       if (active) {
         if (!liveModule) {
@@ -101,6 +101,7 @@ export function createLiveWiring(initialScope: RevealScope, drawBlock?: DrawBloc
             extensionsModule = ext;
             if (!wanted) return;
             applyToTab(activeTab());
+            onReady?.();
             // Tabs created before the load get the parser extensions on
             // their next Live activation; no eager dispatch per tab here.
           });

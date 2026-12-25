@@ -102,6 +102,20 @@ describe('buildFolderTreeAdapter', () => {
     expect(seen).not.toHaveBeenCalled();
   });
 
+  it('does not wake up for files that are no part of the library', async () => {
+    const { bridge, emit } = fakeBridge();
+    const adapter = buildFolderTreeAdapter(bridge);
+    adapter.useRoot(ROOT);
+    const seen = vi.fn();
+    await adapter.watchFolder(seen);
+    emit({ type: { create: { kind: 'file' } }, paths: [`${ROOT}/code/main.o`, `${ROOT}/code/app.ts`] });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(seen).not.toHaveBeenCalled();
+    emit({ type: { create: { kind: 'folder' } }, paths: [`${ROOT}/New folder`] });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(seen).toHaveBeenCalledOnce();
+  });
+
   it('reads Windows paths from the watcher', async () => {
     const { bridge, emit } = fakeBridge();
     const adapter = buildFolderTreeAdapter(bridge);

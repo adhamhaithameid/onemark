@@ -28,6 +28,8 @@ const MAX_INDEXED_BYTES: u64 = 4 * 1024 * 1024;
 pub struct Library {
     access: Mutex<Access>,
     index: Mutex<NoteIndex>,
+    /// The last exported file, or the folder of several.
+    exported: Mutex<Option<PathBuf>>,
 }
 
 #[derive(Default)]
@@ -196,6 +198,36 @@ pub fn library_pick(app: AppHandle) -> Result<Option<String>, String> {
         let _ = app;
         Ok(None)
     }
+}
+
+/// Makes the folder `OneMark` in the documents of the user, and opens it: the
+/// first note needs a place. A folder that is there already stays as it is.
+#[tauri::command(async)]
+pub fn library_begin(app: AppHandle) -> Result<String, String> {
+    let documents = app.path().document_dir().map_err(|e| e.to_string())?;
+    let folder = documents.join("OneMark");
+    std::fs::create_dir_all(&folder).map_err(|e| format!("cannot create the folder: {e}"))?;
+    open_library(&app, &folder)
+}
+
+/// Shows the system file picker and opens what the user picks, each note in its
+/// own window. Nothing is copied.
+#[tauri::command(async)]
+pub fn library_open_files(app: AppHandle) {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("Open Markdown files")
+            .add_filter("Markdown", &["md", "markdown"])
+            .blocking_pick_files();
+        let paths = picked.unwrap_or_default().into_iter();
+        open_paths(&app, paths.filter_map(|p| p.into_path().ok()));
+    }
+    #[cfg(mobile)]
+    let _ = app;
 }
 
 /// Opens a folder that the user picked before. Any other path is refused.
@@ -400,8 +432,18 @@ pub fn library_export(app: AppHandle, files: Vec<ExportFile>) -> Result<Option<S
             export_into(&folder, &files)?;
             folder
         };
-        let name = place.file_name().unwrap_or(place.as_os_str());
-        Ok(Some(name.to_string_lossy().into_owned()))
+        // The user knows the name of the file, and not where it went.
+        let folder = if files.len() == 1 {
+            place.parent().unwrap_or(&place)
+        } else {
+            &place
+        };
+        let name = folder.file_name().unwrap_or(folder.as_os_str());
+        let name = name.to_string_lossy().into_owned();
+        if let Ok(mut last) = app.state::<Library>().exported.lock() {
+            *last = Some(place);
+        }
+        Ok(Some(name))
     }
     #[cfg(mobile)]
     {
@@ -411,6 +453,20 @@ pub fn library_export(app: AppHandle, files: Vec<ExportFile>) -> Result<Option<S
         let is_saved = save_on_phone(&app, file)?;
         Ok(is_saved.then(String::new))
     }
+}
+
+/// Shows the last exported file in the file manager of the system. The page
+/// cannot name a path here.
+#[tauri::command(async)]
+pub fn library_show_export(app: AppHandle, library: State<'_, Library>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let place = library.exported.lock().map_err(|e| e.to_string())?.clone();
+    let Some(place) = place else {
+        return Ok(());
+    };
+    app.opener()
+        .reveal_item_in_dir(place)
+        .map_err(|e| e.to_string())
 }
 
 /// Android makes an empty file where the user says, and gives an address that
@@ -551,6 +607,8 @@ fn open_note_window(app: &AppHandle, path: &Path, root: Option<&str>) -> Result<
         .title(title)
         .inner_size(860.0, 900.0)
         .min_inner_size(360.0, 400.0)
+        // The page takes dropped files itself.
+        .disable_drag_drop_handler()
         .build()
         .map(|_| ())
         .map_err(|e| format!("cannot open a window for {}: {e}", path.display()))

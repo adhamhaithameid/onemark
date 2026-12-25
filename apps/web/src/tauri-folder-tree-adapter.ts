@@ -40,6 +40,9 @@ function normaliseWatchType(type: unknown): 'created' | 'modified' | 'deleted' |
   return 'modified';
 }
 
+/** Notes, canvases and pictures; a name without a dot can be a folder. */
+const LIBRARY_FILE = /(?:^|\/)[^./]+$|\.(?:md|markdown|canvas|png|jpe?g|gif|webp|avif|svg)$/i;
+
 export interface DesktopFolderTreeAdapter extends FolderTreeAdapter {
   verifyInRootPath(root: string, relPath: string): Promise<string>;
   listTreeNative(root: string): Promise<NativeTreeRow[]>;
@@ -176,7 +179,10 @@ export function buildFolderTreeAdapter(bridge: TauriBridge): DesktopFolderTreeAd
       });
     },
     async watchFolder(onChange) {
-      return (await watchCore()).onBatch(() => onChange());
+      // A build or a download beside the notes writes files all the time.
+      return (await watchCore()).onBatch(({ events }) => {
+        if (events.some(({ path }) => LIBRARY_FILE.test(path))) onChange();
+      });
     },
   };
 }

@@ -128,6 +128,11 @@ async function main() {
   const run = await connect();
   say('open the note');
   await press(run, '.om-row', 'Welcome');
+  // The editor brings its own styles, and only a real app shows whether its
+  // content policy lets them in: a browser test does not have that policy.
+  await press(run, 'button', 'Edit');
+  await until('the styles of the editor', () => run(() => getComputedStyle(document.querySelector('.cm-scroller') ?? document.body).display === 'flex'));
+  await press(run, 'button', 'Read');
 
   const web = (await save(run, 'Web page (HTML)', 'Welcome.html')).toString();
   assert.match(web, /<h1[^>]*>.*Welcome to OneMark/s);

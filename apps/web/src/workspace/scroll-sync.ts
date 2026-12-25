@@ -1,16 +1,17 @@
 /**
- * Proportional scroll sync (task 1.16). The AST carries exact positions for
- * a future precise mapping; v1 keeps panes aligned by scroll fraction. The
- * binding hangs off the tab's own scroller so each tab syncs independently.
+ * Side by side, the page follows the text: the same line stands at the same
+ * height. The binding hangs off the tab's own scroller, so each tab syncs
+ * alone. `follow` runs at most once for each frame.
  */
-
-export function bindScrollSync(from: HTMLElement, to: HTMLElement): () => void {
+export function bindScrollSync(from: HTMLElement, follow: () => void): () => void {
+  let frame = 0;
   const handler = (): void => {
-    const fromMax = from.scrollHeight - from.clientHeight;
-    const toMax = to.scrollHeight - to.clientHeight;
-    if (fromMax <= 0 || toMax <= 0) return;
-    to.scrollTop = (from.scrollTop / fromMax) * toMax;
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(follow);
   };
   from.addEventListener('scroll', handler, { passive: true });
-  return () => from.removeEventListener('scroll', handler);
+  return () => {
+    cancelAnimationFrame(frame);
+    from.removeEventListener('scroll', handler);
+  };
 }

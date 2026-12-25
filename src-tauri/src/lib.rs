@@ -270,6 +270,8 @@ pub fn run() {
             library::library_launch,
             library::library_open_window,
             library::library_pick,
+            library::library_begin,
+            library::library_open_files,
             library::library_reopen,
             library::library_index_folder,
             library::library_index,
@@ -290,6 +292,7 @@ pub fn run() {
             library::library_read_image,
             library::library_write_image,
             library::library_export,
+            library::library_show_export,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the OneMark shell")

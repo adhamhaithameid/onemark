@@ -338,18 +338,29 @@ pub fn list_dir(root: &str, rel_path: &str) -> Result<Vec<DirEntryDto>, String> 
 /// Symlinks are reported as `symlink` and never followed — no loop can hang
 /// the walk, and a linked directory cannot widen it. Empty folders appear.
 /// Ordering is the OS readdir order; the provider sorts (code-unit order,
-/// folders before files, per directory).
+/// folders before files, per directory). A folder or file that cannot be read
+/// is left out: one closed folder must not hide all the notes.
 pub fn list_tree(root: &str) -> Result<Vec<TreeEntryDto>, String> {
     let root_canon = std::fs::canonicalize(root).map_err(|e| format!("cannot open folder: {e}"))?;
+    std::fs::read_dir(&root_canon).map_err(|e| format!("cannot read folder: {e}"))?;
     let mut entries = Vec::new();
-    walk(&root_canon, "", &mut entries).map_err(|e| format!("cannot read folder: {e}"))?;
+    walk(&root_canon, "", &mut entries);
     Ok(entries)
 }
 
-fn walk(dir: &Path, prefix: &str, out: &mut Vec<TreeEntryDto>) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let meta = entry.metadata()?; // symlink_metadata: does not follow the leaf link
+/// The mark of a build cache (<https://bford.info/cachedir/>). Cargo, pytest
+/// and others write it, so that tools like this one stay out.
+const CACHE_MARK: &str = "CACHEDIR.TAG";
+
+fn walk(dir: &Path, prefix: &str, out: &mut Vec<TreeEntryDto>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        // symlink_metadata: does not follow the leaf link
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
         let name = entry.file_name().to_string_lossy().into_owned();
         // `.git`, `.obsidian`, `.trash` and package folders are not notes,
         // and one of them can hold more files than the whole library.
@@ -368,6 +379,9 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<TreeEntryDto>) -> std::io::Resul
         } else {
             TreeKind::File
         };
+        if kind == TreeKind::Dir && entry.path().join(CACHE_MARK).exists() {
+            continue;
+        }
         let modified_at_ms = meta
             .modified()
             .ok()
@@ -392,10 +406,9 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<TreeEntryDto>) -> std::io::Resul
             } else {
                 format!("{prefix}/{}", entry.file_name().to_string_lossy())
             };
-            walk(&entry.path(), &child_prefix, out)?;
+            walk(&entry.path(), &child_prefix, out);
         }
     }
-    Ok(())
 }
 
 /// Recursive folder copy for `duplicatePath` (the fs plugin copies files
@@ -451,6 +464,26 @@ mod tests {
 
     fn str(path: &Path) -> &str {
         path.to_str().expect("temp path is UTF-8")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_closed_folder_and_a_build_cache_do_not_hide_the_notes() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = temp_dir("closed");
+        fs::create_dir_all(root.join("closed")).expect("dir");
+        fs::create_dir_all(root.join("cache/deep")).expect("dir");
+        fs::write(root.join("cache/CACHEDIR.TAG"), "").expect("file");
+        fs::write(root.join("cache/deep/a.md"), "x").expect("file");
+        fs::write(root.join("note.md"), "x").expect("file");
+        let set = |mode| fs::set_permissions(root.join("closed"), fs::Permissions::from_mode(mode));
+        set(0o000).expect("mode");
+        let listed = list_tree(str(&root));
+        set(0o700).expect("mode");
+        let mut paths: Vec<_> = listed.expect("list").into_iter().map(|e| e.path).collect();
+        paths.sort();
+        assert_eq!(paths, ["closed", "note.md"]);
+        let _ = fs::remove_dir_all(&root);
     }
 
     // --- verify_tree_path ---
