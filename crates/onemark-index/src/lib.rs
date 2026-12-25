@@ -790,6 +790,19 @@ mod tests {
     }
 
     #[test]
+    fn one_note_can_be_dropped_and_asked_for_by_its_time() {
+        let mut index = NoteIndex::new();
+        index.upsert("a.md", "A", 1);
+        index.upsert("b.md", "B", 2);
+        assert!(index.is_current("a.md", 1));
+        assert!(!index.is_current("a.md", 2));
+        assert!(!index.is_current("c.md", 1));
+        index.remove("a.md");
+        assert!(!index.is_current("a.md", 1));
+        assert_eq!(index.sync(&[("b.md".to_string(), 2)]), Vec::<String>::new());
+    }
+
+    #[test]
     fn sync_drops_missing_notes_and_reports_changed_ones() {
         let mut index = library();
         let listing = [

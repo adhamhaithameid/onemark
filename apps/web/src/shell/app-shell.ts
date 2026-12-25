@@ -332,7 +332,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     note: (path) => tree.read(refOf(path)).catch(() => null),
     findFile: async (name) => {
       const wanted = name.toLowerCase();
-      return index.entries().find((e) => e.kind === 'file' && e.name.toLowerCase() === wanted)?.path ?? null;
+      // Asked from the disk: the first page is drawn before the first read ends.
+      return (await tree.listTree()).find((e) => e.kind === 'file' && e.name.toLowerCase() === wanted)?.path ?? null;
     },
     draw: (markdown, path, trail) => drawFrom(markdown, path, trail),
   });
