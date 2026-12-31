@@ -1,249 +1,258 @@
 import type { Metadata } from 'next';
+import { ThemePicker } from './theme-picker';
 
 export const metadata: Metadata = {
-  title: 'GitHub-identical Markdown, offline',
+  title: { absolute: 'OneMark: Markdown notes, drawn as GitHub draws them' },
 };
 
-const SCOREBOARD = [
-  { label: 'CommonMark 0.31.2', value: '652/652', note: '100% of the spec suite' },
-  { label: 'GFM extensions', value: '22/22', note: 'tables, tasks, alerts, footnotes…' },
-  { label: 'GitHub parity', value: '100%', note: 'of 49 gated golden documents' },
-  { label: 'XSS blocked', value: '93/93', note: 'verified in 3 real engines' },
-  { label: 'Network calls', value: '0', note: 'highlighting, math & diagrams bundled' },
-  { label: 'Payload', value: '0.67 MB', note: 'of the 2 MB budget, gzipped' },
-];
+const REPO = 'https://github.com/adhamhaithameid/onemark';
+/** `../app/` on GitHub Pages, where the site is below the hub; `./app/` on its own domain. */
+const APP = process.env.ONEMARK_APP_PATH ?? '../app/';
+const IMAGES = `${(process.env.ONEMARK_BASE ?? '').replace(/\/+$/, '')}/shots`;
 
-const FEATURES = [
-  {
-    title: 'Verified, not claimed',
-    body: 'Every release is diffed against GitHub\u2019s own POST /markdown renderer over a frozen 74-document golden corpus. Differences become named normalization rules or bugs — never vibes.',
-  },
-  {
-    title: 'Fully offline',
-    body: 'Shiki highlighting, KaTeX math and Mermaid diagrams ship inside the app. Paste, drop, edit and render with the network cable pulled.',
-  },
-  {
-    title: 'Sanitized by architecture',
-    body: 'The shipping path sanitizes through a curated allowlist before anything reaches your DOM, hardened by a 93-vector attack corpus that is proven live without it.',
-  },
-  {
-    title: 'One engine, everywhere',
-    body: 'comrak (the Rust CommonMark/GFM parser) compiles to WASM for the web and to native for desktop — byte-identical output, proven by a cross-platform determinism suite.',
-  },
-  {
-    title: 'Editor that stays out of the way',
-    body: 'A split view: CodeMirror source on the left, live GitHub-style preview on the right, scroll-synced, parsed off the main thread.',
-  },
-  {
-    title: 'Yours, deliberately',
-    body: 'No accounts, no first-party server, no telemetry by default. Sync, when you opt in, goes to storage you already own.',
-  },
-];
+const PROOF = [
+  ['CommonMark 0.31.2 tests', '652 of 652'],
+  ['GitHub Flavored Markdown tests', '22 of 22'],
+  ['Real documents that match GitHub', '49 of 49'],
+  ['Script attacks blocked, in 3 browser engines', '93 of 93'],
+  ['First load, compressed', '1.0 MB'],
+] as const;
+
+const WRITING = [
+  ['It finishes your words', 'OneMark learns from your own notes, on your device, and shows the rest of the word in grey. Press Tab to take it.'],
+  ['It writes what you say', 'Speak, and the text goes in your note. OneMark uses the recogniser on your device when there is one, and asks you before anything else.'],
+  ['It works with Shortcuts', 'The Mac app opens onemark:// links, so a shortcut can add a quick note. Siri can run a shortcut by its name.'],
+  ['It works from the keyboard', 'Every command has a place in the command palette, and most have a key.'],
+] as const;
 
 const COMPARE = [
-  ['GitHub-identical GFM', 'Yes — verified', 'Different dialect', 'Different dialect', 'Partial', 'Partial'],
-  ['Works offline', 'Yes', 'Yes', 'Yes', 'Yes', 'Yes'],
-  ['Syntax highlighting', 'Shiki, bundled', 'Own engine', 'Own engine', 'Own engine', 'Own engine'],
-  ['Math + diagrams', 'KaTeX + Mermaid, bundled', 'Plugins', 'Plugins', 'Plugins', 'Partial'],
-  ['Shows GitHub\u2019s exact HTML', 'Yes', 'No', 'No', 'No', 'No'],
-  ['Open source proof harness', 'Yes', '—', '—', '—', '—'],
-];
+  ['Draws Markdown as GitHub does', 'Yes, tested', 'Its own style', 'Its own style'],
+  ['Notes are plain files', 'Yes', 'Yes', 'No, a database'],
+  ['Links, tags and a graph', 'Yes', 'Yes', 'Links and tags'],
+  ['Plugins', 'Obsidian plugins, in a closed box', 'Yes, with full access', 'No'],
+] as const;
 
 const FAQ = [
   {
-    q: 'What does "GitHub-identical" actually mean?',
-    a: 'OneMark\u2019s HTML output is compared, structurally, against GitHub\u2019s own renderer for a frozen 74-document corpus of real project documentation. Differences are either named normalization rules (GitHub-side chrome like nofollow links or camo image proxies) or real bugs we fix. The corpus, the rules and every diff triage are in the repo.',
+    q: 'What does “as GitHub draws them” mean?',
+    a: 'We send real documents to GitHub’s own renderer and compare its HTML with ours. 49 documents must match before a change goes in. Another 25 have a known difference, and each one is written down in the repository.',
   },
   {
-    q: 'Does it send my documents anywhere?',
-    a: 'No. Parsing, rendering, highlighting, math and diagrams all run on your device. The network is used only for images a document itself references — exactly like any viewer would. A first-party analytics beacon exists in code but is disabled by default and aggregate-only.',
+    q: 'Where are my notes?',
+    a: 'In a folder that you choose, as .md files. Every other editor can open them. In a browser without folder access, they stay in the storage of that browser.',
   },
   {
-    q: 'Which platforms are supported?',
-    a: 'Today: the web app (any modern browser, installed via the deployed URL). macOS, Windows and Linux follow via a Tauri v2 shell that reuses this exact UI, and iOS/Android are on the roadmap behind the same architecture.',
+    q: 'Does OneMark send my notes anywhere?',
+    a: 'No. There is no account and no OneMark server. The network is used only for pictures that a note links to, and for voice typing if your device cannot do it alone and you agree.',
   },
   {
-    q: 'Is it a note-taking app?',
-    a: 'No — deliberately. No graph view, no backlinks, no sync service of ours. OneMark renders and edits markdown files the way GitHub would, and gets out of the way.',
+    q: 'Which systems does it run on?',
+    a: 'The web app runs in any modern browser, also without a network. The Mac, Windows, Linux, iOS and Android apps build from the same source. They have no signed download yet.',
   },
   {
-    q: 'Can I use it commercially?',
-    a: 'OneMark is PolyForm Noncommercial licensed: free for personal and noncommercial use, commercial rights reserved. The fidelity harness and the corpus are in the open for scrutiny.',
+    q: 'Can I use it at work?',
+    a: 'Personal and noncommercial use is free, under the PolyForm Noncommercial licence. Commercial use needs permission.',
   },
-];
+] as const;
 
-function Section({ id, title, kicker, children }: { id: string; title: string; kicker?: string; children: React.ReactNode }) {
+function Shot({ name, alt, isFirst = false, className = '' }: { name: string; alt: string; isFirst?: boolean; className?: string }) {
   return (
-    <section id={id} className="mx-auto max-w-6xl px-6 py-20">
-      {kicker ? <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-primary">{kicker}</p> : null}
-      <h2 className="mb-10 text-3xl font-bold tracking-tight">{title}</h2>
-      {children}
-    </section>
+    <picture>
+      <source srcSet={`${IMAGES}/${name}-dark.webp`} media="(prefers-color-scheme: dark)" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={`${IMAGES}/${name}-light.webp`}
+        alt={alt}
+        width={1360}
+        height={850}
+        loading={isFirst ? 'eager' : 'lazy'}
+        fetchPriority={isFirst ? 'high' : 'auto'}
+        className={`h-auto w-full rounded-xl border border-edge shadow-lg ${className}`}
+      />
+    </picture>
   );
 }
 
+const button = 'inline-flex min-h-11 items-center rounded-lg px-5 font-semibold transition-colors';
+
 export default function Page() {
-  // The site deploys under /site/ (the dashboard hub owns the site root);
-  // the app lives one level up at /app/.
-  const appUrl = '../app/';
   return (
     <>
-      <nav className="sticky top-0 z-50 border-b border-edge bg-[color-mix(in_srgb,var(--om-bg)_72%,transparent)] backdrop-blur-xl">
-        <div className="mx-auto flex max-w-6xl items-center gap-6 px-6 py-3">
-          <a href="#top" className="flex items-center gap-2 text-lg font-bold tracking-tight">
-            <span className="grid h-7 w-7 place-items-center rounded-md bg-primary font-mono text-xs font-extrabold text-white">1M</span>
-            OneMark
-          </a>
-          <div className="ml-auto hidden items-center gap-1 md:flex">
-            {['features', 'proof', 'demo', 'compare', 'faq'].map((id) => (
-              <a key={id} href={`#${id}`} className="rounded-md px-3 py-2 text-sm font-medium text-ink-muted transition-colors hover:bg-surface hover:text-ink">
-                {id === 'proof' ? 'Fidelity' : id[0].toUpperCase() + id.slice(1)}
-              </a>
-            ))}
-          </div>
-          <a href={appUrl} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition-transform hover:-translate-y-px hover:bg-primary-hover">
-            Open the app
-          </a>
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-raised focus:p-3">
+        Go to the content
+      </a>
+      <nav aria-label="Main" className="mx-auto flex max-w-6xl items-center gap-2 px-5 py-4">
+        <a href="#main" className="mr-auto flex min-h-11 items-center gap-2 text-lg font-bold">
+          <span aria-hidden className="grid h-7 w-7 place-items-center rounded-md bg-primary font-mono text-xs font-bold text-on-primary">
+            1M
+          </span>
+          OneMark
+        </a>
+        <div className="hidden items-center md:flex">
+          {[
+            ['#quick', 'Quick notes'],
+            ['#themes', 'Themes'],
+            ['#proof', 'Proof'],
+            ['#questions', 'Questions'],
+          ].map(([href, label]) => (
+            <a key={href} href={href} className="flex min-h-11 items-center px-3 text-sm font-medium text-ink-muted hover:text-ink">
+              {label}
+            </a>
+          ))}
         </div>
+        <a href={REPO} className="flex min-h-11 items-center px-3 text-sm font-medium text-ink-muted hover:text-ink">
+          GitHub
+        </a>
       </nav>
 
-      <header id="top" className="relative overflow-hidden">
-        <div aria-hidden className="pointer-events-none absolute inset-0 opacity-25 [background-image:linear-gradient(var(--om-border)_1px,transparent_1px),linear-gradient(90deg,var(--om-border)_1px,transparent_1px)] [background-size:48px_48px] [mask-image:radial-gradient(ellipse_80%_60%_at_50%_0%,black_30%,transparent_75%)]" />
-        <div aria-hidden className="pointer-events-none absolute -top-52 left-1/2 h-[420px] w-[900px] -translate-x-1/2 rounded-full bg-primary-200/40 blur-3xl" />
-        <div className="relative mx-auto max-w-4xl px-6 pb-24 pt-28 text-center">
-          <p className="mb-6 inline-flex items-center gap-2 rounded-full border border-primary/35 bg-primary/5 px-4 py-1.5 text-xs font-semibold uppercase tracking-widest text-primary">
-            <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-            Verified against GitHub&apos;s own renderer
-          </p>
-          <h1 className="text-balance text-5xl font-bold leading-[1.05] tracking-tight md:text-7xl">
-            GitHub-flavored Markdown, rendered <span className="text-primary">identically</span>. Offline.
+      <main id="main">
+        <header className="mx-auto max-w-6xl px-5 pb-20 pt-10 md:pt-16">
+          <h1 className="max-w-4xl text-balance text-4xl font-bold leading-[1.08] md:text-6xl">
+            Markdown notes, drawn exactly as GitHub draws them
           </h1>
-          <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-ink-muted">
-            The rendering you trust only exists on github.com. OneMark ships it to
-            every device you own — one engine, six platforms, zero servers — and
-            proves byte-for-byte parity with a test suite that can fail.
+          <p className="mt-5 max-w-[60ch] text-pretty text-lg leading-relaxed text-ink-muted">
+            OneMark keeps your notes as plain files in your own folder. Read them, link them and write them, with no account and no network.
           </p>
-          <div className="mt-10 flex flex-wrap justify-center gap-3">
-            <a href={appUrl} className="rounded-xl bg-primary px-6 py-3 font-semibold text-white shadow-md transition-transform hover:-translate-y-0.5 hover:bg-primary-hover">
-              Open the app — it&apos;s free
+          <div className="mt-8 flex flex-wrap items-center gap-3">
+            <a href={APP} className={`${button} bg-primary text-on-primary hover:bg-primary-hover`}>
+              Open OneMark
             </a>
-            <a href="#proof" className="rounded-xl border border-edge bg-raised px-6 py-3 font-semibold transition-colors hover:border-edge-strong hover:bg-surface">
-              See the proof ↓
+            <a href={REPO} className={`${button} border border-edge-strong hover:bg-surface`}>
+              Read the source
             </a>
           </div>
-          <p className="mt-5 font-mono text-sm text-ink-subtle">CommonMark 652/652 · GFM 22/22 · golden corpus 100% · 0 network calls</p>
-        </div>
-      </header>
+          <p className="mt-3 text-sm text-ink-muted">It runs in your browser. There is nothing to install.</p>
+          <div className="mt-12">
+            <Shot name="library" isFirst alt="OneMark with the library on the left, a list of notes, and a launch plan with tasks, a table and code" />
+          </div>
+        </header>
 
-      <Section id="proof" kicker="The proof" title="Fidelity is measured, not marketed">
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
-          {SCOREBOARD.map((s) => (
-            <div key={s.label} className="rounded-2xl border border-edge bg-raised p-6 shadow-sm">
-              <p className="font-mono text-3xl font-bold text-primary">{s.value}</p>
-              <p className="mt-2 font-semibold">{s.label}</p>
-              <p className="text-sm text-ink-muted">{s.note}</p>
+        <section id="quick" className="border-y border-edge bg-surface">
+          <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 py-20 lg:grid-cols-[2fr_3fr]">
+            <div>
+              <h2 className="text-balance text-3xl font-bold md:text-4xl">Quick notes for what cannot wait</h2>
+              <p className="mt-4 max-w-[52ch] text-lg leading-relaxed text-ink-muted">
+                Press one key, write, and give it a colour. Show only the pink ones, tick a task on the card, or open a card as a full note. Each card is a
+                Markdown file, like everything else.
+              </p>
             </div>
-          ))}
-        </div>
-        <p className="mt-6 text-sm text-ink-subtle">
-          Current numbers from the v0.1.0 verification run; the harnesses live in
-          the repo (<code className="font-mono">fidelity/</code>) and run in CI.
-        </p>
-      </Section>
+            <Shot name="quick" alt="The quick notes board: a field for a new note, colour filters, and seven coloured cards" />
+          </div>
+        </section>
 
-      <Section id="features" kicker="Why OneMark" title="Built like infrastructure">
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {FEATURES.map((f) => (
-            <div key={f.title} className="rounded-2xl border border-edge bg-raised p-6 transition-shadow hover:shadow-md">
-              <h3 className="mb-2 font-semibold">{f.title}</h3>
-              <p className="text-sm leading-relaxed text-ink-muted">{f.body}</p>
-            </div>
-          ))}
-        </div>
-      </Section>
+        <section id="themes" className="mx-auto max-w-6xl px-5 py-20">
+          <h2 className="text-balance text-3xl font-bold md:text-4xl">Pick a theme. This page wears it too.</h2>
+          <p className="mt-4 max-w-[60ch] text-lg leading-relaxed text-ink-muted">
+            14 sets of colours, each with a light and a dark side, in OneMark’s own style, Liquid Glass or Material 3. Or choose three colours, and OneMark
+            makes a readable theme that you can share as a file.
+          </p>
+          <ThemePicker />
+        </section>
 
-      <Section id="demo" kicker="Live" title="Try it — this is the real app">
-        <div className="overflow-hidden rounded-2xl border border-edge shadow-lg">
-          <iframe src="../app/" title="OneMark live demo" className="h-[640px] w-full bg-bg" />
-        </div>
-        <p className="mt-3 text-sm text-ink-subtle">
-          The actual production build, embedded. Or open it full-window:{' '}
-          <a href={appUrl} className="font-semibold text-primary hover:underline">
-            open the app
-          </a>
-          .
-        </p>
-      </Section>
-
-      <Section id="compare" kicker="Honest comparison" title="How it stacks up">
-        <div className="overflow-x-auto rounded-2xl border border-edge">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="bg-surface text-left">
-                <th className="border-b border-edge p-3 font-semibold">Capability</th>
-                <th className="border-b border-edge p-3 font-semibold text-primary">OneMark</th>
-                <th className="border-b border-edge p-3 font-semibold">Obsidian</th>
-                <th className="border-b border-edge p-3 font-semibold">Typora</th>
-                <th className="border-b border-edge p-3 font-semibold">VS Code</th>
-                <th className="border-b border-edge p-3 font-semibold">iA Writer</th>
-              </tr>
-            </thead>
-            <tbody>
-              {COMPARE.map((row) => (
-                <tr key={row[0]}>
-                  {row.map((cell, i) => (
-                    <td key={i} className={`border-b border-edge p-3 ${i === 1 ? 'font-semibold' : 'text-ink-muted'}`}>
-                      {cell}
-                    </td>
-                  ))}
-                </tr>
+        <section className="border-y border-edge bg-surface">
+          <div className="mx-auto max-w-6xl px-5 py-20">
+            <h2 className="max-w-2xl text-balance text-3xl font-bold md:text-4xl">Less typing between the thought and the note</h2>
+            <dl className="mt-10 grid gap-x-12 gap-y-8 md:grid-cols-2">
+              {WRITING.map(([title, text]) => (
+                <div key={title}>
+                  <dt className="text-lg font-semibold">{title}</dt>
+                  <dd className="mt-1 max-w-[56ch] leading-relaxed text-ink-muted">{text}</dd>
+                </div>
               ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-3 text-sm text-ink-subtle">
-          Competitors are excellent editors — they simply render a different dialect. That difference is the entire point.
-        </p>
-      </Section>
+            </dl>
+          </div>
+        </section>
 
-      <Section id="faq" kicker="Questions" title="FAQ">
-        <div className="grid gap-4 md:grid-cols-2">
-          {FAQ.map((f) => (
-            <details key={f.q} className="group rounded-2xl border border-edge bg-raised p-5 open:shadow-md">
-              <summary className="cursor-pointer list-none font-semibold marker:hidden">
-                <span className="mr-2 text-primary group-open:hidden">＋</span>
-                <span className="mr-2 hidden text-primary group-open:inline">－</span>
-                {f.q}
-              </summary>
-              <p className="mt-3 text-sm leading-relaxed text-ink-muted">{f.a}</p>
-            </details>
-          ))}
-        </div>
-      </Section>
-
-      <footer className="border-t border-edge bg-surface">
-        <div className="mx-auto flex max-w-6xl flex-col gap-6 px-6 py-12 md:flex-row md:items-center">
+        <section id="proof" className="mx-auto grid max-w-6xl gap-10 px-5 py-20 lg:grid-cols-[2fr_3fr]">
           <div>
-            <p className="flex items-center gap-2 font-bold">
-              <span className="grid h-6 w-6 place-items-center rounded-md bg-primary font-mono text-[10px] font-extrabold text-white">1M</span>
-              OneMark
-            </p>
-            <p className="mt-2 max-w-md text-sm text-ink-muted">
-              GitHub-identical Markdown rendering, offline. PolyForm Noncommercial
-              licensed; the fidelity harness is open for scrutiny.
+            <h2 className="text-balance text-3xl font-bold md:text-4xl">The match is tested, on every change</h2>
+            <p className="mt-4 max-w-[52ch] text-lg leading-relaxed text-ink-muted">
+              A README that looks right here looks right on GitHub. The tests and the documents are in the{' '}
+              <a href={`${REPO}/tree/master/fidelity`} className="text-primary underline underline-offset-4">
+                fidelity folder
+              </a>
+              .
             </p>
           </div>
-          <div className="ml-auto flex gap-8 text-sm">
-            <a href="https://github.com/adhamhaithameid/onemark" className="text-ink-muted hover:text-ink">
-              GitHub
-            </a>
-            <a href={appUrl} className="text-ink-muted hover:text-ink">
-              App
-            </a>
-            <a href="#faq" className="text-ink-muted hover:text-ink">
-              FAQ
-            </a>
+          <dl className="divide-y divide-edge border-y border-edge">
+            {PROOF.map(([what, result]) => (
+              <div key={what} className="flex items-baseline justify-between gap-6 py-3">
+                <dt className="text-ink-muted">{what}</dt>
+                <dd className="whitespace-nowrap text-lg font-semibold tabular-nums">{result}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        <section className="border-y border-edge bg-surface">
+          <div className="mx-auto max-w-6xl px-5 py-20">
+            <h2 className="text-3xl font-bold md:text-4xl">Beside the apps you know</h2>
+            <div className="mt-8 overflow-x-auto" tabIndex={0} role="region" aria-label="Comparison">
+              <table className="w-full min-w-[640px] border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-edge-strong">
+                    <th scope="col" className="py-3 pr-4 font-semibold">
+                      <span className="sr-only">What</span>
+                    </th>
+                    {['OneMark', 'Obsidian', 'Bear'].map((name) => (
+                      <th scope="col" key={name} className="py-3 pr-4 font-semibold">
+                        {name}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {COMPARE.map(([what, ...cells]) => (
+                    <tr key={what} className="border-b border-edge">
+                      <th scope="row" className="py-3 pr-4 font-normal text-ink-muted">
+                        {what}
+                      </th>
+                      {cells.map((cell, i) => (
+                        <td key={i} className={`py-3 pr-4 ${i === 0 ? 'font-semibold' : 'text-ink-muted'}`}>
+                          {cell}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
+        </section>
+
+        <section id="questions" className="mx-auto max-w-3xl px-5 py-20">
+          <h2 className="text-3xl font-bold md:text-4xl">Questions</h2>
+          <div className="mt-8 divide-y divide-edge border-y border-edge">
+            {FAQ.map(({ q, a }) => (
+              <details key={q} className="group">
+                <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 py-3 text-lg font-semibold">
+                  {q}
+                  <span aria-hidden className="text-2xl font-normal text-ink-muted transition-transform group-open:rotate-45 motion-reduce:transition-none">
+                    +
+                  </span>
+                </summary>
+                <p className="max-w-[65ch] pb-5 leading-relaxed text-ink-muted">{a}</p>
+              </details>
+            ))}
+          </div>
+          <a href={APP} className={`${button} mt-10 bg-primary text-on-primary hover:bg-primary-hover`}>
+            Open OneMark
+          </a>
+        </section>
+      </main>
+
+      <footer className="border-t border-edge">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-5 py-8 text-sm text-ink-muted">
+          <p className="mr-auto">OneMark by Adham Haitham Eid. Free for noncommercial use.</p>
+          <a href={REPO} className="py-2 hover:text-ink">
+            Source
+          </a>
+          <a href={`${REPO}/blob/master/LICENSE.md`} className="py-2 hover:text-ink">
+            Licence
+          </a>
+          <a href={`${REPO}/issues`} className="py-2 hover:text-ink">
+            Report a problem
+          </a>
         </div>
       </footer>
     </>

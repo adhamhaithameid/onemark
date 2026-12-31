@@ -42,7 +42,6 @@
   "ignoreWorkspaces": [
     "apps/marketing",
     "apps/analytics-worker",
-    "apps/hub",
     "bench"
   ],
   "ignoreExportsUsedInFile": true,

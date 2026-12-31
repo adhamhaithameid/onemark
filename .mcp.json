@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "repodeck": {
+      "command": "npx",
+      "args": [
+        "--yes",
+        "github:adhamhaithameid/repodeck",
+        "mcp"
+      ]
+    }
+  }
+}

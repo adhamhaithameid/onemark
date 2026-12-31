@@ -6,7 +6,6 @@ on:
     paths:
       - 'apps/web/**'
       - 'apps/marketing/**'
-      - 'apps/hub/**'
       - 'packages/**'
       - 'crates/**'
       - 'scripts/**'
@@ -14,6 +13,7 @@ on:
       - 'graphify-out/graph.json'
       - 'graphify-out/GRAPH_REPORT.md'
       - 'floorplan/index.html'
+      - 'repodeck.config.json'
       - '.github/workflows/deploy.yml'
   workflow_dispatch:
 
@@ -55,8 +55,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: ./scripts/build-wasm.sh
 
-      # The dashboard hub owns the site root; the app lives at /app/ and the
-      # marketing site at /site/.
+      # Repodeck, one page for every link of the project, owns the site root;
+      # the app lives at /app/ and the marketing site at /site/.
       - name: Build the app for GitHub Pages
         run: pnpm --filter @onemark/web build
         env:
@@ -78,8 +78,9 @@ jobs:
 
       - name: Stage site layout
         run: |
+          # First, because it writes the root (repodeck.config.json).
+          npx --yes github:adhamhaithameid/repodeck build --out staging
           mkdir -p staging/app staging/site staging/graph staging/map
-          cp -R apps/hub/. staging/
           cp -R apps/marketing/out/. staging/site/
           cp -R apps/web/dist/. staging/app/
           # The knowledge graph (graphify) and the codebase map (floorplan)
@@ -87,6 +88,8 @@ jobs:
           cp -f graphify-out/graph.html graphify-out/graph.json graphify-out/GRAPH_REPORT.md staging/graph/ 2>/dev/null || true
           cp -f floorplan/index.html staging/map/ 2>/dev/null || true
           ls staging
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       - uses: actions/upload-pages-artifact@v3
         with:

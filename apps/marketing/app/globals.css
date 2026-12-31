@@ -4,9 +4,12 @@
 /* The tokens drive the brand; Tailwind utilities do layout. Components bind
    them via CSS custom properties (var(--om-*)) in @theme so Tailwind classes
    like bg-primary work while the values stay token-owned. */
-@theme {
-  --color-primary: var(--om-color-primary-500);
-  --color-primary-hover: var(--om-color-primary-600);
+/* `inline`: a part of the page with its own theme must use its own values. */
+@theme inline {
+  --color-primary: var(--om-primary);
+  --color-primary-hover: var(--om-primary-hover);
+  --color-on-primary: var(--om-on-primary);
+  --color-edge-strong: var(--om-border-strong);
   --color-bg: var(--om-bg);
   --color-surface: var(--om-surface);
   --color-raised: var(--om-surface-raised);
@@ -19,15 +22,23 @@
   --radius-card: var(--om-radius-lg);
 }
 
-html {
-  scroll-behavior: smooth;
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--om-focus-ring);
+  outline-offset: 2px;
 }
 
 body {
   background: var(--om-bg);
   color: var(--om-text);
   font-family: var(--om-font-ui);
-  font-size: var(--om-font-size-base);
+  font-size: 1rem;
+  line-height: 1.5;
 }
 
 ::selection {
