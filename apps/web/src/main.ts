@@ -17,6 +17,15 @@ import { startWorkerEngine } from './worker-engine.js';
 /** True only inside the Tauri shell. */
 const IN_TAURI = '__TAURI_INTERNALS__' in window;
 
+/** Any page can link to the web app, so its text waits for the user to save it. */
+function openPageLink(shell: AppShell): void {
+  const link = readPageLink(location.search);
+  if (!link) return;
+  // A reload must not do it again.
+  history.replaceState(null, '', location.pathname + location.hash);
+  void shell.openLink(link, { save: false });
+}
+
 async function boot(): Promise<void> {
   // Before anything loads, so a dark system never flashes a white page.
   applyTheme(document, 'system', matchMedia('(prefers-color-scheme: dark)').matches);
@@ -82,13 +91,7 @@ async function boot(): Promise<void> {
       if (link) void shell.openLink(link, { save: true });
     },
   });
-  // Any page can link to the web app, so its text waits for the user to save it.
-  const link = IN_TAURI ? undefined : readPageLink(location.search);
-  if (link) {
-    // A reload must not do it again.
-    history.replaceState(null, '', location.pathname + location.hash);
-    void shell.openLink(link, { save: false });
-  }
+  if (!IN_TAURI) openPageLink(shell);
   onSystemThemeChange(() => shell.onSystemTheme());
 
   // ── Files and text from outside ───────────────────────────────────────
