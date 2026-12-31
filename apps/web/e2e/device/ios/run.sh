@@ -26,8 +26,22 @@ xcrun simctl install "$phone" "$app"
 xcrun simctl launch "$phone" com.adhamhaithameid.onemark
 
 xcodegen generate --quiet
-xcodebuild test -project DeviceTests.xcodeproj -scheme DeviceTests \
-  -destination "id=$phone" -derivedDataPath "$report/build" -resultBundlePath "$report/result.xcresult"
+xcode() {
+  xcodebuild "$@" -project DeviceTests.xcodeproj -scheme DeviceTests -destination "id=$phone" -derivedDataPath "$report/build"
+}
+xcode build-for-testing
+
+# A new simulator works on its own files for some minutes. On a busy machine
+# it loses taps and shows a message too late, so wait until it is calm. After
+# 6 minutes the test starts anyway.
+calm=$(sysctl -n hw.ncpu)
+for _ in $(seq 36); do
+  busy=$(sysctl -n vm.loadavg | awk '{ print $2 }')
+  echo "load $busy, calm below $calm"
+  if awk -v busy="$busy" -v calm="$calm" 'BEGIN { exit !(busy < calm) }'; then break; fi
+  sleep 10
+done
+xcode test-without-building -resultBundlePath "$report/result.xcresult"
 
 files=$HOME/Library/Developer/CoreSimulator/Devices/$phone/data/Containers
 page=$(find "$files" -name Welcome.html)
