@@ -6,6 +6,19 @@
 import { el } from './dom.js';
 import { icon, type IconName } from './icons.js';
 
+/**
+ * Puts a menu or a message above everything. A modal dialog makes the rest of
+ * the page dead, so the box goes into the dialog that is open; as a popover it
+ * is not cut off by it.
+ */
+function showOnTop(box: HTMLElement): void {
+  const dialog = [...document.querySelectorAll('dialog[open]')].at(-1);
+  (dialog ?? document.body).append(box);
+  if (!dialog || typeof box.showPopover !== 'function') return;
+  box.popover = 'manual';
+  box.showPopover();
+}
+
 // ── Menu ────────────────────────────────────────────────────────────────
 
 export interface MenuItem {
@@ -42,7 +55,7 @@ export function openMenu(at: { x: number; y: number } | HTMLElement, items: Read
     });
     menu.append(button);
   }
-  document.body.append(menu);
+  showOnTop(menu);
 
   const box = at instanceof HTMLElement ? at.getBoundingClientRect() : undefined;
   const x = box ? box.right - menu.offsetWidth : (at as { x: number }).x;
@@ -204,7 +217,7 @@ export function toast(message: string, action?: { label: string; run(): void }, 
     });
     box.append(button);
   }
-  document.body.append(box);
+  showOnTop(box);
   toastTimer = setTimeout(() => box.remove(), action ? 8000 : 4000);
 }
 

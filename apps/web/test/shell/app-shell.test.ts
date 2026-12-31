@@ -849,6 +849,28 @@ describe('commands', () => {
     await vi.waitFor(() => expect(rows()).toEqual(['Home']));
   });
 
+  it('shows both sidebars, one of them, or none', async () => {
+    const app = await start();
+    await app.openNote('Home.md');
+    const button = (name: string): HTMLElement => root.querySelector<HTMLElement>(`.om-note-head [aria-label$="the ${name}"]`)!;
+    const state = (): Array<string | undefined> => [root.dataset['columns'], button('library').title, button('note list').title];
+    expect(state()).toEqual(['3', 'Hide the library', 'Hide the note list']);
+    button('note list').click();
+    expect(state()).toEqual(['library', 'Hide the library', 'Show the note list']);
+    button('library').click();
+    expect(state()).toEqual(['1', 'Show the library', 'Show the note list']);
+    button('note list').click();
+    expect(state()).toEqual(['2', 'Show the library', 'Hide the note list']);
+    // The keyboard goes on in the note when its column closes.
+    root.querySelector<HTMLElement>('.om-row')!.focus();
+    app.run('toggle-list');
+    expect(document.activeElement).toBe(pane());
+    app.run('toggle-library');
+    expect(root.dataset['columns']).toBe('library');
+    app.run('search');
+    expect(root.dataset['columns']).toBe('3');
+  });
+
   it('opens and closes a tag with the arrow keys', async () => {
     await start();
     const tag = (): HTMLElement =>

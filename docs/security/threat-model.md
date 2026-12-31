@@ -285,3 +285,15 @@ macOS and iOS are not affected. WKWebView carries IPC through `postMessage`, not
 **One function runs outside the box for a plugin:** `intl-bridge.ts`. QuickJS has no `Intl`, so the worker answers for six classes and a fixed list of methods. It takes JSON and gives JSON, and it changes nothing. A plugin can learn the time zone and the language of the user from it.
 
 **Tests.** `plugin-sandbox.test.ts` runs hostile code in the real engine. `plugin-host.test.ts` speaks as a worker that lies. `e2e/plugins.spec.ts` checks the same in a browser with the real content policy.
+
+## 17. Links, themes, voice and suggestions (`onemark-1u9`, 2026-12-31)
+
+**New attacker.** A web page or a program that opens an `onemark://` link, a person who shares a theme file, and the speech service of the browser or system.
+
+| ID | Threat | Control | What stays open |
+|---|---|---|---|
+| TM-017 | A page opens `onemark://` links to change or read notes. | `links.rs` keeps only our scheme, at most 20 links and 200 KB each, and gives them to the main window. `app-links.ts` knows six actions. They add a quick note or show a note of this library. None changes, deletes or sends one. The browser asks before it opens the app. | A page that the user allows can add unwanted quick notes. Each one is a file that the user can delete. |
+| TM-018 | A link to the web app (`?do=quick-note`) writes notes. | The text only fills the field. The user saves it. The address is cleaned, so a reload does nothing. | Nothing known. Closing the board saves only a text that the user wrote or changed. |
+| TM-019 | A theme file from a stranger carries CSS: a hidden button, or an address that loads. | A theme is a name and six colours in the form `#rrggbb`. Anything else is refused. `deriveColours` keeps every text at 4.5:1, so a theme cannot hide text. | Nothing known. |
+| TM-020 | Voice typing sends sound to a server. | OneMark asks for the recogniser on the device first. Without one it asks the user, and names what happens. It listens only while the bar shows. | After a yes, the maker of the browser or system gets the sound. |
+| TM-021 | Suggestions leak what the user wrote. | The word model is in memory only. Nothing is stored or sent. | A person who looks at the screen can see a word of another note. The setting turns it off. |

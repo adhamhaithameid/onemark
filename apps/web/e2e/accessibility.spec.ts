@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
 
 import { isMac, mod, open, seed, start, stored, test } from './helpers.js';
+import { PALETTES } from '../src/shell/settings';
 
 async function check(page: Page): Promise<void> {
   // A running animation makes a colour that no user reads.
@@ -44,13 +45,38 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await start(page);
     await seed(page, { 'All.md': 'A [link](https://x.example), `code`, [[Gone]] #tag\n\n> quote\n\n| a |\n|---|\n| b |\n| c |\n\n- [ ] do\n\nPress <kbd>K</kbd>\n\n```\ncode\n```' });
     await open(page, 'All');
-    for (const palette of ['paper', 'forest', 'ink', 'contrast']) {
+    test.slow(); // two checks for each palette
+    for (const palette of Object.keys(PALETTES).filter((name) => name !== 'github')) {
       await page.keyboard.press(`${mod}+,`);
       await page.getByLabel('Colours').selectOption(palette);
       await check(page);
       await page.keyboard.press('Escape');
       await expect(page.locator('dialog')).toHaveCount(0);
       await check(page);
+    }
+  });
+
+  test(`each look and the quick notes pass WCAG 2.2 AA (${colorScheme})`, async ({ page }) => {
+    test.slow();
+    await page.emulateMedia({ colorScheme });
+    await start(page);
+    const quick = (color: string) => `---\ncolor: ${color}\n---\n\n## Title\n\nA [link](https://x.example), \`code\`\n\n> quote\n\n- [ ] do\n`;
+    const colours = ['yellow', 'orange', 'pink', 'purple', 'blue', 'green', 'grey'];
+    await seed(page, { 'All.md': 'A [link](https://x.example)\n\n- [ ] do', ...Object.fromEntries(colours.map((c) => [`Quick Notes/${c}.md`, quick(c)])) });
+    for (const look of ['OneMark', 'Liquid Glass', 'Material 3']) {
+      await page.keyboard.press(`${mod}+,`);
+      await page.getByRole('button', { name: look, exact: true }).click();
+      await check(page);
+      await page.getByRole('button', { name: 'Manage themes' }).click();
+      await check(page);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog')).toHaveCount(0);
+      await check(page);
+      await page.keyboard.press(`${mod}+Shift+j`);
+      await expect(page.locator('.om-quick-card a[href^="https"]')).toHaveCount(7);
+      await check(page);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog')).toHaveCount(0);
     }
   });
 

@@ -1,15 +1,23 @@
 /** The settings dialog. A change applies at once. */
 import { el, segmented } from './dom.js';
 import { showDialog } from './overlays.js';
-import { fontFamily, nextTextSize, type Settings } from './settings.js';
+import type { OwnThemes } from './own-themes.js';
+import { fontFamily, nextTextSize, PALETTES, type Settings } from './settings.js';
 
-const PALETTES: Record<Settings['palette'], string> = {
-  github: 'GitHub',
-  paper: 'Paper',
-  forest: 'Forest',
-  ink: 'Ink',
-  contrast: 'High contrast',
-};
+export interface SettingsHooks {
+  onChange(change: Partial<Settings>): void;
+  themes: OwnThemes;
+  onThemes(): void;
+  onPlugins?: (() => void) | undefined;
+  /** The device can write what the user says. */
+  hasVoice: boolean;
+}
+
+/** Languages that the speech services of Apple, Google and Microsoft share. */
+const LANGUAGES = [
+  'ar-EG', 'ar-SA', 'de-DE', 'en-GB', 'en-US', 'es-ES', 'es-MX', 'fr-FR', 'hi-IN', 'id-ID', 'it-IT', 'ja-JP',
+  'ko-KR', 'nl-NL', 'pl-PL', 'pt-BR', 'ru-RU', 'sv-SE', 'tr-TR', 'uk-UA', 'zh-CN',
+];
 
 /**
  * True when the browser finds a font with this name: a text in it is
@@ -26,10 +34,11 @@ function hasFont(name: string): boolean | undefined {
   return ['monospace', 'serif'].some((other) => width(`${wanted}, ${other}`) !== width(other));
 }
 
-export function openSettingsPanel(current: Settings, onChange: (change: Partial<Settings>) => void, onPlugins?: () => void): void {
+export function openSettingsPanel(current: Settings, hooks: SettingsHooks): void {
+  const { onChange, themes, onThemes, onPlugins } = hooks;
   if (document.querySelector('.om-settings[open]')) return;
 
-  function choice<K extends 'theme' | 'lineHeight' | 'paragraphs' | 'width' | 'editor' | 'liveStyle'>(
+  function choice<K extends 'theme' | 'look' | 'lineHeight' | 'paragraphs' | 'width' | 'editor' | 'liveStyle'>(
     key: K,
     label: string,
     options: ReadonlyArray<{ value: Settings[K] & string; label: string }>,
@@ -42,7 +51,7 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
     return el('div', 'om-settings-row', el('span', '', label), control.el);
   }
 
-  function toggle(key: 'spellcheck' | 'typewriter', label: string): HTMLElement {
+  function toggle(key: 'spellcheck' | 'typewriter' | 'suggest', label: string): HTMLElement {
     const box = el('input');
     box.type = 'checkbox';
     box.setAttribute('role', 'switch');
@@ -51,16 +60,31 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
     return el('label', 'om-settings-row', el('span', '', label), box);
   }
 
+  function option(value: string, label: string): HTMLOptionElement {
+    const node = el('option', '', label);
+    node.value = value;
+    return node;
+  }
+
   function palette(): HTMLElement {
-    const select = el('select', 'om-input');
-    for (const [value, label] of Object.entries(PALETTES)) {
-      const option = el('option', '', label);
-      option.value = value;
-      select.append(option);
+    const select = el('select', 'om-input', ...Object.entries(PALETTES).map(([value, label]) => option(value, label)));
+    const own = themes.all();
+    if (own.length > 0) {
+      const group = el('optgroup', '', ...own.map(({ id, name }) => option(`own:${id}`, name)));
+      group.label = 'My themes';
+      select.append(group);
     }
     select.value = current.palette;
-    select.addEventListener('change', () => onChange({ palette: select.value as Settings['palette'] }));
+    select.addEventListener('change', () => onChange({ palette: select.value }));
     return el('label', 'om-settings-row', el('span', '', 'Colours'), select);
+  }
+
+  function language(): HTMLElement {
+    const names = new Intl.DisplayNames(undefined, { type: 'language' });
+    const select = el('select', 'om-input', option('', 'Same as this device'), ...LANGUAGES.map((code) => option(code, names.of(code) ?? code)));
+    select.value = current.voiceLanguage;
+    select.addEventListener('change', () => onChange({ voiceLanguage: select.value }));
+    return el('label', 'om-settings-row', el('span', '', 'Language of your voice'), select);
   }
 
   /** Three fonts that are on every device, or one by its name. */
@@ -121,15 +145,20 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
     return el('div', 'om-settings-row', el('span', '', 'Text size'), control);
   }
 
-  function pluginsRow(open: () => void): HTMLElement {
-    const button = el('button', 'om-button', 'Manage…');
+  /** Another dialog takes the place of this one. */
+  function openerRow(label: string, action: string, name: string, open: () => void): HTMLElement {
+    const button = el('button', 'om-button', action);
     button.type = 'button';
-    button.setAttribute('aria-label', 'Manage plugins');
+    button.setAttribute('aria-label', name);
     button.addEventListener('click', () => {
       form.closest('dialog')?.close();
       open();
     });
-    return el('div', 'om-settings-row', el('span', '', 'Plugins'), button);
+    return el('div', 'om-settings-row', el('span', '', label), button);
+  }
+
+  function part(title: string, ...rows: HTMLElement[]): HTMLElement {
+    return el('section', 'om-settings-part', el('h3', '', title), ...rows);
   }
 
   const done = el('button', 'om-button om-button--primary', 'Done');
@@ -138,40 +167,57 @@ export function openSettingsPanel(current: Settings, onChange: (change: Partial<
     'form',
     'om-dialog-form',
     el('h2', '', 'Settings'),
-    choice('theme', 'Theme', [
-      { value: 'system', label: 'System' },
-      { value: 'light', label: 'Light' },
-      { value: 'dark', label: 'Dark' },
-    ]),
-    palette(),
-    ...fonts(),
-    sizes(),
-    choice('lineHeight', 'Line height', [
-      { value: 'tight', label: 'Tight' },
-      { value: 'normal', label: 'Normal' },
-      { value: 'loose', label: 'Loose' },
-    ]),
-    choice('paragraphs', 'Space between paragraphs', [
-      { value: 'small', label: 'Small' },
-      { value: 'medium', label: 'Medium' },
-      { value: 'large', label: 'Large' },
-    ]),
-    choice('width', 'Text width', [
-      { value: 'comfortable', label: 'Comfortable' },
-      { value: 'wide', label: 'Wide' },
-    ]),
-    choice('editor', 'Edit opens', [
-      { value: 'live', label: 'The finished page' },
-      { value: 'source', label: 'Plain Markdown' },
-      { value: 'split', label: 'Side by side' },
-    ]),
-    choice('liveStyle', 'Live editor shows Markdown for', [
-      { value: 'element', label: 'The word' },
-      { value: 'block', label: 'The line' },
-    ]),
-    toggle('spellcheck', 'Check spelling'),
-    toggle('typewriter', 'Typewriter mode'),
-    ...(onPlugins ? [pluginsRow(onPlugins)] : []),
+    part(
+      'Look',
+      choice('theme', 'Theme', [
+        { value: 'system', label: 'System' },
+        { value: 'light', label: 'Light' },
+        { value: 'dark', label: 'Dark' },
+      ]),
+      choice('look', 'Style', [
+        { value: 'standard', label: 'OneMark' },
+        { value: 'glass', label: 'Liquid Glass' },
+        { value: 'material', label: 'Material 3' },
+      ]),
+      palette(),
+      openerRow('Your own colours', 'Themes…', 'Manage themes', onThemes),
+    ),
+    part(
+      'Text',
+      ...fonts(),
+      sizes(),
+      choice('lineHeight', 'Line height', [
+        { value: 'tight', label: 'Tight' },
+        { value: 'normal', label: 'Normal' },
+        { value: 'loose', label: 'Loose' },
+      ]),
+      choice('paragraphs', 'Space between paragraphs', [
+        { value: 'small', label: 'Small' },
+        { value: 'medium', label: 'Medium' },
+        { value: 'large', label: 'Large' },
+      ]),
+      choice('width', 'Text width', [
+        { value: 'comfortable', label: 'Comfortable' },
+        { value: 'wide', label: 'Wide' },
+      ]),
+    ),
+    part(
+      'Writing',
+      choice('editor', 'Edit opens', [
+        { value: 'live', label: 'The finished page' },
+        { value: 'source', label: 'Plain Markdown' },
+        { value: 'split', label: 'Side by side' },
+      ]),
+      choice('liveStyle', 'Live editor shows Markdown for', [
+        { value: 'element', label: 'The word' },
+        { value: 'block', label: 'The line' },
+      ]),
+      toggle('spellcheck', 'Check spelling'),
+      toggle('suggest', 'Suggest words (Tab accepts)'),
+      toggle('typewriter', 'Typewriter mode'),
+      ...(hooks.hasVoice ? [language()] : []),
+    ),
+    ...(onPlugins ? [part('More', openerRow('Plugins', 'Manage…', 'Manage plugins', onPlugins))] : []),
     el('div', 'om-dialog-actions', done),
   );
   form.method = 'dialog';

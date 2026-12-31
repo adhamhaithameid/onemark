@@ -168,6 +168,39 @@ test('a sideways swipe on a trackpad and the keys change the columns', async ({ 
   await expect(library).toBeVisible();
 });
 
+test('two buttons show and hide the two sidebars, each on its own', async ({ page }) => {
+  const [library, list, note] = [page.locator('.om-nav'), page.locator('.om-list'), page.locator('.om-note')];
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const width = async (): Promise<number> => (await note.boundingBox())!.width;
+  const both = await width();
+  await button('Hide the note list').click();
+  await expect(list).toBeHidden();
+  await expect(library).toBeVisible();
+  expect(await width()).toBeCloseTo(both + 300, 0);
+  await page.reload();
+  await expect(list).toBeHidden();
+  await button('Hide the library').click();
+  await expect(library).toBeHidden();
+  expect(await width()).toBe(page.viewportSize()!.width);
+  await button('Show the note list').click();
+  await expect(list).toBeVisible();
+  await expect(library).toBeHidden();
+  await page.keyboard.press(isMac ? 'Control+Meta+s' : 'Control+Alt+s');
+  await expect(library).toBeVisible();
+
+  // On a small window the library slides over the notes, also without the list.
+  await page.setViewportSize({ width: 900, height: 800 });
+  await button('Hide the note list').click();
+  await expect(list).toBeHidden();
+  await button('Show the library').click();
+  await expect(library).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(library).toBeHidden();
+  // A phone starts with the list, whatever the wide window had.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(list).toBeVisible();
+});
+
 test('a section folds in Live and Source, and typewriter mode keeps the line in the middle', async ({ page }) => {
   await seed(page, { 'Long.md': `# Long\n\n## First\n\nhidden words\n\n## Second\n\n${'line\n\n'.repeat(120)}` });
   await open(page, 'Long');

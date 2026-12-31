@@ -1,8 +1,11 @@
 import '@onemark/design-tokens/css/tokens.css';
 import './styles.css';
+import './quick.css';
+import './looks.css';
 
 import { createSyntaxHighlighter } from '@onemark/renderer';
 
+import { readAppLink, readPageLink } from './app-links.js';
 import { createIdbFolderStore } from './folder-memory.js';
 import { browserHost, shellHost } from './platform.js';
 import type { StoredPlugin } from './plugins/plugin-files.js';
@@ -71,7 +74,21 @@ async function boot(): Promise<void> {
     const command = commandFor(e, platform, !IN_TAURI);
     if (command && run(command)) e.preventDefault();
   });
-  await host.listen?.({ command: (id) => void run(id), openNote: (path) => void shell.openNote(path) });
+  await host.listen?.({
+    command: (id) => void run(id),
+    openNote: (path) => void shell.openNote(path),
+    link: (url) => {
+      const link = readAppLink(url);
+      if (link) void shell.openLink(link, { save: true });
+    },
+  });
+  // Any page can link to the web app, so its text waits for the user to save it.
+  const link = IN_TAURI ? undefined : readPageLink(location.search);
+  if (link) {
+    // A reload must not do it again.
+    history.replaceState(null, '', location.pathname + location.hash);
+    void shell.openLink(link, { save: false });
+  }
   onSystemThemeChange(() => shell.onSystemTheme());
 
   // ── Files and text from outside ───────────────────────────────────────

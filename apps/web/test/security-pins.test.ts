@@ -96,7 +96,14 @@ describe('shell command surface (TM-010)', () => {
     const commands = [...handler.matchAll(/([a-z_]+)::([a-z0-9_]+)/g)].map((m) => `${m[1]}::${m[2]}`);
     expect(commands.length).toBeGreaterThan(10);
     const free = commands.filter((name) => !name.startsWith('library::'));
-    expect(free).toEqual(['appdata::appdata_read', 'appdata::appdata_write', 'folder_tree::e2e_harness_config']);
+    expect(free).toEqual(['appdata::appdata_read', 'appdata::appdata_write', 'folder_tree::e2e_harness_config', 'links::library_take_links']);
+  });
+
+  it('gives links of our own scheme to the page, and takes nothing from it (TM-017)', () => {
+    const links = shellPath('src/links.rs');
+    expect(links).toContain('eq_ignore_ascii_case("onemark:")');
+    expect(links).toContain('pub fn library_take_links(window: WebviewWindow, links: State<\'_, Links>) -> Vec<String>');
+    expect(links).not.toMatch(/std::(?:fs|process|net)/);
   });
 
   it('builds the watcher that the capability allows', () => {

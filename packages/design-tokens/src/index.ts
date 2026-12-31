@@ -4,3 +4,4 @@
  * generated TS constants.
  */
 export * from './tokens';
+export * from './derive';

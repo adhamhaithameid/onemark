@@ -7,5 +7,22 @@
   <true/>
   <key>LSSupportsOpeningDocumentsInPlace</key>
   <true/>
+  <!-- `onemark://` links, for the Shortcuts app and Siri. -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.adhamhaithameid.onemark</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>onemark</string>
+      </array>
+    </dict>
+  </array>
+  <!-- Voice typing. The system shows these when it asks the user. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>OneMark listens only while voice typing is on, and writes what you say in your note.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>OneMark uses speech recognition to write what you say in your note.</string>
 </dict>
 </plist>

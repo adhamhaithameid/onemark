@@ -29,7 +29,7 @@ export interface Host {
   /** Items of the library menu; `use` replaces the open library. */
   menu(use: (library: Library) => void, importFiles: (files: Iterable<File>) => void): MenuItem[];
   /** Subscribes to commands and files that come from the system. */
-  listen?(on: { command(id: string): void; openNote(path: string): void }): Promise<void>;
+  listen?(on: { command(id: string): void; openNote(path: string): void; link(url: string): void }): Promise<void>;
 }
 
 /** The start text of a new library: shows what the app does by using it. */
@@ -343,6 +343,10 @@ export async function shellHost(ask: Ask): Promise<Host> {
       const window = getCurrentWebviewWindow();
       await window.listen<string>('onemark://menu', (event) => on.command(event.payload));
       await window.listen<string>('onemark://open-note', (event) => on.openNote(event.payload));
+      // Rust keeps the links until this window takes them: one can start the app.
+      const takeLinks = async (): Promise<void> => (await invoke<string[]>('library_take_links')).forEach((url) => on.link(url));
+      await window.listen('onemark://link', () => void takeLinks());
+      await takeLinks();
     },
   };
 }

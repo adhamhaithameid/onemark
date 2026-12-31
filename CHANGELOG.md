@@ -10,6 +10,17 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Two buttons at the top of a note show and hide the library and the note list, each on its own. On a Mac the keys are Ctrl+Cmd+S and Ctrl+Cmd+L; elsewhere they are Ctrl+Alt+S and Ctrl+Alt+B.
+- The GitHub Pages address now shows one page with every link of the project. The app there stays at `/app/`, so notes in the browser stay too.
+- Quick notes: a board of coloured cards for short notes. Press Cmd+Shift+J or Ctrl+Shift+J. Filter by colour, write on a card in its place, tick a task, or open a card as a note. Each card is a Markdown file in the folder Quick Notes.
+- Nine more sets of colours: Catppuccin, Dracula, Everforest, Gruvbox, Nord, One, Rosé Pine, Solarized and Tokyo Night. All 14 have a light and a dark side.
+- Your own themes: choose three colours for each side, and OneMark makes the others so that the text stays readable. Export a theme as a file, and add one from a file.
+- Two more styles for the app: Liquid Glass and Material 3. They work with every theme.
+- Word suggestions: the rest of a word, or the next word, in grey. Tab takes it. They are learned from your notes, on your device. Settings turns them off.
+- Voice typing: Cmd+Shift+M or Ctrl+Shift+M. OneMark uses the speech recognition on the device when there is one, and asks before it uses a service.
+- Links for the Shortcuts app and Siri: `onemark://quick-note?text=…`, `onemark://daily`, `onemark://new` and `onemark://open?note=…`. See docs/shortcuts-and-siri.md.
+- The installed web app offers New quick note, New note and Daily note when you hold its icon.
+- The library: drag its edge or use the arrow keys on it to change the width. Tab stops once in it; Home, End and the first letters of a name find a row. Open and closed groups stay after a restart.
 - One switch for the view of a note: Read, Edit, Side by side. Edit opens the finished page or plain Markdown: see More actions.
 - In the desktop app: Open file… and Add Markdown files… in the menu of the library, and files that you drop on the window. On phones: Add Markdown files….
 - The first screen offers what to do. Without a folder, New note makes the folder OneMark in your documents, so no note is lost.

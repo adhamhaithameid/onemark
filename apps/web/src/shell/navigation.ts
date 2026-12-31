@@ -38,6 +38,8 @@ export interface NavigationHooks {
   onLeave(): void;
   /** A note was dropped on a folder; the empty path is the library itself. */
   onDropNote(notePath: string, folder: string): void;
+  /** Another group or folder is open or closed: keep it for the next start. */
+  onToggle?(open: string[]): void;
 }
 
 export const NOTE_DRAG_TYPE = 'text/onemark-note';
@@ -69,15 +71,22 @@ export function byPin(tags: NoteOverview['tags'], pinned: ReadonlySet<string>): 
   return [...tags.filter(isPinned), ...tags.filter((tag) => !isPinned(tag))];
 }
 
-export function createNavigation(hooks: NavigationHooks): Navigation {
+/** What the up and down arrows go through: the rows, and the names of the groups. */
+const STOPS = '.om-nav-row, .om-nav-head .om-nav-chevron';
+/** Letters that come faster than this make one word. */
+const TYPING_PAUSE = 700;
+
+export function createNavigation(hooks: NavigationHooks, wasOpen: readonly string[] = ['folder', 'tag', 'canvas']): Navigation {
   const root = el('nav', 'om-nav-list');
   root.setAttribute('aria-label', 'Library');
-  const open = new Set<string>(['folder', 'tag', 'canvas']);
+  const open = new Set<string>(wasOpen);
   let last: NavigationState | undefined;
 
   function row(scope: Scope, label: string, symbol: IconName, count: number | undefined, depth = 0): HTMLElement {
     const button = el('button', 'om-nav-row', icon(symbol), el('span', 'om-nav-label', label));
     button.type = 'button';
+    // A long name is cut off, and the mouse can still read it.
+    button.title = 'value' in scope ? scope.value : label;
     button.style.setProperty('--depth', String(depth));
     if (count) button.append(el('span', 'om-nav-count', String(count)));
     if (last && sameScope(last.scope, scope)) button.setAttribute('aria-current', 'true');
@@ -109,6 +118,7 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
     button.setAttribute('aria-expanded', String(open.has(key)));
     button.addEventListener('click', () => {
       if (!open.delete(key)) open.add(key);
+      hooks.onToggle?.([...open]);
       if (last) render(last);
     });
     return button;
@@ -212,6 +222,33 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
     );
     // Rendering replaced the focused row: keep the keyboard where it was.
     if (focused >= 0) root.querySelectorAll('button')[focused]?.focus({ preventScroll: true });
+    setTabStop();
+  }
+
+  /**
+   * Tab stops once in the list, and the arrows go through it. A library with
+   * a hundred tags would else need a hundred presses to pass.
+   */
+  function setTabStop(): void {
+    const stops = [...root.querySelectorAll<HTMLElement>(STOPS)];
+    const at =
+      stops.find((stop) => stop === document.activeElement) ?? stops.find((stop) => stop.hasAttribute('aria-current')) ?? stops[0];
+    for (const button of root.querySelectorAll<HTMLElement>('.om-nav-row, .om-nav-chevron')) button.tabIndex = button === at ? 0 : -1;
+  }
+  root.addEventListener('focusin', setTabStop);
+
+  let typed = '';
+  let typedAt = 0;
+  /** Goes to the next row that starts with the letters. */
+  function find(letter: string, now: number): void {
+    typed = now - typedAt < TYPING_PAUSE ? typed + letter.toLowerCase() : letter.toLowerCase();
+    typedAt = now;
+    const rows = [...root.querySelectorAll<HTMLElement>('.om-nav-row')];
+    const here = rows.indexOf(document.activeElement as HTMLElement);
+    // One letter goes on to the next row; a longer word can stay on this one.
+    const start = typed.length === 1 ? here + 1 : Math.max(0, here);
+    const order = [...rows.slice(start), ...rows.slice(0, start)];
+    order.find((row) => row.querySelector('.om-nav-label')?.textContent?.toLowerCase().startsWith(typed))?.focus();
   }
 
   root.addEventListener('keydown', (e) => {
@@ -226,10 +263,16 @@ export function createNavigation(hooks: NavigationHooks): Navigation {
       e.preventDefault();
       return;
     }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    const rows = [...root.querySelectorAll<HTMLElement>('.om-nav-row')];
-    const index = rows.indexOf(document.activeElement as HTMLElement);
-    rows[Math.max(0, Math.min(rows.length - 1, index + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus();
+    if (e.key.length === 1 && e.key !== ' ') {
+      find(e.key, e.timeStamp);
+      e.preventDefault();
+      return;
+    }
+    const stops = [...root.querySelectorAll<HTMLElement>(STOPS)];
+    const index = stops.indexOf(document.activeElement as HTMLElement);
+    const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: stops.length - 1 }[e.key];
+    if (next === undefined) return;
+    stops[Math.max(0, Math.min(stops.length - 1, next))]?.focus();
     e.preventDefault();
   });
 

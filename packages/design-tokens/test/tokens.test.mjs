@@ -215,7 +215,11 @@ describe('palettes', () => {
   );
 
   it.each(sides)('%s, %s: has each role of the theme, and the colour below code', (_name, theme, roles) => {
-    expect(Object.keys(roles)).toEqual([...Object.keys(tokens.theme[theme]), 'code']);
+    expect(Object.keys(roles)).toEqual([
+      ...Object.keys(tokens.theme[theme]),
+      'code',
+      ...Object.keys(tokens.semantic).map((name) => `${name}-text`),
+    ]);
   });
 
   it.each(sides)('%s, %s: every text is at least 4.5:1, and 7:1 in high contrast', (name, theme, roles) => {
@@ -228,13 +232,59 @@ describe('palettes', () => {
     for (const below of ['primary', 'primary-hover', 'primary-active']) {
       expect(contrastRatio(roles['on-primary'], roles[below]), `on-primary on ${below}`).toBeGreaterThanOrEqual(4.5);
     }
-    expect(contrastRatio(roles['on-primary'], tokens.semantic.danger[theme].text)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(roles['on-primary'], roles['danger-text'])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(sides)('%s, %s: messages read on every page of the app', (name, theme, roles) => {
+    for (const message of Object.keys(tokens.semantic)) {
+      for (const below of ['background', 'surface', 'surface-raised']) {
+        const least = name === 'contrast' ? 7 : 4.5;
+        expect(contrastRatio(roles[`${message}-text`], roles[below]), `${message} on ${below}`).toBeGreaterThanOrEqual(least);
+      }
+    }
   });
 
   it.each(sides)('%s, %s: comments in code read as well as on GitHub', (_name, theme, roles) => {
     const comment = '#6a737d'; // both GitHub themes of Shiki
     const onGitHub = contrastRatio(comment, theme === 'light' ? '#f6f8fa' : '#151b23');
     expect(contrastRatio(comment, roles.code)).toBeGreaterThanOrEqual(onGitHub);
+  });
+});
+
+describe('colours of quick notes', () => {
+  it.each(['light', 'dark'])('%s: the text reads on each colour', (theme) => {
+    const { text, muted, ...cards } = tokens.note[theme];
+    expect(Object.keys(cards)).toHaveLength(7);
+    for (const [name, card] of Object.entries(cards)) {
+      expect(contrastRatio(text, card), name).toBeGreaterThanOrEqual(7);
+      expect(contrastRatio(muted, card), name).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
+describe('colours from three', () => {
+  // The worst things that a colour field can hold.
+  const picks = ['#000000', '#ffffff', '#808080', '#ff0000', '#00ff00', '#0000ff', '#ffff00', '#7f7f00'];
+  const seeds = picks.flatMap((background) => picks.flatMap((text) => picks.map((accent) => ({ background, text, accent }))));
+
+  it.each(['light', 'dark'])('%s: every choice gives an app that reads', async (side) => {
+    const { deriveColours } = await import('../src/derive.ts');
+    for (const seed of seeds) {
+      const roles = deriveColours(side, seed);
+      for (const below of ['background', 'surface', 'surface-raised', 'code']) {
+        for (const text of ['text', 'text-muted', 'text-subtle', 'primary']) {
+          expect(contrastRatio(roles[text], roles[below]), `${text} on ${below} of ${JSON.stringify(seed)}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+      for (const fill of ['primary', 'primary-hover', 'primary-active', 'danger-text']) {
+        expect(contrastRatio(roles['on-primary'], roles[fill]), `ink on ${fill} of ${JSON.stringify(seed)}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('names the same variables as the style sheet', async () => {
+    const { variableOf } = await import('../src/derive.ts');
+    for (const role of Object.keys(tokens.palette.paper.light)) expect(css()).toContain(`${variableOf(role)}: `);
   });
 });
 

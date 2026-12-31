@@ -12,8 +12,8 @@ export interface KV {
 
 const CHOICES = {
   theme: ['system', 'light', 'dark'],
-  /** The colours; each has a light and a dark side. */
-  palette: ['github', 'paper', 'forest', 'ink', 'contrast'],
+  /** The shape of the app: its own, Apple's Liquid Glass, or Google's Material 3. */
+  look: ['standard', 'glass', 'material'],
   /** Font of the text in both views; `custom` takes `fontName`. */
   font: ['system', 'serif', 'mono', 'custom'],
   /** Size of the text in the note, in pixels. */
@@ -28,16 +28,46 @@ const CHOICES = {
   /** Live editor: show markers for the element (Obsidian) or the line (Typora). */
   liveStyle: ['element', 'block'],
   sort: ['modified', 'title'],
-  /** Wide windows: the note; with the list; with the library too. */
-  columns: ['3', '2', '1'],
+  /** Wide windows: the note (1); with the list (2); with the library too (3); with the library alone. */
+  columns: ['3', '2', '1', 'library'],
 } as const;
 
 type Choices = { [K in keyof typeof CHOICES]: (typeof CHOICES)[K][number] };
 
+/** The colours of the app; each has a light and a dark side. */
+export const PALETTES: Readonly<Record<string, string>> = {
+  github: 'GitHub',
+  paper: 'Paper',
+  forest: 'Forest',
+  ink: 'Ink',
+  contrast: 'High contrast',
+  catppuccin: 'Catppuccin',
+  dracula: 'Dracula',
+  everforest: 'Everforest',
+  gruvbox: 'Gruvbox',
+  nord: 'Nord',
+  one: 'One',
+  'rose-pine': 'Rosé Pine',
+  solarized: 'Solarized',
+  'tokyo-night': 'Tokyo Night',
+};
+/** A theme of the user, by its id. */
+export const OWN_PALETTE = /^own:[a-z0-9-]{1,60}$/;
+
 export interface Settings extends Choices {
+  /** A name in `PALETTES`, or `own:` and the id of a theme of the user. */
+  palette: string;
   /** A font of this device, by its name. */
   fontName: string;
   spellcheck: boolean;
+  /** Show the rest of the word, or the next word, in grey. */
+  suggest: boolean;
+  /** The language to listen for, as `en-GB`. Empty: the language of the device. */
+  voiceLanguage: string;
+  /** The user agreed that a service of the browser or the system hears the voice. */
+  voiceOnline: boolean;
+  /** Width of the library, in pixels. */
+  navWidth: number;
   /** Keep the line of the cursor in the middle while the user writes. */
   typewriter: boolean;
   /** The panel with contents and links. */
@@ -46,6 +76,7 @@ export interface Settings extends Choices {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
+  look: 'standard',
   palette: 'github',
   font: 'system',
   fontName: '',
@@ -57,6 +88,10 @@ export const DEFAULT_SETTINGS: Settings = {
   liveStyle: 'element',
   sort: 'modified',
   spellcheck: true,
+  suggest: true,
+  voiceLanguage: '',
+  voiceOnline: false,
+  navWidth: 220,
   typewriter: false,
   columns: '3',
   info: false,
@@ -92,8 +127,15 @@ export function loadSettings(kv: KV): Settings {
     const ok = choices ? choices.includes(value) : typeof value === typeof fallback;
     return [key, ok ? value : fallback] as const;
   });
-  return Object.fromEntries(valid) as unknown as Settings;
+  const settings = Object.fromEntries(valid) as unknown as Settings;
+  if (!Object.hasOwn(PALETTES, settings.palette) && !OWN_PALETTE.test(settings.palette)) settings.palette = DEFAULT_SETTINGS.palette;
+  settings.navWidth = navWidth(settings.navWidth);
+  return settings;
 }
+
+/** The library stays wide enough to read and leaves room for the notes. */
+export const navWidth = (width: number): number =>
+  Number.isFinite(width) ? Math.round(Math.max(180, Math.min(420, width))) : DEFAULT_SETTINGS.navWidth;
 
 /** Merges a change over the stored settings and saves the result. */
 export function saveSettings(kv: KV, change: Partial<Settings>): Settings {
