@@ -441,8 +441,25 @@
 
 /* ── Words to accept with Tab ──────────────────────────────────────────── */
 .om-ghost {
+  position: absolute;
+  z-index: 1;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+  /* A mouse still reaches the text; a finger takes the word. */
+  pointer-events: none;
   color: var(--om-text-subtle);
   opacity: 0.75;
+}
+
+.om-ghost[hidden] {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .om-ghost {
+    pointer-events: auto;
+  }
 }
 
 /* ── Voice typing ──────────────────────────────────────────────────────── */

@@ -88,7 +88,7 @@ test('voice typing asks first, then writes what it hears', async ({ page }) => {
   await open(page, 'Speech');
   await edit(page);
   await page.keyboard.press(mod === 'Meta' ? 'Meta+ArrowDown' : 'Control+End');
-  await page.keyboard.press(`${mod}+Shift+m`);
+  await page.keyboard.press(`${mod}+Shift+M`);
   await page.getByRole('button', { name: 'Use voice typing' }).click();
   await expect.poll(() => stored(page, 'Speech.md')).toBe('Start. Hello from my voice');
   await page.getByRole('button', { name: 'Stop' }).click();

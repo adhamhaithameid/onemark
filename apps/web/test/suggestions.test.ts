@@ -2,9 +2,9 @@
 import { markdown } from '@codemirror/lang-markdown';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { suggestions } from '../src/suggestions.js';
+import { PAUSE, suggestions } from '../src/suggestions.js';
 import { createWordModel } from '../src/word-model.js';
 
 const model = (text: string, language = 'xx') => {
@@ -64,7 +64,11 @@ describe('the word model', () => {
 
 describe('the suggestion in the editor', () => {
   let view: EditorView;
-  afterEach(() => view.destroy());
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    view.destroy();
+    vi.useRealTimers();
+  });
   function start(doc: string, suggest: (before: string) => string = (before) => (before.endsWith('lau') ? 'nch' : '')): void {
     view = new EditorView({ doc, extensions: [markdown(), suggestions(suggest)], parent: document.body, selection: { anchor: doc.length } });
   }
@@ -72,7 +76,10 @@ describe('the suggestion in the editor', () => {
     const { head } = view.state.selection.main;
     view.dispatch({ changes: { from: head, insert: text }, selection: { anchor: head + text.length }, userEvent });
   }
-  const ghost = (): string | undefined => view.dom.querySelector('.om-ghost')?.textContent ?? undefined;
+  function ghost(): string | undefined {
+    vi.advanceTimersByTime(PAUSE);
+    return view.dom.querySelector('.om-ghost:not([hidden])')?.textContent ?? undefined;
+  }
   const press = (key: string): boolean => runScopeHandlers(view, new KeyboardEvent('keydown', { key }), 'editor');
 
   it('shows the rest of the word, and Tab takes it', () => {
@@ -88,9 +95,21 @@ describe('the suggestion in the editor', () => {
     expect(press('Tab')).toBe(false);
   });
 
+  it('waits for a pause and stays out of the text that the browser edits', () => {
+    start('la');
+    type('u');
+    expect(view.dom.querySelector('.om-ghost:not([hidden])')).toBeNull();
+    expect(press('Tab')).toBe(false); // nobody can take what nobody sees
+    expect(ghost()).toBe('nch');
+    expect(view.contentDOM.querySelector('.om-ghost')).toBeNull();
+    type('n');
+    expect(view.dom.querySelector('.om-ghost:not([hidden])')).toBeNull();
+  });
+
   it('goes away with Escape, a click and the next letter', () => {
     start('la');
     type('u');
+    expect(ghost()).toBe('nch');
     expect(press('Escape')).toBe(true);
     expect(ghost()).toBeUndefined();
     expect(press('Escape')).toBe(false);
@@ -101,7 +120,7 @@ describe('the suggestion in the editor', () => {
     expect(ghost()).toBeUndefined();
   });
 
-  it('stays quiet after a paste, in a word, in code and in a link', () => {
+  it('stays quiet after a paste, before other text, in code and in a link', () => {
     start('la');
     type('u', 'input.paste');
     expect(ghost()).toBeUndefined();
