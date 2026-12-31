@@ -10,7 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
-- Two buttons at the top of a note show and hide the library and the note list, each on its own. On a Mac the keys are Ctrl+Cmd+S and Ctrl+Cmd+L; elsewhere they are Ctrl+Alt+S and Ctrl+Alt+B.
+- Two buttons at the top of a note show and hide the library and the note list, each on its own. On a Mac the keys are Ctrl+Cmd+S and Ctrl+Cmd+L; elsewhere they are Ctrl+Alt+B and Ctrl+Alt+I.
 - The GitHub Pages address now shows one page with every link of the project. The app there stays at `/app/`, so notes in the browser stay too.
 - Quick notes: a board of coloured cards for short notes. Press Cmd+Shift+J or Ctrl+Shift+J. Filter by colour, write on a card in its place, tick a task, or open a card as a note. Each card is a Markdown file in the folder Quick Notes.
 - Nine more sets of colours: Catppuccin, Dracula, Everforest, Gruvbox, Nord, One, Rosé Pine, Solarized and Tokyo Night. All 14 have a light and a dark side.

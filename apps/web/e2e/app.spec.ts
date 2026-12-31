@@ -185,7 +185,7 @@ test('two buttons show and hide the two sidebars, each on its own', async ({ pag
   await button('Show the note list').click();
   await expect(list).toBeVisible();
   await expect(library).toBeHidden();
-  await page.keyboard.press(isMac ? 'Control+Meta+s' : 'Control+Alt+s');
+  await page.keyboard.press(isMac ? 'Control+Meta+s' : 'Control+Alt+b');
   await expect(library).toBeVisible();
 
   // On a small window the library slides over the notes, also without the list.

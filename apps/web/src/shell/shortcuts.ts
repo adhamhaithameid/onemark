@@ -99,9 +99,10 @@ const BINDINGS: Readonly<Record<string, Binding>> = {
   // Ctrl+Alt+T is a table in the editor, and a terminal on Linux.
   typewriter: { key: 't', mod: true, second: true, code: 'KeyT', elsewhere: { key: 'y', mod: true, shift: true } },
   'toggle-sidebar': { key: '\\', mod: true },
-  // ⌃⌘S is the sidebar in Apple's apps. Ctrl+Alt+L locks the screen on Linux.
-  'toggle-library': { key: 's', mod: true, second: true, code: 'KeyS' },
-  'toggle-list': { key: 'l', mod: true, second: true, code: 'KeyL', elsewhere: { key: 'b', mod: true, alt: true } },
+  // ⌃⌘S is the sidebar in Apple's apps. Elsewhere Ctrl+Alt+S inserts a line,
+  // and Ctrl+Alt+L locks the screen on Linux.
+  'toggle-library': { key: 's', mod: true, second: true, code: 'KeyS', elsewhere: { key: 'b', mod: true, alt: true } },
+  'toggle-list': { key: 'l', mod: true, second: true, code: 'KeyL', elsewhere: { key: 'i', mod: true, alt: true } },
   // Bear's keys: ^1 to ^3 for the columns, and its iPad keys for the history,
   // because ⌘[ indents in the editor.
   'columns-1': { key: '1', second: true, code: 'Digit1' },
