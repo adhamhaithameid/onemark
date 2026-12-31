@@ -11,6 +11,7 @@ use onemark_engine::parse_to_json;
 pub mod appdata;
 pub mod folder_tree;
 pub mod library;
+pub mod links;
 
 /// The macOS menu: `(group, command id, label, accelerator)`. The ids are
 /// the vocabulary of `apps/web/src/shell/shortcuts.ts`; each item sends its
@@ -22,6 +23,7 @@ pub mod library;
 #[cfg(any(target_os = "macos", test))]
 const MENU: &[(&str, &str, &str, &str)] = &[
     ("File", "new-tab", "New Note", "CmdOrCtrl+N"),
+    ("File", "quick-note", "Quick Notes", "CmdOrCtrl+Shift+J"),
     ("File", "daily-note", "Daily Note", "CmdOrCtrl+Alt+Y"),
     ("File", "open-folder", "Open Folder…", "CmdOrCtrl+O"),
     ("File", "quick-open", "Quick Open…", "CmdOrCtrl+P"),
@@ -52,7 +54,24 @@ const MENU: &[(&str, &str, &str, &str)] = &[
         "CmdOrCtrl+Alt+R",
     ),
     ("View", "typewriter", "Typewriter Mode", "Ctrl+Cmd+T"),
-    ("View", "toggle-sidebar", "Toggle Sidebar", "CmdOrCtrl+\\"),
+    (
+        "View",
+        "toggle-library",
+        "Show or Hide the Library",
+        "Ctrl+Cmd+S",
+    ),
+    (
+        "View",
+        "toggle-list",
+        "Show or Hide the Note List",
+        "Ctrl+Cmd+L",
+    ),
+    (
+        "View",
+        "toggle-sidebar",
+        "Show or Hide Both Sidebars",
+        "CmdOrCtrl+\\",
+    ),
     ("View", "columns-1", "Show Note Only", "Ctrl+1"),
     ("View", "columns-2", "Show List and Note", "Ctrl+2"),
     ("View", "columns-3", "Show Library, List and Note", "Ctrl+3"),
@@ -62,6 +81,7 @@ const MENU: &[(&str, &str, &str, &str)] = &[
     ("View", "commands", "Command Palette…", "CmdOrCtrl+Shift+P"),
     ("View", "graph", "Graph", "CmdOrCtrl+Shift+G"),
     ("View", "toggle-theme", "Change Theme", "CmdOrCtrl+Shift+D"),
+    ("Format", "dictate", "Voice Typing", "CmdOrCtrl+Shift+M"),
     ("Format", "bold", "Bold", "CmdOrCtrl+B"),
     ("Format", "italic", "Italic", "CmdOrCtrl+I"),
     ("Format", "code", "Code", "CmdOrCtrl+E"),
@@ -250,6 +270,7 @@ pub fn run() {
         // mailto only.
         .plugin(tauri_plugin_opener::init())
         .manage(library::Library::default())
+        .manage(links::Links::default())
         .setup(|_app| {
             #[cfg(target_os = "macos")]
             install_menu(_app)?;
@@ -294,14 +315,24 @@ pub fn run() {
             library::library_write_image,
             library::library_export,
             library::library_show_export,
+            links::library_take_links,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the OneMark shell")
         .run(|_app, _event| {
             // macOS sends opened files as an event, also after the start.
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
             if let tauri::RunEvent::Opened { urls } = _event {
-                library::open_paths(_app, urls.iter().filter_map(|url| url.to_file_path().ok()));
+                let (links, _files): (Vec<_>, Vec<_>) =
+                    urls.iter().partition(|url| url.scheme() == "onemark");
+                for link in links {
+                    links::open(_app, link.as_str());
+                }
+                #[cfg(target_os = "macos")]
+                library::open_paths(
+                    _app,
+                    _files.iter().filter_map(|url| url.to_file_path().ok()),
+                );
             }
         });
 }

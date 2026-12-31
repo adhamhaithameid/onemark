@@ -54,6 +54,11 @@ crate; that was wrong. The same run reported `serde`, `serde_core` and
 moved to serde 1.0.230 and `pin-project-lite` 0.2.19. No advisory ignore is
 in force for a vulnerability; the table above lists only unmaintained crates.
 
+**Resolved by update, not ignored (2026-12-31):** RUSTSEC-2026-0724 and
+RUSTSEC-2026-0740 on `zbus`, and RUSTSEC-2026-0741 on `zvariant` (Linux
+only), are fixed by `zbus` 5.19.2 and `zvariant` 5.15.2. `field-offset`
+0.3.6 was yanked for a soundness fix. The lock has 0.3.8, by the same author.
+
 **Licences of the repo's own crates (2026-12-18):** `onemark-engine` and
 `onemark-wasm` declare PolyForm Noncommercial by file, because crates.io
 rejects the `LicenseRef-` SPDX form (bead `onemark-7et.5`). `cargo-deny`

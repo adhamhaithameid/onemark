@@ -1,8 +1,11 @@
 import '@onemark/design-tokens/css/tokens.css';
 import './styles.css';
+import './quick.css';
+import './looks.css';
 
 import { createSyntaxHighlighter } from '@onemark/renderer';
 
+import { readAppLink, readPageLink } from './app-links.js';
 import { createIdbFolderStore } from './folder-memory.js';
 import { browserHost, shellHost } from './platform.js';
 import type { StoredPlugin } from './plugins/plugin-files.js';
@@ -13,6 +16,15 @@ import { startWorkerEngine } from './worker-engine.js';
 
 /** True only inside the Tauri shell. */
 const IN_TAURI = '__TAURI_INTERNALS__' in window;
+
+/** Any page can link to the web app, so its text waits for the user to save it. */
+function openPageLink(shell: AppShell): void {
+  const link = readPageLink(location.search);
+  if (!link) return;
+  // A reload must not do it again.
+  history.replaceState(null, '', location.pathname + location.hash);
+  void shell.openLink(link, { save: false });
+}
 
 async function boot(): Promise<void> {
   // Before anything loads, so a dark system never flashes a white page.
@@ -71,7 +83,15 @@ async function boot(): Promise<void> {
     const command = commandFor(e, platform, !IN_TAURI);
     if (command && run(command)) e.preventDefault();
   });
-  await host.listen?.({ command: (id) => void run(id), openNote: (path) => void shell.openNote(path) });
+  await host.listen?.({
+    command: (id) => void run(id),
+    openNote: (path) => void shell.openNote(path),
+    link: (url) => {
+      const link = readAppLink(url);
+      if (link) void shell.openLink(link, { save: true });
+    },
+  });
+  if (!IN_TAURI) openPageLink(shell);
   onSystemThemeChange(() => shell.onSystemTheme());
 
   // ── Files and text from outside ───────────────────────────────────────

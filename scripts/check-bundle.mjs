@@ -19,8 +19,9 @@ const BUDGET = 2 * 1024 * 1024;
 
 const html = readFileSync(join(dist, 'index.html'), 'utf8');
 const assets = new Set();
-for (const match of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
-  assets.add(match[1].replace(/^\//, ''));
+for (const match of html.matchAll(/(?:src|href)="[^"]*?\/(assets\/[^"]+)"/g)) {
+  // The build for the public site has a base path before `assets/`.
+  assets.add(match[1]);
 }
 
 let total = 0;

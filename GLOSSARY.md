@@ -108,6 +108,19 @@ The fail-closed step that makes rendered HTML safe (ADR-0022, ADR-0014).
 Needs a complete DOM; throws when it cannot sanitise.
 _Avoid_: Cleaner, escaper
 
+**Quick note**:
+A short note on a coloured card. It is a Markdown file in the folder
+`Quick Notes`, and `color:` in its front matter is the colour of the card.
+_Avoid_: Sticky note, memo
+
+**Theme**:
+The colours of the app: a light and a dark side. It holds no CSS.
+_Avoid_: Skin, palette (in text for users)
+
+**Look**:
+The shape of the app: OneMark, Liquid Glass or Material 3. Users see it as
+"Style". Each look works with each theme.
+
 **Golden corpus**:
 The frozen set of documents the fidelity gates run against. Tagging a
 known-gap is annotation; re-selecting documents is a decision.

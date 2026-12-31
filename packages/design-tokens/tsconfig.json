@@ -9,6 +9,7 @@
     "exactOptionalPropertyTypes": true,
     "resolveJsonModule": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "types": ["node", "vitest/globals"]
   },

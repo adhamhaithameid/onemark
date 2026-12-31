@@ -553,6 +553,11 @@ fn save_on_phone(app: &AppHandle, file: &ExportFile) -> Result<bool, String> {
         .set_file_name(format!("{WAITING}/{}", file.name))
         .blocking_save_file();
     let _ = std::fs::remove_dir_all(&folder);
+    // The plugin gives the same answer for "cancelled" and for its own errors.
+    eprintln!(
+        "OneMark: the save dialog closed, saved: {}",
+        picked.is_some()
+    );
     Ok(picked.is_some())
 }
 

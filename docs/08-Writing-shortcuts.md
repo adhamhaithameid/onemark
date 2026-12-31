@@ -107,6 +107,7 @@ level 3 have no shortcut; type `#### ` directly.
 | Action | Shortcut |
 |---|---|
 | Note; list and note; all columns | `^1` / `^2` / `^3` |
+| Library; note list; both, show or hide | `^Mod-S` / `^Mod-L` (elsewhere `Ctrl-Alt-B` / `Ctrl-Alt-I`) / `Mod-\` |
 | Contents; links to this note; details | `^4` / `^5` / `^6`, and the same key again closes the panel |
 | All notes; Untagged; To do; Today | `Mod-Alt-1` to `Mod-Alt-4`, outside the editor |
 | Pinned; Archive | `Mod-Alt-5` / `Mod-Alt-6`, outside the editor |

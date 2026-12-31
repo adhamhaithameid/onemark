@@ -14,7 +14,7 @@ One engine. Six targets. No server. *Verified, not claimed.*
 ![Bundle](https://img.shields.io/badge/initial_payload-0.67%20MB%20%2F%202%20MB-c8412d)
 [![License](https://img.shields.io/badge/license-PolyForm_NC_1.0.0-blue)](LICENSE.md)
 
-**[▶ Open the app](https://adhamhaithameid.github.io/onemark/app/)** · [Marketing site](https://adhamhaithameid.github.io/onemark/) · [v0.1.0 release notes](https://github.com/adhamhaithameid/onemark/releases/tag/v0.1.0)
+**[▶ Open the app](https://adhamhaithameid.github.io/onemark/app/)** · [Website](https://onemark.pages.dev) · [All links](https://adhamhaithameid.github.io/onemark/) · [v0.1.0 release notes](https://github.com/adhamhaithameid/onemark/releases/tag/v0.1.0)
 
 </div>
 

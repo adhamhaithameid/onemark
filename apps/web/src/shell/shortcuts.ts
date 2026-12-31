@@ -14,6 +14,7 @@ export interface ShortcutCommand {
 
 export const MENU_COMMANDS: readonly ShortcutCommand[] = [
   { id: 'new-tab', label: 'New Note' },
+  { id: 'quick-note', label: 'Quick Notes' },
   { id: 'daily-note', label: 'Daily Note' },
   { id: 'insert-template', label: 'Insert Template…' },
   { id: 'open-folder', label: 'Open Folder…' },
@@ -30,7 +31,9 @@ export const MENU_COMMANDS: readonly ShortcutCommand[] = [
   { id: 'info-details', label: 'Go to Details of This Note' },
   { id: 'read-only', label: 'Protect Note From Changes' },
   { id: 'typewriter', label: 'Typewriter Mode' },
-  { id: 'toggle-sidebar', label: 'Toggle Sidebar' },
+  { id: 'toggle-library', label: 'Show or Hide the Library' },
+  { id: 'toggle-list', label: 'Show or Hide the Note List' },
+  { id: 'toggle-sidebar', label: 'Show or Hide Both Sidebars' },
   { id: 'columns-1', label: 'Show Note Only' },
   { id: 'columns-2', label: 'Show List and Note' },
   { id: 'columns-3', label: 'Show Library, List and Note' },
@@ -51,6 +54,8 @@ export const MENU_COMMANDS: readonly ShortcutCommand[] = [
   { id: 'new-canvas', label: 'New Canvas…' },
   { id: 'commands', label: 'Command Palette…' },
   { id: 'toggle-theme', label: 'Change Theme' },
+  { id: 'themes', label: 'Themes…' },
+  { id: 'dictate', label: 'Voice Typing' },
   { id: 'settings', label: 'Settings…' },
   { id: 'bold', label: 'Bold' },
   { id: 'italic', label: 'Italic' },
@@ -78,6 +83,7 @@ interface Binding {
 
 const BINDINGS: Readonly<Record<string, Binding>> = {
   'new-tab': { key: 'n', mod: true },
+  'quick-note': { key: 'j', mod: true, shift: true },
   'daily-note': { key: 'y', mod: true, alt: true, code: 'KeyY' },
   'insert-template': { key: 'u', mod: true, alt: true, code: 'KeyU' },
   'open-folder': { key: 'o', mod: true },
@@ -93,6 +99,10 @@ const BINDINGS: Readonly<Record<string, Binding>> = {
   // Ctrl+Alt+T is a table in the editor, and a terminal on Linux.
   typewriter: { key: 't', mod: true, second: true, code: 'KeyT', elsewhere: { key: 'y', mod: true, shift: true } },
   'toggle-sidebar': { key: '\\', mod: true },
+  // ⌃⌘S is the sidebar in Apple's apps. Elsewhere Ctrl+Alt+S inserts a line,
+  // and Ctrl+Alt+L locks the screen on Linux.
+  'toggle-library': { key: 's', mod: true, second: true, code: 'KeyS', elsewhere: { key: 'b', mod: true, alt: true } },
+  'toggle-list': { key: 'l', mod: true, second: true, code: 'KeyL', elsewhere: { key: 'i', mod: true, alt: true } },
   // Bear's keys: ^1 to ^3 for the columns, and its iPad keys for the history,
   // because ⌘[ indents in the editor.
   'columns-1': { key: '1', second: true, code: 'Digit1' },
@@ -117,6 +127,7 @@ const BINDINGS: Readonly<Record<string, Binding>> = {
   search: { key: 'f', mod: true, shift: true },
   'new-canvas': { key: 'n', mod: true, shift: true, alt: true, code: 'KeyN' },
   graph: { key: 'g', mod: true, shift: true },
+  dictate: { key: 'm', mod: true, shift: true },
   settings: { key: ',', mod: true },
   'quick-open': { key: 'p', mod: true },
   commands: { key: 'p', mod: true, shift: true },
@@ -143,15 +154,20 @@ export function detectPlatform(): Platform {
   return /mac/i.test(navigator.platform ?? navigator.userAgent) ? 'mac' : 'other';
 }
 
-function binding(id: string, platform: Platform): Binding {
+/** Commands that only the menus and the command palette have. */
+const WITHOUT_KEYS: ReadonlySet<string> = new Set(['themes']);
+
+function binding(id: string, platform: Platform): Binding | undefined {
   const found = BINDINGS[id];
+  if (!found && WITHOUT_KEYS.has(id)) return undefined;
   if (!found) throw new Error(`unknown shortcut command: ${id}`);
   return (platform === 'other' && found.elsewhere) || found;
 }
 
-/** Display string for menus and tooltips: `⌘S` on macOS, `Ctrl+S` elsewhere. */
+/** Display string for menus and tooltips: `⌘S` on macOS, `Ctrl+S` elsewhere. Empty without a key. */
 export function acceleratorFor(id: string, platform: Platform): string {
   const b = binding(id, platform);
+  if (!b) return '';
   const key = KEY_NAMES[b.key] ?? b.key.toUpperCase();
   const parts: string[] = [];
   if (platform === 'mac') {
@@ -179,6 +195,7 @@ export interface KeyEventLike {
 /** True when the event matches the command's binding on the given platform. */
 export function matchesShortcut(event: KeyEventLike, id: string, platform: Platform): boolean {
   const b = binding(id, platform);
+  if (!b) return false;
   // Only a Mac matches the position. Windows reports AltGr as Ctrl and Alt:
   // on a French keyboard AltGr and 3 write `#`, and that must stay text.
   const samePlace = platform === 'mac' && b.code !== undefined && event.code === b.code;

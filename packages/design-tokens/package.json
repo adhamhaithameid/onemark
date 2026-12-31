@@ -8,6 +8,7 @@
   "types": "./src/index.ts",
   "scripts": {
     "build": "node ./src/build.mjs",
+    "palettes": "node --experimental-strip-types ./src/make-palettes.ts && node ./src/build.mjs",
     "test": "vitest run --exclude '**/node_modules/**'",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit"

@@ -1,0 +1,143 @@
+{
+  "$schema": "https://adhamhaithameid.github.io/repodeck/schema.json",
+  "version": 1,
+  "site": {
+    "title": "OneMark",
+    "description": "Markdown notes in plain files, drawn exactly as GitHub draws them.",
+    "editUrl": "https://github.com/adhamhaithameid/onemark/edit/master/repodeck.config.json"
+  },
+  "theme": {
+    "mode": "auto",
+    "toggle": true
+  },
+  "background": {
+    "type": "pattern",
+    "pattern": "hero/topography",
+    "opacity": 0.35,
+    "scale": 1,
+    "rotation": 0
+  },
+  "sections": [
+    {
+      "id": "links",
+      "title": "Links",
+      "cards": [
+        {
+          "id": "website",
+          "title": "Open the app",
+          "description": "It runs in your browser",
+          "icon": "rocket",
+          "href": "https://onemark.pages.dev/app/",
+          "size": "wide",
+          "surface": {
+            "style": "accent"
+          },
+          "buttons": [
+            {
+              "kind": "visit",
+              "style": "solid"
+            },
+            {
+              "kind": "share"
+            }
+          ]
+        },
+        {
+          "id": "site",
+          "title": "Website",
+          "icon": "link",
+          "href": "https://onemark.pages.dev/",
+          "size": "row"
+        },
+        {
+          "id": "source",
+          "title": "Source code",
+          "icon": "github",
+          "href": "https://github.com/adhamhaithameid/onemark",
+          "size": "row"
+        },
+        {
+          "id": "docs",
+          "title": "Documentation",
+          "icon": "book-open",
+          "href": "https://github.com/adhamhaithameid/onemark/tree/master/docs",
+          "size": "row"
+        },
+        {
+          "id": "map",
+          "title": "Codebase map",
+          "description": "Every part of the code, in plain words",
+          "icon": "map",
+          "href": "https://adhamhaithameid.github.io/onemark/map/",
+          "size": "row"
+        },
+        {
+          "id": "graph",
+          "title": "Knowledge graph",
+          "description": "How the modules and documents connect",
+          "icon": "share-2",
+          "href": "https://adhamhaithameid.github.io/onemark/graph/graph.html",
+          "size": "row"
+        },
+        {
+          "id": "releases",
+          "title": "Releases",
+          "icon": "download",
+          "href": "https://github.com/adhamhaithameid/onemark/releases",
+          "size": "row"
+        },
+        {
+          "id": "changelog",
+          "title": "Changelog",
+          "icon": "file-text",
+          "href": "https://github.com/adhamhaithameid/onemark/blob/master/CHANGELOG.md",
+          "size": "row"
+        },
+        {
+          "id": "issues",
+          "title": "Issues",
+          "icon": "bug",
+          "href": "https://github.com/adhamhaithameid/onemark/issues",
+          "size": "row"
+        }
+      ]
+    },
+    {
+      "id": "release",
+      "title": "Latest release",
+      "show": "release",
+      "cards": []
+    },
+    {
+      "id": "stats",
+      "title": "Repository",
+      "show": "stats",
+      "cards": []
+    },
+    {
+      "id": "languages",
+      "title": "Code",
+      "show": "languages",
+      "cards": []
+    },
+    {
+      "id": "contributors",
+      "title": "Contributors",
+      "show": "contributors",
+      "cards": []
+    },
+    {
+      "id": "contents",
+      "title": "In this repository",
+      "show": "contents",
+      "cards": []
+    },
+    {
+      "id": "libraries",
+      "title": "Built with",
+      "show": "libraries",
+      "cards": []
+    }
+  ],
+  "addons": []
+}

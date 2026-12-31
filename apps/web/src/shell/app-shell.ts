@@ -17,7 +17,12 @@ import { noteEditor } from '../note-editor.js';
 import { tableTools } from '../table-tools.js';
 import { DAILY_FOLDER, DAILY_TEMPLATE, fillTemplate, isoDate, TEMPLATE_FOLDER } from '../templates.js';
 import { foldAll, unfoldAll, writingAids } from '../writing-aids.js';
+import type { AppLink } from '../app-links.js';
+import { hasDictation, joinSpoken } from '../dictation.js';
 import { openLink } from '../link-policy.js';
+import { QUICK_FOLDER, quickNoteName, readQuickNote, writeQuickNote, type QuickColour } from '../quick-notes.js';
+import { suggestions } from '../suggestions.js';
+import { createWordModel, type WordModel } from '../word-model.js';
 import { buildExport, EXPORT_FORMATS } from '../export/index.js';
 import { createTrash, type Trash } from '../trash.js';
 import { newPictures } from '../plugins/new-pictures.js';
@@ -36,6 +41,11 @@ import { byPin, createNavigation, sameScope, scopeTitle, type Scope } from './na
 import { createNoteList } from './note-list.js';
 import { attempt, chooseDialog, confirmDialog, openMenu, promptDialog, toast, type MenuItem } from './overlays.js';
 import { noteEntry, openPalette, type PaletteEntry } from './palette.js';
+import { createNavResizer } from './nav-resizer.js';
+import { createOwnThemes, paintTheme } from './own-themes.js';
+import { openQuickNotes, type QuickNoteFile, type QuickNotesView } from './quick-notes-view.js';
+import { openThemesPanel } from './themes-panel.js';
+import { createVoiceTyping } from './voice-typing.js';
 import { openPluginPage, openPluginsPanel } from './plugins-panel.js';
 import { openSettingsPanel } from './settings-panel.js';
 import { createReadOnlyNotes } from './read-only.js';
@@ -99,6 +109,8 @@ export interface AppShell {
   openNote(path: string): Promise<void>;
   importFiles(files: Iterable<File>): Promise<void>;
   importText(text: string): Promise<void>;
+  /** An action from outside. With `save`, a quick note is saved at once; else its text waits for the user. */
+  openLink(link: AppLink, how: { save: boolean }): Promise<void>;
   onSystemTheme(): void;
   destroy(): Promise<void>;
 }
@@ -131,6 +143,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   const platform = detectPlatform();
 
   let settings = loadSettings(kv);
+  const ownThemes = createOwnThemes(kv);
   let scope: Scope = { kind: 'all' };
   let overview = EMPTY_OVERVIEW;
   let folders: string[] = [];
@@ -177,13 +190,15 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   const moreButton = iconButton('more', 'More actions', () => openMenu(moreButton, noteMenu()));
   const backButton = iconButton('back', 'Back to notes', () => void leaveNote());
   backButton.classList.add('om-back');
-  const columnsButton = iconButton('sidebar', 'Hide the library', () => run('toggle-sidebar'));
-  columnsButton.classList.add('om-columns-button');
+  const libraryToggle = iconButton('sidebar', 'Hide the library', () => run('toggle-library'));
+  const listToggle = iconButton('noteList', 'Hide the note list', () => run('toggle-list'));
+  for (const button of [libraryToggle, listToggle]) button.classList.add('om-columns-button');
   const header = el(
     'header',
     'om-note-head',
     backButton,
-    columnsButton,
+    libraryToggle,
+    listToggle,
     place,
     saveState,
     announcer,
@@ -194,6 +209,17 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     infoButton,
     moreButton,
   );
+
+  /** Which groups and folders of the library are open. */
+  const openGroupsKey = `onemark.sidebar.${library.id}`;
+  function savedGroups(): string[] | undefined {
+    try {
+      const saved: unknown = JSON.parse(kv.getItem(openGroupsKey) ?? 'null');
+      return Array.isArray(saved) ? saved.filter((key) => typeof key === 'string') : undefined;
+    } catch {
+      return undefined;
+    }
+  }
 
   // ── Columns ─────────────────────────────────────────────────────────────
   const navigation = createNavigation({
@@ -213,12 +239,16 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     onOpenTrash: () => void showTrash(),
     onDropNote: (path, folder) => void moveNotes([{ path, folder }]),
     onLeave: () => list.focusRow(),
-  });
+    onToggle: (open) => kv.setItem(openGroupsKey, JSON.stringify(open)),
+  }, savedGroups());
   const libraryName = el('span', '', library.name);
   const libraryButton = el('button', 'om-library-button', libraryName, icon('down'));
   libraryButton.type = 'button';
   libraryButton.title = 'Change library';
   libraryButton.addEventListener('click', () => openMenu(libraryButton, [...workspaceItems(), ...options.libraryMenu()]));
+  const quickButton = el('button', 'om-nav-row', icon('quick'), el('span', 'om-nav-label', 'Quick notes'));
+  quickButton.type = 'button';
+  quickButton.addEventListener('click', () => run('quick-note'));
   const dailyButton = el('button', 'om-nav-row', icon('today'), el('span', 'om-nav-label', 'Daily note'));
   dailyButton.type = 'button';
   dailyButton.addEventListener('click', () => run('daily-note'));
@@ -228,7 +258,11 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   const settingsButton = el('button', 'om-nav-row', icon('settings'), el('span', 'om-nav-label', 'Settings'));
   settingsButton.type = 'button';
   settingsButton.addEventListener('click', () => run('settings'));
-  const navColumn = el('aside', 'om-nav', el('header', 'om-nav-top', libraryButton), navigation.el, el('footer', '', dailyButton, graphButton, settingsButton));
+  const navEdge = createNavResizer((width, isDone) => {
+    root.style.setProperty('--om-nav-width', `${width}px`);
+    if (isDone) change({ navWidth: width });
+  });
+  const navColumn = el('aside', 'om-nav', el('header', 'om-nav-top', libraryButton), navigation.el, el('footer', '', quickButton, dailyButton, graphButton, settingsButton), navEdge.el);
 
   const list = createNoteList({
     onOpen: (path) => void openNote(path),
@@ -247,7 +281,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         { label: 'Newest first', checked: settings.sort === 'modified', run: () => change({ sort: 'modified' }) },
         { label: 'By title', checked: settings.sort === 'title', run: () => change({ sort: 'title' }) },
       ]),
-    onShowNavigation: () => (isWide() ? change({ columns: '3' }) : toggleDrawer()),
+    onShowNavigation: () => run('toggle-library'),
   });
   if (library.notice) {
     const notice = el('p', 'om-notice', library.notice);
@@ -294,6 +328,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
 
   // ── Workspace ───────────────────────────────────────────────────────────
   let preview: NotePreview | undefined;
+  /** Learns the words of the user after the start; until then there are no suggestions. */
+  let words: WordModel | undefined;
   const workspace = createWorkspace({
     engine,
     container: surface,
@@ -312,7 +348,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       tags: async () => overview.tags.map((t) => t.tag),
       follow: (target, heading) => void follow(target, heading),
       openTag: (tag) => openTag(tag),
-    })],
+    }), suggestions((before) => (settings.suggest ? words?.suggest(before) : '') ?? '')],
     assets: {
       // `name` is `assets/<file>`, next to the note as GitHub expects.
       async put(name, data) {
@@ -421,6 +457,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     applySettings();
     if ('sort' in patch) void renderList();
     if ('info' in patch) void renderInfo();
+    if (patch.suggest) void learnWords();
   }
   function applySettings(): void {
     root.dataset['font'] = settings.font;
@@ -432,20 +469,50 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     root.dataset['typewriter'] = String(settings.typewriter);
     root.dataset['columns'] = settings.columns;
     root.dataset['info'] = String(settings.info);
-    setLabel(columnsButton, settings.columns === '1' ? 'Show the library' : 'Hide the library');
+    renderColumnButtons();
     infoButton.setAttribute('aria-pressed', String(settings.info));
     workspace.setSpellcheck(settings.spellcheck);
     workspace.setLiveScope(settings.liveStyle);
-    workspace.setTheme(settings.theme, settings.palette);
+    root.style.setProperty('--om-nav-width', `${settings.navWidth}px`);
+    navEdge.set(settings.navWidth);
+    applyColours();
+  }
+  /** On the page and not on the app: menus and dialogs are beside the app. */
+  function applyColours(): void {
+    const page = document.documentElement;
+    page.dataset['look'] = settings.look;
+    const own = ownThemes.of(settings.palette);
+    // A theme that is gone, for example on another device, gives GitHub's colours.
+    workspace.setTheme(settings.theme, own ? 'own' : settings.palette.startsWith('own:') ? 'github' : settings.palette);
+    paintTheme(page, own, page.dataset['theme'] === 'dark' ? 'dark' : 'light');
   }
 
   /** All three columns have room; below this the library is a drawer. */
   const isWide = (): boolean => typeof matchMedia !== 'function' || matchMedia('(min-width: 1100px)').matches;
+  const hasLibrary = (): boolean => settings.columns === '3' || settings.columns === 'library';
+  const hasList = (): boolean => settings.columns === '3' || settings.columns === '2';
+  /** Each sidebar on its own: both, one of them, or none. */
+  function showSidebars(library: boolean, notes: boolean): void {
+    const at = document.activeElement;
+    change({ columns: library ? (notes ? '3' : 'library') : notes ? '2' : '1' });
+    // The keyboard does not stay in a column that is gone.
+    const isGone = (!library && navColumn.contains(at)) || (!notes && list.el.contains(at));
+    if (!isGone) return;
+    if (currentPath() === undefined) (notes ? libraryToggle : listToggle).focus();
+    else focusNote();
+  }
+  function renderColumnButtons(): void {
+    const isLibraryOpen = isWide() ? hasLibrary() : root.dataset['drawer'] === 'open';
+    for (const [button, name, isOpen] of [[libraryToggle, 'library', isLibraryOpen], [listToggle, 'note list', hasList()]] as const) {
+      setLabel(button, `${isOpen ? 'Hide' : 'Show'} the ${name}`);
+      button.dataset['open'] = String(isOpen);
+    }
+  }
   /** One column more or less, as Bear does for a swipe on a trackpad. */
   function stepColumns(step: 1 | -1): void {
-    const next = Math.max(1, Math.min(3, Number(settings.columns) + step));
+    const next = Math.max(1, Math.min(3, 1 + Number(hasLibrary()) + Number(hasList()) + step));
     if (isWide()) change({ columns: String(next) as Settings['columns'] });
-    else if (settings.columns !== '1' && step === 1) toggleDrawer(true);
+    else if (hasList() && step === 1) toggleDrawer(true);
     else if (root.dataset['drawer'] === 'open') toggleDrawer(false);
     else change({ columns: step === 1 ? '3' : '1' });
   }
@@ -456,7 +523,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   }
   function focusLibrary(): void {
     if (!isWide()) toggleDrawer(true);
-    else if (settings.columns !== '3') change({ columns: '3' });
+    else if (!hasLibrary()) showSidebars(true, hasList());
     (navigation.el.querySelector<HTMLElement>('[aria-current]') ?? navigation.el.querySelector('button'))?.focus();
   }
 
@@ -465,6 +532,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   }
   function toggleDrawer(open = root.dataset['drawer'] !== 'open'): void {
     root.dataset['drawer'] = open ? 'open' : 'closed';
+    renderColumnButtons();
     if (open) navigation.el.querySelector<HTMLElement>('[aria-current]')?.focus({ preventScroll: true });
   }
   async function leaveNote(): Promise<void> {
@@ -639,6 +707,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     plugins?.filesChanged();
     await renderList();
     await renderInfo();
+    if (!changed || changed.some(isQuick)) await quickNotes?.refresh();
   }
 
   // ── Notes ───────────────────────────────────────────────────────────────
@@ -768,6 +837,150 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         ),
       );
     });
+  }
+
+  // ── Quick notes ─────────────────────────────────────────────────────────
+  let quickNotes: QuickNotesView | undefined;
+  const isQuick = (path: string): boolean => path.startsWith(`${QUICK_FOLDER}/`) && isNotePath(path);
+  async function readQuickNotes(): Promise<QuickNoteFile[]> {
+    await workspace.flushSaves();
+    const files = (await tree.listTree()).filter((e) => e.kind === 'file' && isQuick(e.path));
+    const read = await Promise.all(
+      files.map(async ({ path, modifiedAt }) => {
+        const source = await tree.read(refOf(path)).catch(() => undefined);
+        return source === undefined ? [] : [{ path, source, modifiedAt: modifiedAt ?? 0 }];
+      }),
+    );
+    return read.flat();
+  }
+  async function createQuickNote(body: string, colour: QuickColour): Promise<QuickNoteFile | undefined> {
+    let made: QuickNoteFile | undefined;
+    await attempt('The quick note was not saved.', async () => {
+      if (library.begin) throw new Error('open a folder first, so that your notes have a place');
+      await tree.createFolder(QUICK_FOLDER);
+      const path = await freePath(QUICK_FOLDER, quickNoteName(body));
+      const source = writeQuickNote('', { colour, body });
+      const { modifiedAt } = await tree.createFile(path, source);
+      made = { path, source, modifiedAt: modifiedAt ?? Date.now() };
+      library.announce?.();
+      void refresh([path]);
+    });
+    return made;
+  }
+  /** Replaces a note that still has the text `before`, also when it is open. */
+  async function replaceNote(path: string, content: string, before: string): Promise<void> {
+    if (readOnly.has(path)) throw new Error('this note is protected from changes');
+    await workspace.flushSaves();
+    if ((await tree.read(refOf(path))) !== before) throw new Error('the note changed in the meantime');
+    await storage.put({ name: path, content });
+  }
+  const lastColourKey = 'onemark.quick-colour';
+  async function showQuickNotes(): Promise<QuickNotesView | undefined> {
+    if (quickNotes) return quickNotes;
+    if (await beginLibrary()) return undefined;
+    const last = readQuickNote(`---\ncolor: ${kv.getItem(lastColourKey) ?? 'yellow'}\n---\n`).colour;
+    quickNotes = openQuickNotes(
+      {
+        read: readQuickNotes,
+        create: createQuickNote,
+        write: (path, source, before) =>
+          attempt('The quick note was not saved.', async () => {
+            await replaceNote(path, source, before);
+            library.announce?.();
+            await syncOpenNotes();
+            void index.refresh([path]).then(renderList);
+          }),
+        remove: (path) => removeNotes([path]),
+        open: (path) => void openNote(path),
+        draw: (body, path) => drawFrom(body, path, [path]),
+        openLink: (url) => openLink(url, { confirm: (message) => confirmDialog({ title: message, action: 'Open' }) }),
+        follow: (target, heading) => void follow(target, heading),
+        tick: (source, position) => toggleTask(engine, source, position),
+        copy: (text) => copy(text, 'Text copied'),
+        dictate: hasDictation() ? (field) => void dictateInto(field) : undefined,
+        onClose: () => {
+          voice.stop();
+          quickNotes = undefined;
+        },
+      },
+      last,
+      (colour) => kv.setItem(lastColourKey, colour),
+    );
+    await quickNotes.refresh();
+    return quickNotes;
+  }
+  async function openAppLink(link: AppLink, { save }: { save: boolean }): Promise<void> {
+    if (single) return;
+    switch (link.do) {
+      case 'daily': return dailyNote();
+      case 'new': return newNote();
+      case 'quick-notes': await showQuickNotes(); return;
+      case 'open': {
+        await index.refresh();
+        // Only a note of this library, whatever the link says.
+        const isHere = index.entries().some(({ kind, path }) => kind === 'file' && path === link.path && isNotePath(path));
+        if (isHere) await openNote(link.path);
+        else toast('OneMark does not find the note of this link.');
+        return;
+      }
+      case 'quick-note': {
+        if (save && link.text.trim() !== '') {
+          const made = await createQuickNote(link.text, link.colour ?? 'yellow');
+          await quickNotes?.refresh();
+          if (made) toast('Quick note saved', { label: 'Show', run: () => void showQuickNotes() });
+        } else (await showQuickNotes())?.compose(link.text, link.colour);
+      }
+    }
+  }
+
+  // ── Voice ───────────────────────────────────────────────────────────────
+  const voice = createVoiceTyping({
+    language: () => settings.voiceLanguage || navigator.language || 'en-US',
+    isOnlineAllowed: () => settings.voiceOnline,
+    allowOnline: () => change({ voiceOnline: true }),
+  });
+  const dictateInto = (field: HTMLTextAreaElement): Promise<void> =>
+    voice.toggle({
+      host: field.closest('dialog') ?? undefined,
+      insert(text) {
+        field.setRangeText(joinSpoken(field.value.slice(0, field.selectionStart), text), field.selectionStart, field.selectionEnd, 'end');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      },
+    });
+  async function dictate(): Promise<void> {
+    const path = currentPath();
+    if (path === undefined || !mayEdit()) return;
+    if (workspace.view() === 'read') setEditing(true);
+    await voice.toggle({
+      insert(text) {
+        // The user went to another note: the words belong to the first one.
+        if (currentPath() !== path || workspace.view() === 'read') {
+          voice.stop();
+          return;
+        }
+        const editor = workspace.editor();
+        const { from, to } = editor.state.selection.main;
+        const insert = joinSpoken(editor.state.sliceDoc(Math.max(0, from - 200), from), text);
+        editor.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true, userEvent: 'input' });
+      },
+    });
+  }
+
+  // ── Suggestions ─────────────────────────────────────────────────────────
+  const [MOST_NOTES, MOST_LETTERS] = [150, 1_000_000];
+  /** Reads the newest notes one by one, with a pause for the user in between. */
+  async function learnWords(): Promise<void> {
+    if (!settings.suggest || words || single) return;
+    const model = createWordModel(navigator.language);
+    words = model;
+    let letters = 0;
+    for (const { path } of await index.query({ limit: MOST_NOTES })) {
+      if (destroyed || letters > MOST_LETTERS) return;
+      const text = await tree.read(refOf(path)).catch(() => '');
+      letters += text.length;
+      model.learn(text.slice(0, MOST_LETTERS / 10));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
   }
 
   async function createLinked(target: string): Promise<void> {
@@ -1188,6 +1401,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
             { label: 'Fold all', icon: 'down' as const, run: () => void foldAll(workspace.editor()) },
             { label: 'Unfold all', icon: 'chevron' as const, run: () => void unfoldAll(workspace.editor()) },
           ]),
+      ...(hasDictation() ? [{ label: 'Voice typing', icon: 'mic' as const, run: () => void dictate() }] : []),
       { label: 'Protect from changes', icon: 'lock', checked: readOnly.has(path), run: () => toggleReadOnly() },
       { label: 'Copy Markdown', icon: 'code', run: () => copy(workspace.editor().state.doc.toString(), 'Markdown copied') },
       { label: 'Export…', icon: 'export', run: () => void exportNotes([path]) },
@@ -1290,11 +1504,44 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
   /** The commands that need the whole library: a window with one file has none. */
   function runLibrary(command: string): boolean {
     switch (command) {
+      case 'quick-note': void showQuickNotes(); return true;
       case 'daily-note': void dailyNote(); return true;
       case 'insert-template': insertTemplate(); return true;
       case 'graph': void showGraph(); return true;
       case 'new-canvas': void newCanvas(); return true;
       case 'plugins': if (plugins) pluginsPanel = openPluginsPanel(plugins); return true;
+      default: return false;
+    }
+  }
+
+  /** The dialogs of the app, and the voice. */
+  function runDialog(command: string): boolean {
+    switch (command) {
+      case 'settings':
+        openSettingsPanel(settings, {
+          onChange: change,
+          themes: ownThemes,
+          onThemes: () => void run('themes'),
+          onPlugins: plugins && (() => void run('plugins')),
+          hasVoice: hasDictation(),
+        });
+        return true;
+      case 'themes':
+        openThemesPanel({
+          themes: ownThemes,
+          current: () => settings.palette,
+          choose: (palette) => change({ palette }),
+          give: (name, text) =>
+            void attempt('The theme was not exported.', async () => {
+              const place = await library.exportFiles([{ name, bytes: new TextEncoder().encode(text) }]);
+              if (place !== null) toast(`Exported ${name}${place && ` to the folder ${place}`}`);
+            }),
+        });
+        return true;
+      case 'dictate':
+        if (hasDictation()) void dictate();
+        else toast('This browser cannot write what you say. Chrome, Edge and Safari can.');
+        return true;
       default: return false;
     }
   }
@@ -1316,9 +1563,14 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         change({ typewriter: !settings.typewriter });
         toast(`Typewriter mode is ${settings.typewriter ? 'on' : 'off'}`);
         return true;
+      case 'toggle-library':
+        if (isWide()) showSidebars(!hasLibrary(), hasList());
+        else toggleDrawer();
+        return true;
+      case 'toggle-list': showSidebars(hasLibrary(), !hasList()); return true;
       case 'toggle-sidebar': change({ columns: settings.columns === '1' ? '3' : '1' }); return true;
       case 'search':
-        if (settings.columns === '1') change({ columns: '3' });
+        if (!hasList()) change({ columns: '3' });
         showColumn('list');
         list.focusSearch();
         return true;
@@ -1329,12 +1581,11 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
         toast(`Theme: ${theme}`);
         return true;
       }
-      case 'settings': openSettingsPanel(settings, change, plugins && (() => void run('plugins'))); return true;
       case 'bold': case 'italic': case 'code': case 'heading': case 'list': case 'quote':
         if (currentPath() === undefined || workspace.view() === 'read') return false;
         workspace.insertGfm(command);
         return true;
-      default: return (!single && runLibrary(command)) || runView(command);
+      default: return (!single && runLibrary(command)) || runDialog(command) || runView(command);
     }
   }
 
@@ -1358,10 +1609,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       return tree.read(refOf(path));
     },
     async write(path, content, before) {
-      if (readOnly.has(path)) throw new Error('this note is protected from changes');
-      await workspace.flushSaves();
-      if ((await tree.read(refOf(path))) !== before) throw new Error('the note changed in the meantime');
-      await storage.put({ name: path, content });
+      await replaceNote(path, content, before);
       afterPluginChange();
     },
     async create(path, content) {
@@ -1625,6 +1873,8 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
     if (e.key === 'Escape' && root.dataset['drawer'] === 'open') toggleDrawer(false);
   };
   document.addEventListener('keydown', onEscape);
+  const wide = typeof matchMedia === 'function' ? matchMedia('(min-width: 1100px)') : undefined;
+  wide?.addEventListener?.('change', renderColumnButtons);
 
   applySettings();
   renderHeader();
@@ -1640,6 +1890,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       renderHeader();
       void renderList();
       void startPlugins();
+      void learnWords();
     }
     // One note too: the main window can change it.
     stopWatch = await library.watch?.(onDiskChange).catch((error: unknown) => {
@@ -1658,11 +1909,14 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       await createNote(scope.kind === 'folder' ? scope.value : '', 'Untitled.md', text);
       await settle(currentPath());
     },
-    onSystemTheme: () => workspace.setTheme(settings.theme, settings.palette),
+    onSystemTheme: applyColours,
+    openLink: openAppLink,
     async destroy() {
       await workspace.flushSaves();
       destroyed = true;
       plugins?.destroy();
+      voice.stop();
+      quickNotes?.close();
       clearTimeout(pluginRefresh);
       clearTimeout(fullRead);
       stopWatch?.();
@@ -1671,6 +1925,7 @@ export function createAppShell(root: HTMLElement, options: AppShellOptions): App
       stopFingers();
       stopTrackpad();
       stopColumnSwipe();
+      wide?.removeEventListener?.('change', renderColumnButtons);
       stopPull();
       findBar.close();
       clearTimeout(infoTimer);

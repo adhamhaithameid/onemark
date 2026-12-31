@@ -122,6 +122,15 @@ async function save(run, kind, name) {
 async function main() {
   say('install');
   adb('install', '-r', apk);
+  // Just after its start a new system still changes its settings, and then it
+  // makes the screen of the app again. Tauri 2.11 loses the save dialog after
+  // that (onemark-dap), which this test is not about.
+  say('wait for the system to finish its start');
+  try {
+    execFileSync('adb', ['shell', 'am wait-for-broadcast-idle'], { timeout: 240_000 });
+  } catch (error) {
+    say(`the system is still busy, the test goes on: ${error.message.split('\n')[0]}`);
+  }
   say('start');
   shell(`am start -W -n ${APP}/.MainActivity`);
   say('connect');

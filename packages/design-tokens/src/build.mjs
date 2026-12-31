@@ -56,6 +56,9 @@ function themeScopedLines(theme) {
   for (const [key, cssVar] of Object.entries(ROLE_VAR)) {
     lines.push(`  ${cssVar}: ${tokens.theme[theme][key]};`);
   }
+  for (const [k, v] of Object.entries(tokens.note[theme])) {
+    lines.push(`  --om-note-${k}: ${v};`);
+  }
   for (const [k, v] of Object.entries(tokens.shadow[theme])) {
     lines.push(`  --om-shadow-${k}: ${v};`);
   }
@@ -97,7 +100,7 @@ const darkLines = themeScopedLines('dark');
 const paletteBlocks = Object.entries(tokens.palette)
   .flatMap(([name, themes]) =>
     Object.entries(themes).map(([theme, roles]) => {
-      const lines = Object.entries(roles).map(([role, value]) => `  ${role === 'code' ? '--om-code' : ROLE_VAR[role]}: ${value};`);
+      const lines = Object.entries(roles).map(([role, value]) => `  ${ROLE_VAR[role] ?? `--om-${role}`}: ${value};`);
       return `[data-theme="${theme}"][data-palette="${name}"] {\n${lines.join('\n')}\n}\n`;
     }),
   )
@@ -106,13 +109,14 @@ const paletteBlocks = Object.entries(tokens.palette)
 const css = `/*
  * ${GENERATED}
  *
- * Theme contract: light values live on :root; the app flips themes by setting
+ * Theme contract: light values live on :root and [data-theme="light"]; the app flips themes by setting
  * data-theme="dark" on <html> (see apps/web/src/theme.ts). Because the dark
  * block is a plain attribute selector, any subtree can also opt in locally by
  * setting data-theme="dark" on a container element (useful for previews).
  */
 
-:root {
+:root,
+[data-theme="light"] {
   color-scheme: light;
 
 ${rootLines.join('\n')}
@@ -135,6 +139,7 @@ const SECTION_NAMES = [
   'semantic',
   'theme',
   'palette',
+  'note',
   'shadow',
   'backdrop',
   'colorScheme',
