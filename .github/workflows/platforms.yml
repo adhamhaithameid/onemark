@@ -85,7 +85,7 @@ jobs:
       - run: cp -f src-tauri/icons/ios/* src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/
       - run: pnpm tauri ios build --debug --target aarch64-sim --ci
       - name: Export through the save dialog
-        timeout-minutes: 20
+        timeout-minutes: 35
         run: |
           command -v xcodegen || brew install xcodegen
           apps/web/e2e/device/ios/run.sh "$(find src-tauri/gen/apple/build -name OneMark.app -type d | head -1)"

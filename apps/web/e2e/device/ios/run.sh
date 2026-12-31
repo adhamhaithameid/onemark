@@ -31,11 +31,11 @@ xcode() {
 }
 xcode build-for-testing
 
-# A new simulator works on its own files for some minutes. On a busy machine
-# it loses taps and shows a message too late, so wait until it is calm. After
-# 6 minutes the test starts anyway.
-calm=$(sysctl -n hw.ncpu)
-for _ in $(seq 36); do
+# A new simulator works on its own files for many minutes: on the 3 processors
+# of CI the load starts near 600 and is 90 after 6 minutes. Until it is calm it
+# loses taps and hides messages. After 15 minutes the test starts anyway.
+calm=$((2 * $(sysctl -n hw.ncpu)))
+for _ in $(seq 90); do
   busy=$(sysctl -n vm.loadavg | awk '{ print $2 }')
   echo "load $busy, calm below $calm"
   if awk -v busy="$busy" -v calm="$calm" 'BEGIN { exit !(busy < calm) }'; then break; fi
